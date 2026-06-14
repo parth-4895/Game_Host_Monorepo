@@ -7,15 +7,18 @@ export const Opcode = {
 export const Command = {
   SEND_ACTION  : "SEND_ACTION",
   GET_USER     : "GET_USER",
-  GET_ROOM     : "GET_ROOM",
-  LEAVE_ROOM   : "LEAVE_ROOM",
+  GET_MATCH     : "GET_MATCH",
+  LEAVE_MATCH   : "LEAVE_MATCH",
   REPORT_ERROR : "REPORT_ERROR",
   DEV_LOG      : "DEV_LOG",
-  CREATE_ROOM  : "CREATE_ROOM",
-  JOIN_ROOM    : "JOIN_ROOM",
+  CREATE_MATCH  : "CREATE_MATCH",
+  JOIN_MATCH    : "JOIN_MATCH",
   SHOW_AD_BREAK: "SHOW_AD_BREAK",
   CLOSE_AD     : "CLOSE_AD",
   CLOSE        : "CLOSE",
+  JOIN_LOBBY   : "JOIN_LOBBY",
+  PURCHASE_ITEM: "PUCHASE_ITEM",
+  ENERGY_STATUS : "ENERGY_STATUS",
 
 }
  
@@ -29,14 +32,18 @@ export const PlatformEvent = {
   GAME_EVENT     : "GAME_EVENT",
   LOADING        : "LOADING",
   LOADED         : "LOADED",
-  DISCONNECTED   : "DISCONNECTED"
+  DISCONNECTED   : "DISCONNECTED",
+  LOBBY_STATE_UPDATE : "LOBBY_STATE_UPDATE", //Server tells the sdk what public room the user is in through this event
+  PUCHASE_STATUS : "PURCHASE_STATUS",
+  ON_TAB_CHANGE  : "ON_TAB_CHANGE",
+  ON_WINDOW_CHANGE: "ON_WINDOW_CHANGE"
 }
  
 export const CommandTimeout = {
   GET_USER     : 5000,
-  GET_ROOM     : 5000,
+  GET_MATCH     : 5000,
   SEND_ACTION  : 10000,
-  LEAVE_ROOM   : 8000,
+  LEAVE_MATCH   : 8000,
 }
  
 export const SDK_VERSION = "1.0.0"
