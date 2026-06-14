@@ -11,6 +11,12 @@ export const Command = {
   LEAVE_ROOM   : "LEAVE_ROOM",
   REPORT_ERROR : "REPORT_ERROR",
   DEV_LOG      : "DEV_LOG",
+  CREATE_ROOM  : "CREATE_ROOM",
+  JOIN_ROOM    : "JOIN_ROOM",
+  SHOW_AD_BREAK: "SHOW_AD_BREAK",
+  CLOSE_AD     : "CLOSE_AD",
+  CLOSE        : "CLOSE",
+
 }
  
 export const PlatformEvent = {
@@ -21,6 +27,9 @@ export const PlatformEvent = {
   RECONNECTING   : "RECONNECTING",
   RECONNECTED    : "RECONNECTED",
   GAME_EVENT     : "GAME_EVENT",
+  LOADING        : "LOADING",
+  LOADED         : "LOADED",
+  DISCONNECTED   : "DISCONNECTED"
 }
  
 export const CommandTimeout = {
