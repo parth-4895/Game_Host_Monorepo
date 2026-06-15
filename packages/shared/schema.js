@@ -1,471 +1,731 @@
-// schemas.js
-// ---------------------------------------------------------
-// DESIGN PRINCIPLE: Two-Layer Validation
-//
-// Layer 1 (SDK-owned): Envelope schemas — the protocol wrapper
-//   your SDK guarantees: who, what event, when, which room.
-//   These are STRICT. Unknown fields are stripped (z.object strips by default).
-//
-// Layer 2 (Developer-owned): Payload schemas — the game-specific data
-//   The SDK exposes `createGameValidator()` as an escape hatch.
-//   Developers pass their own Zod schema; we validate the envelope,
-//   they validate the content. Neither side bleeds into the other.
-//
-// This mirrors the exact pattern Discord's embedded-app-sdk uses:
-// they validate the RPC frame, not the game state inside it.
-// ---------------------------------------------------------
- 
 import { z } from "zod";
- 
-// ─────────────────────────────────────────────
-// 0. UTILITIES
-// ─────────────────────────────────────────────
- 
+
+// ============================================================
+// SECTION 1: SHARED SUB-SCHEMAS
+// These are reused across multiple command/event schemas.
+// ============================================================
+
 /**
- * Byte-size guard using z.unknown() + .refine().
- * WHY: Zod validates shape, not memory. Size limits are a transport concern,
- * not a type concern, so they live in .refine() — an escape valve for
- * constraints that can't be expressed in types alone.
- *
- * @param {number} limitKb - Max allowed size in kilobytes
+ * Validates that a value, when serialized to JSON, does not
+ * exceed a given size in kilobytes. The SDK validates the
+ * envelope only — the *content* of the payload is unknown
+ * until the developer provides their own schema via
+ * createPayloadValidator().
  */
-export function maxKbLimit(limitKb) {
-  return z.unknown().refine(
+export const maxKbLimit = (kb) =>
+  z.unknown().refine(
     (val) => {
       try {
-        return new Blob([JSON.stringify(val)]).size <= limitKb * 1024;
+        return JSON.stringify(val).length <= kb * 1024;
       } catch {
-        return false; // Non-serialisable values fail immediately
+        return false;
       }
     },
-    { message: `Payload exceeds ${limitKb}KB limit` }
+    { message: `Value exceeds ${kb}KB limit` }
   );
-}
- 
+
 /**
- * Shared timestamp field used across all event schemas.
- * Always a Unix epoch in milliseconds — the lingua franca of distributed systems.
+ * The universal player profile. Shared across room, lobby,
+ * and match events so any event carrying a player is
+ * guaranteed to have this shape.
  */
-const timestamp = z.number().int().positive();
- 
-// ─────────────────────────────────────────────
-// 1. SHARED SUB-SCHEMAS
-// These are building blocks composed into larger schemas below.
-// WHY: DRY principle — PlayerProfileSchema is used in 4+ dispatch schemas.
-// A single source of truth means fixing a bug here fixes it everywhere.
-// ─────────────────────────────────────────────
- 
 export const PlayerProfileSchema = z.object({
-  userId: z.string().min(1),
-  displayName: z.string().min(1).max(32),
+  userId: z.string(),
+  displayName: z.string(),
   isGuest: z.boolean(),
   avatarUrl: z.string().url().nullable(),
   level: z.number().int().nonnegative(),
   equippedCosmetics: maxKbLimit(5),
   gameData: maxKbLimit(5),
 });
- 
-// ─────────────────────────────────────────────
-// 2. COMMAND SCHEMAS (Game → Shell)
-// These are the messages your game iframe sends TO the SDK shell.
-// Strict validation here prevents malformed commands from ever
-// reaching your server — fail fast at the boundary.
-// ─────────────────────────────────────────────
- 
+
+/**
+ * Minimal player reference used in events where only identity
+ * matters (e.g. PLAYER_LEFT) and the full profile is not
+ * needed.
+ */
+export const PlayerRefSchema = z.object({
+  userId: z.string(),
+  displayName: z.string(),
+});
+
+/**
+ * Room settings are game-defined. The SDK validates the
+ * envelope size only.
+ */
+const RoomSettingsSchema = maxKbLimit(5);
+
+// ============================================================
+// SECTION 2: COMMAND SCHEMAS  (Game → Shell)
+// These validate messages sent FROM the game TO your platform.
+// ============================================================
+
 export const CommandSchemas = {
-  // --- Auth / Session ---
-  // NOTE: HANDSHAKE is intentionally NOT here.
-  // It's an Opcode=0 connection-level message, not a Command.
-  // Mixing protocol and application layers is a category error.
-  // See: how TCP's SYN handshake is separate from HTTP verbs.
- 
-  GET_USER: z.object({}),
- 
-  ENERGY_STATUS: z.object({}),
- 
-  // --- Lobby ---
-  JOIN_LOBBY: z.object({}),
- 
-  LEAVE_LOBBY: z.object({}),
- 
-  GET_LOBBY_STATE: z.object({}),
- 
-  // --- Matchmaking ---
-  START_MATCHMAKING: z.object({
-    // Optional preferences the matchmaker can use
-    preferredRegion: z.string().optional(),
-    skillRating: z.number().optional(),
+  /**
+   * Sent once at connection time. Not a game command —
+   * treated as a connection-level handshake by the SDK.
+   */
+  HANDSHAKE: z.object({
+    v: z.number().int().positive(),
+    token: z.string().min(1),
+    frameId: z.string().uuid(),
+    clientId: z.string().min(1),
+    roomCode: z.string().nullable(),
+    sdkVersion: z.string(),
   }),
- 
+
+  // ── User ─────────────────────────────────────────────────
+  GET_USER: z.object({}),
+
+  // ── Energy ───────────────────────────────────────────────
+  ENERGY_STATUS: z.object({}),
+
+  // ── Lobby ────────────────────────────────────────────────
+  JOIN_LOBBY: z.object({}),
+
+  LEAVE_LOBBY: z.object({}),
+
+  GET_LOBBY_STATE: z.object({}),
+
+  // ── Matchmaking ──────────────────────────────────────────
+  START_MATCHMAKING: z.object({
+    /**
+     * Optional game-defined criteria (skill rating,
+     * region, mode, etc.). SDK validates size only.
+     */
+    criteria: maxKbLimit(2).optional(),
+  }),
+
   CANCEL_MATCHMAKING: z.object({}),
- 
-  // --- Rooms ---
+
+  // ── Rooms ────────────────────────────────────────────────
   CREATE_ROOM: z.object({
     isPrivate: z.boolean(),
-    maxPlayers: z.number().int().min(2).max(64).optional(),
-    settings: maxKbLimit(5),
+    maxPlayers: z.number().int().positive().max(100),
+    settings: RoomSettingsSchema.optional(),
   }),
- 
+
   JOIN_ROOM: z.object({
-    roomCode: z.string().min(4).max(16),
+    roomCode: z.string().min(1),
   }),
- 
+
   LEAVE_ROOM: z.object({}),
- 
+
   GET_ROOM_STATE: z.object({}),
- 
+
   KICK_PLAYER: z.object({
     targetUserId: z.string().min(1),
-    reason: z.string().max(256).optional(),
+    reason: z.string().max(200).optional(),
   }),
- 
+
   START_MATCH: z.object({
-    // Hosts can pass optional bootstrap config for the match
-    matchConfig: maxKbLimit(5),
+    /**
+     * Game-defined match config (map, ruleset, etc.).
+     * SDK validates size only.
+     */
+    config: maxKbLimit(5).optional(),
   }),
- 
-  // --- Match ---
+
+  // ── Match ────────────────────────────────────────────────
   JOIN_MATCH: z.object({
     matchId: z.string().min(1),
   }),
- 
+
   LEAVE_MATCH: z.object({}),
- 
+
   GET_MATCH: z.object({}),
- 
-  // --- Gameplay ---
-  // WHY z.unknown() for payload: this is the key architectural decision.
-  // The SDK cannot know whether this is a chess move, a poker bet, or
-  // a shooter's aim vector. It validates the envelope; game code validates
-  // the payload via createGameValidator() below.
+
+  // ── Gameplay ─────────────────────────────────────────────
+  /**
+   * The SDK validates the envelope (actionId + size).
+   * The developer validates the payload shape using
+   * createPayloadValidator() in their game code.
+   */
   SEND_ACTION: z.object({
     actionId: z.string().min(1),
-    sequence: z.number().int().nonneg(), // For deduplication / ordering
+    sequence: z.number().int().nonnegative(),
     payload: maxKbLimit(10),
   }),
- 
-  // --- Ads ---
+
+  // ── Ads ──────────────────────────────────────────────────
   SHOW_AD_BREAK: z.object({
-    adType: z.enum(["interstitial", "rewarded"]).optional(),
+    adType: z.enum(["rewarded", "interstitial"]),
   }),
- 
+
   CLOSE_AD: z.object({}),
- 
-  // --- Purchases ---
+
+  // ── Purchases ────────────────────────────────────────────
   PURCHASE_ITEM: z.object({
     itemId: z.string().min(1),
-    quantity: z.number().int().positive().default(1),
-    // Idempotency key — prevents double-charges on network retry
-    idempotencyKey: z.string().uuid(),
+    /**
+     * Optional idempotency key so the server can safely
+     * deduplicate retried purchase requests.
+     */
+    idempotencyKey: z.string().uuid().optional(),
   }),
 };
- 
-// ─────────────────────────────────────────────
-// 3. DISPATCH SCHEMAS (Shell → Game)
-// These are events your SDK shell pushes DOWN into the game iframe.
-// The game subscribes to these via sdk.on(PlatformEvent.X, handler).
-// ─────────────────────────────────────────────
- 
-export const DispatchSchemas = {
-  // --- Lifecycle ---
-  READY: z.object({
-    sdkVersion: z.string(),
-    user: PlayerProfileSchema,
-    sessionId: z.string(),
-    timestamp,
-  }),
- 
-  RECONNECTING: z.object({ timestamp }),
- 
-  RECONNECTED: z.object({
-    sessionId: z.string(),
-    timestamp,
-  }),
- 
-  DISCONNECTED: z.object({
-    reason: z.string().optional(),
-    code: z.number().int().optional(),
-    timestamp,
-  }),
- 
-  LOADING: z.object({ timestamp }),
- 
-  LOADED: z.object({ timestamp }),
- 
-  ON_TAB_CHANGE: z.object({
-    isVisible: z.boolean(),
-    timestamp,
-  }),
- 
-  ON_WINDOW_CHANGE: z.object({
-    hasFocus: z.boolean(),
-    timestamp,
-  }),
- 
-  // --- Lobby ---
-  LOBBY_JOINED: z.object({
-    lobbyId: z.string(),
-    players: z.array(PlayerProfileSchema),
-    timestamp,
-  }),
- 
-  LOBBY_STATE_UPDATE: z.object({
-    // The shell tells the SDK which public room the user is in
-    publicRoomId: z.string().nullable(),
-    players: z.array(PlayerProfileSchema),
-    timestamp,
-  }),
- 
-  FRIEND_JOINED: z.object({
+
+// ============================================================
+// SECTION 3: RESPONSE SCHEMAS  (Shell → Game, in reply to a command)
+// These validate the direct reply your platform sends back
+// after a command is processed.
+// ============================================================
+
+export const ResponseSchemas = {
+  GET_USER: z.object({
     player: PlayerProfileSchema,
-    timestamp,
   }),
- 
-  // --- Rooms ---
-  ROOM_CREATED: z.object({
+
+  ENERGY_STATUS: z.object({
+    current: z.number().int().nonnegative(),
+    max: z.number().int().positive(),
+    rechargeRatePerMinute: z.number().nonnegative(),
+    nextRechargeAt: z.number().nullable(), // unix ms
+  }),
+
+  JOIN_LOBBY: z.object({
+    lobbyId: z.string(),
+    position: z.number().int().nonnegative(), // queue position
+  }),
+
+  LEAVE_LOBBY: z.object({
+    success: z.boolean(),
+  }),
+
+  GET_LOBBY_STATE: z.object({
+    lobbyId: z.string(),
+    playersOnline: z.number().int().nonnegative(),
+    publicRooms: z.array(
+      z.object({
+        roomId: z.string(),
+        roomCode: z.string(),
+        playerCount: z.number().int().nonnegative(),
+        maxPlayers: z.number().int().positive(),
+        settings: RoomSettingsSchema.optional(),
+      })
+    ),
+  }),
+
+  START_MATCHMAKING: z.object({
+    ticketId: z.string(),
+    estimatedWaitSeconds: z.number().nonnegative().nullable(),
+  }),
+
+  CANCEL_MATCHMAKING: z.object({
+    success: z.boolean(),
+  }),
+
+  CREATE_ROOM: z.object({
     roomId: z.string(),
     roomCode: z.string(),
     isPrivate: z.boolean(),
-    settings: maxKbLimit(5),
-    timestamp,
   }),
- 
-  ROOM_JOINED: z.object({
+
+  JOIN_ROOM: z.object({
     roomId: z.string(),
     roomCode: z.string(),
     hostId: z.string(),
     players: z.array(PlayerProfileSchema),
-    settings: maxKbLimit(5),
-    timestamp,
+    settings: RoomSettingsSchema.optional(),
   }),
- 
+
+  LEAVE_ROOM: z.object({
+    success: z.boolean(),
+  }),
+
+  GET_ROOM_STATE: z.object({
+    roomId: z.string(),
+    roomCode: z.string(),
+    hostId: z.string(),
+    players: z.array(PlayerProfileSchema),
+    settings: RoomSettingsSchema.optional(),
+    matchInProgress: z.boolean(),
+  }),
+
+  KICK_PLAYER: z.object({
+    success: z.boolean(),
+    kickedUserId: z.string(),
+  }),
+
+  START_MATCH: z.object({
+    matchId: z.string(),
+  }),
+
+  JOIN_MATCH: z.object({
+    matchId: z.string(),
+    players: z.array(PlayerProfileSchema),
+    /**
+     * Initial game state snapshot. Developer validates
+     * the shape using createPayloadValidator().
+     */
+    initialState: z.unknown(),
+  }),
+
+  LEAVE_MATCH: z.object({
+    success: z.boolean(),
+  }),
+
+  GET_MATCH: z.object({
+    matchId: z.string(),
+    players: z.array(PlayerProfileSchema),
+    /**
+     * Current game state snapshot. Developer validates
+     * using createPayloadValidator().
+     */
+    currentState: z.unknown(),
+    startedAt: z.number(), // unix ms
+  }),
+
+  SEND_ACTION: z.object({
+    accepted: z.boolean(),
+    sequence: z.number().int().nonnegative(),
+    reason: z.string().optional(), // populated when accepted: false
+  }),
+
+  SHOW_AD_BREAK: z.object({
+    adId: z.string(),
+    durationSeconds: z.number().positive(),
+  }),
+
+  CLOSE_AD: z.object({
+    success: z.boolean(),
+    rewarded: z.boolean(),
+  }),
+
+  PURCHASE_ITEM: z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("success"),
+      itemId: z.string(),
+      newBalance: z.number().nonnegative(),
+      entitlementId: z.string(),
+    }),
+    z.object({
+      status: z.literal("failed"),
+      itemId: z.string(),
+      newBalance: z.null(),
+      errorCode: z.enum([
+        "INSUFFICIENT_FUNDS",
+        "ITEM_NOT_FOUND",
+        "ALREADY_OWNED",
+        "SERVER_ERROR",
+      ]),
+    }),
+    z.object({
+      status: z.literal("pending"),
+      itemId: z.string(),
+      newBalance: z.null(),
+    }),
+  ]),
+};
+
+// ============================================================
+// SECTION 4: EVENT SCHEMAS  (Shell → Game, server-pushed)
+// These validate unsolicited messages pushed from your
+// platform to the game without the game asking first.
+// ============================================================
+
+export const EventSchemas = {
+  READY: z.object({
+    sessionId: z.string(),
+    player: PlayerProfileSchema,
+    serverTime: z.number(), // unix ms — for clock sync
+    sdkVersion: z.string(),
+  }),
+
+  // ── Players ──────────────────────────────────────────────
+  PLAYER_JOINED: z.object({
+    player: PlayerProfileSchema,
+    timestamp: z.number(),
+  }),
+
+  PLAYER_LEFT: z.object({
+    player: PlayerRefSchema,
+    reason: z.enum(["disconnect", "kicked", "voluntary"]),
+    timestamp: z.number(),
+  }),
+
+  RECONNECTING: z.object({
+    attempt: z.number().int().positive(),
+    maxAttempts: z.number().int().positive(),
+  }),
+
+  RECONNECTED: z.object({
+    sessionId: z.string(),
+    serverTime: z.number(),
+  }),
+
+  DISCONNECTED: z.object({
+    code: z.number().int(),
+    reason: z.string(),
+    canReconnect: z.boolean(),
+  }),
+
+  // ── Lobby ────────────────────────────────────────────────
+  LOBBY_JOINED: z.object({
+    lobbyId: z.string(),
+    playersOnline: z.number().int().nonnegative(),
+  }),
+
+  LOBBY_STATE_UPDATE: z.object({
+    lobbyId: z.string(),
+    /**
+     * The public room the user has been assigned to.
+     */
+    assignedRoomId: z.string().nullable(),
+    playersOnline: z.number().int().nonnegative(),
+  }),
+
+  FRIEND_JOINED: z.object({
+    friend: PlayerRefSchema,
+    location: z.enum(["lobby", "room", "match"]),
+    locationId: z.string().nullable(),
+    timestamp: z.number(),
+  }),
+
+  // ── Room ─────────────────────────────────────────────────
+  ROOM_CREATED: z.object({
+    roomId: z.string(),
+    roomCode: z.string(),
+    hostId: z.string(),
+    timestamp: z.number(),
+  }),
+
+  ROOM_JOINED: z.object({
+    roomId: z.string(),
+    player: PlayerProfileSchema,
+    timestamp: z.number(),
+  }),
+
   ROOM_STATE_UPDATE: z.object({
     roomId: z.string(),
     hostId: z.string(),
     players: z.array(PlayerProfileSchema),
-    settings: maxKbLimit(5),
-    timestamp,
+    settings: RoomSettingsSchema.optional(),
   }),
- 
+
   ROOM_PLAYER_JOINED: z.object({
     roomId: z.string(),
     player: PlayerProfileSchema,
-    timestamp,
+    timestamp: z.number(),
   }),
- 
+
   ROOM_PLAYER_LEFT: z.object({
     roomId: z.string(),
-    userId: z.string(),
-    timestamp,
+    player: PlayerRefSchema,
+    reason: z.enum(["disconnect", "kicked", "voluntary"]),
+    newHostId: z.string().nullable(), // set if host transferred
+    timestamp: z.number(),
   }),
- 
+
   ROOM_PLAYER_KICKED: z.object({
     roomId: z.string(),
-    userId: z.string(),
-    kickedBy: z.string(),
+    kickedPlayer: PlayerRefSchema,
+    kickedBy: z.string(), // userId of kicker
     reason: z.string().optional(),
-    timestamp,
+    timestamp: z.number(),
   }),
- 
+
   ROOM_CLOSED: z.object({
     roomId: z.string(),
-    reason: z.enum(["host_left", "inactivity", "server_shutdown"]).optional(),
-    timestamp,
+    reason: z.enum(["host_left", "inactivity", "match_ended", "server_shutdown"]),
+    timestamp: z.number(),
   }),
- 
-  // --- Players ---
-  PLAYER_JOINED: z.object({
-    player: PlayerProfileSchema,
-    timestamp,
-  }),
- 
-  PLAYER_LEFT: z.object({
-    userId: z.string(),
-    reason: z.enum(["disconnect", "kicked", "left"]),
-    timestamp,
-  }),
- 
-  // --- Match ---
+
+  // ── Match ────────────────────────────────────────────────
   MATCH_JOINED: z.object({
     matchId: z.string(),
     players: z.array(PlayerProfileSchema),
-    timestamp,
+    startedAt: z.number(),
+    /**
+     * Initial game state — developer validates the shape
+     * with createPayloadValidator().
+     */
+    initialState: z.unknown(),
   }),
- 
+
   MATCH_ENDED: z.object({
     matchId: z.string(),
-    winnerId: z.string().nullable(),
-    // Reason for ending — important for client-side UX logic
     reason: z.enum(["completed", "forfeit", "timeout", "server_error"]),
-    timestamp,
+    /**
+     * Final result summary — shape is game-defined.
+     * Developer validates with createPayloadValidator().
+     */
+    result: z.unknown(),
+    endedAt: z.number(),
   }),
- 
-  // --- Gameplay ---
-  // WHY z.unknown() here: Same boundary principle as SEND_ACTION.
-  // The game state for a card game is wildly different from an FPS.
-  // SDK validates the envelope (matchId, sequence); game validates body.
+
+  // ── Gameplay ─────────────────────────────────────────────
+  /**
+   * The primary real-time state push from server to game.
+   * Developer must validate `gameState` themselves.
+   */
   MATCH_STATE_UPDATE: z.object({
     matchId: z.string(),
-    sequence: z.number().int().nonneg(), // Monotonically increasing — drop out-of-order updates
+    sequence: z.number().int().nonnegative(),
     gameState: maxKbLimit(50),
-    timestamp,
+    timestamp: z.number(),
   }),
- 
+
   GAME_EVENT: z.object({
-    eventType: z.string().min(1), // Game-defined event type string
-    sequence: z.number().int().nonneg(),
+    matchId: z.string(),
+    eventType: z.string(),
+    sequence: z.number().int().nonnegative(),
+    /**
+     * Game-defined event payload.
+     * Developer validates with createPayloadValidator().
+     */
     payload: maxKbLimit(10),
-    timestamp,
+    timestamp: z.number(),
   }),
- 
-  // --- Ads ---
-  // WHY discriminatedUnion: forces callers to handle all cases.
-  // Without this, you get `if (status === 'success')` everywhere,
-  // and the `errorCode` field silently disappears on failed purchases.
-  // With it, TypeScript narrows the type based on `status`.
+
+  LOADING: z.object({
+    reason: z.string(),
+  }),
+
+  LOADED: z.object({
+    durationMs: z.number().nonnegative(),
+  }),
+
+  // ── Purchases ────────────────────────────────────────────
   PURCHASE_STATUS: z.discriminatedUnion("status", [
     z.object({
-      itemId: z.string(),
       status: z.literal("success"),
-      newBalance: z.number().nonneg(),
-      idempotencyKey: z.string().uuid(),
-      timestamp,
+      itemId: z.string(),
+      newBalance: z.number().nonnegative(),
+      entitlementId: z.string(),
     }),
     z.object({
-      itemId: z.string(),
       status: z.literal("failed"),
+      itemId: z.string(),
       newBalance: z.null(),
-      errorCode: z.string(), // Required on failure, absent on success
-      idempotencyKey: z.string().uuid(),
-      timestamp,
+      errorCode: z.enum([
+        "INSUFFICIENT_FUNDS",
+        "ITEM_NOT_FOUND",
+        "ALREADY_OWNED",
+        "SERVER_ERROR",
+      ]),
     }),
     z.object({
-      itemId: z.string(),
       status: z.literal("pending"),
+      itemId: z.string(),
       newBalance: z.null(),
-      idempotencyKey: z.string().uuid(),
-      timestamp,
     }),
   ]),
+
+  // ── UI / Platform ────────────────────────────────────────
+  ON_TAB_CHANGE: z.object({
+    previousTab: z.string().nullable(),
+    currentTab: z.string(),
+    timestamp: z.number(),
+  }),
+
+  ON_WINDOW_CHANGE: z.object({
+    state: z.enum(["focused", "blurred", "minimized", "restored"]),
+    timestamp: z.number(),
+  }),
 };
- 
-// ─────────────────────────────────────────────
-// 4. HANDSHAKE SCHEMA (Connection-level, not a Command)
-// Kept separate because it operates at Opcode=0 (protocol layer),
-// not at the application command layer.
-// Think: TCP handshake vs HTTP request — different layers, different schemas.
-// ─────────────────────────────────────────────
- 
-export const HandshakeSchema = z.object({
-  v: z.literal(1), // Protocol version — bump this for breaking changes
-  token: z.string().min(1),
-  frameId: z.string().uuid(),
-  roomCode: z.string().nullable(),
-  clientId: z.string().min(1),
+
+// ============================================================
+// SECTION 5: THE ENVELOPE
+// Every message flowing through the SDK is wrapped in this.
+// The SDK validates the envelope. The developer validates
+// the payload inside using createPayloadValidator().
+// ============================================================
+
+export const EnvelopeSchema = z.object({
+  /**
+   * Identifies which command/event/response this message is.
+   * Must match a key in CommandSchemas, EventSchemas, or
+   * ResponseSchemas.
+   */
+  type: z.string().min(1),
+
+  /**
+   * Monotonically increasing counter for ordering and
+   * deduplication. Required on all messages.
+   */
+  sequence: z.number().int().nonnegative(),
+
+  /**
+   * Unix timestamp in milliseconds from the sender.
+   */
+  timestamp: z.number(),
+
+  /**
+   * The actual message body. SDK validates this against
+   * the relevant schema above. For game-specific sub-fields
+   * (gameState, payload, result, etc.), the SDK leaves
+   * them as z.unknown() — the developer owns those.
+   */
+  data: z.unknown(),
 });
- 
-// ─────────────────────────────────────────────
-// 5. THE DEVELOPER ESCAPE HATCH
-//
-// PATTERN: Higher-Order Function (a function that returns a function).
-// WHY: We can't know a game's payload shape at SDK definition time.
-// Instead of forcing developers to register their game with us (rigid),
-// we give them a factory that binds their schema to our validate() pipeline.
-//
-// The developer defines their schema, we define the protocol.
-// Neither owns the other. This is the Open/Closed Principle in practice:
-// open for extension (any game type), closed for modification (SDK core unchanged).
-//
-// USAGE IN GAME CODE:
-//
-//   import { createGameValidator } from '@yourconsole/sdk/schemas';
-//   import { z } from 'zod';
-//
-//   const ChessActionSchema = z.object({
-//     from: z.string().regex(/^[a-h][1-8]$/),
-//     to: z.string().regex(/^[a-h][1-8]$/),
-//     promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
-//   });
-//
-//   const validateChessAction = createGameValidator(ChessActionSchema);
-//
-//   sdk.on(PlatformEvent.GAME_EVENT, (event) => {
-//     const result = validateChessAction(event.payload);
-//     if (!result.valid) {
-//       console.error('Invalid chess action:', result.error);
-//       return;
-//     }
-//     applyMove(result.data); // result.data is fully typed!
-//   });
-//
-// ─────────────────────────────────────────────
- 
+
+// ============================================================
+// SECTION 6: DEVELOPER-FACING VALIDATION API
+// This is the public surface area the game developer uses.
+// ============================================================
+
 /**
- * Creates a reusable payload validator from any Zod schema.
- * Returns a function — not the result — so the schema is compiled once
- * and the returned validator can be called many times cheaply.
+ * Validates a complete SDK envelope, then optionally validates
+ * the inner `data` field against the SDK's own schema for that
+ * message type.
  *
- * @template T - The Zod schema type (inferred automatically)
- * @param {z.ZodType<T>} schema - Any Zod schema the developer defines
- * @returns {(data: unknown) => ValidationResult<T>}
+ * Returns a structured result rather than throwing, so the
+ * developer can decide how to handle failures.
+ *
+ * @param {string} type - e.g. "SEND_ACTION" or "MATCH_STATE_UPDATE"
+ * @param {"command"|"event"|"response"} direction
+ * @param {unknown} raw - the raw incoming message
+ * @returns {{ valid: boolean, data: unknown | null, error: string | null }}
  */
-export function createGameValidator(schema) {
-  // The returned function closes over `schema` — this is a closure.
-  // The schema is parsed once at setup time; validation is O(1) per call.
-  return function validateGamePayload(data) {
-    const result = schema.safeParse(data);
- 
-    if (result.success) {
-      return {
-        valid: true,
-        data: result.data, // Fully typed output — TypeScript loves this
-        error: null,
-      };
-    }
- 
-    const error = result.error.issues
-      .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
-      .join(" | ");
- 
-    return { valid: false, data: null, error };
-  };
-}
- 
-// ─────────────────────────────────────────────
-// 6. SDK-INTERNAL VALIDATOR
-// Used internally by the SDK to validate Commands and Dispatches.
-// This is NOT exposed to game developers — it's the SDK's own
-// boundary check before any message is processed or forwarded.
-// ─────────────────────────────────────────────
- 
-/**
- * @param {"command" | "dispatch"} layer - Which schema map to check against
- * @param {string} eventType - The Command or PlatformEvent key
- * @param {unknown} data - Raw data from postMessage
- */
-export function validateEnvelope(layer, eventType, data) {
+export function validateMessage(type, direction, raw) {
+  // Step 1: validate the envelope itself
+  const envelope = EnvelopeSchema.safeParse(raw);
+  if (!envelope.success) {
+    return {
+      valid: false,
+      data: null,
+      error:
+        "Malformed envelope: " +
+        envelope.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join(", "),
+    };
+  }
+
+  // Step 2: validate data against the SDK schema for this type
   const schemaMap =
-    layer === "command" ? CommandSchemas : DispatchSchemas;
- 
-  const schema = schemaMap[eventType];
- 
+    direction === "command"
+      ? CommandSchemas
+      : direction === "event"
+      ? EventSchemas
+      : ResponseSchemas;
+
+  const schema = schemaMap[type];
   if (!schema) {
     return {
       valid: false,
       data: null,
-      error: `Unknown ${layer} type: "${eventType}". Is it defined in constants.js?`,
+      error: `Unknown ${direction} type: "${type}"`,
     };
   }
- 
-  const result = schema.safeParse(data);
- 
-  if (result.success) {
-    return { valid: true, data: result.data, error: null };
+
+  const result = schema.safeParse(envelope.data.data);
+  if (!result.success) {
+    return {
+      valid: false,
+      data: null,
+      error:
+        `Schema validation failed for ${type}: ` +
+        result.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join(", "),
+    };
   }
- 
-  const error = result.error.issues
-    .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
-    .join(" | ");
- 
-  return { valid: false, data: null, error };
+
+  return { valid: true, data: result.data, error: null };
 }
+
+/**
+ * Creates a reusable validator for a game-specific payload
+ * that lives inside an SDK message. The developer defines
+ * the schema in their own game code and passes it here.
+ * The SDK never sees the schema — it just runs it and
+ * returns a consistent result shape.
+ *
+ * Usage in game code:
+ *
+ *   const validateChessAction = createPayloadValidator(
+ *     z.object({
+ *       from: z.string().regex(/^[a-h][1-8]$/),
+ *       to:   z.string().regex(/^[a-h][1-8]$/),
+ *       promotion: z.enum(['queen','rook','bishop','knight']).optional()
+ *     })
+ *   );
+ *
+ *   // Later, when a SEND_ACTION arrives:
+ *   const result = validateChessAction(message.payload);
+ *   if (!result.valid) console.error(result.error);
+ *
+ * @param {import('zod').ZodTypeAny} schema - any Zod schema
+ * @returns {(payload: unknown) => { valid: boolean, data: unknown | null, error: string | null }}
+ */
+export function createPayloadValidator(schema) {
+  return function validatePayload(payload) {
+    const result = schema.safeParse(payload);
+    if (result.success) {
+      return { valid: true, data: result.data, error: null };
+    }
+    const error = result.error.issues
+      .map((i) => `${i.path.join(".")}: ${i.message}`)
+      .join(", ");
+    return { valid: false, data: null, error };
+  };
+}
+
+/**
+ * Composes SDK envelope validation with a developer-supplied
+ * payload validator in a single call. Use this when you want
+ * to validate both the SDK envelope AND the game payload
+ * in one step.
+ *
+ * Usage in game code:
+ *
+ *   const validateMatchUpdate = createComposedValidator(
+ *     "MATCH_STATE_UPDATE",
+ *     "event",
+ *     z.object({
+ *       board: z.array(z.array(z.string())),
+ *       turn: z.enum(["white", "black"]),
+ *       moveCount: z.number()
+ *     }),
+ *     // tell the validator which field inside the SDK message
+ *     // holds your game payload
+ *     "gameState"
+ *   );
+ *
+ *   const result = validateMatchUpdate(rawMessage);
+ *
+ * @param {string} type
+ * @param {"command"|"event"|"response"} direction
+ * @param {import('zod').ZodTypeAny} payloadSchema
+ * @param {string} payloadField - the field in the SDK data that holds the game payload
+ * @returns {(raw: unknown) => { valid: boolean, data: unknown | null, error: string | null }}
+ */
+export function createComposedValidator(type, direction, payloadSchema, payloadField) {
+  const validatePayload = createPayloadValidator(payloadSchema);
+
+  return function validate(raw) {
+    // First run the SDK-level validation
+    const sdkResult = validateMessage(type, direction, raw);
+    if (!sdkResult.valid) return sdkResult;
+
+    // Then run the developer's schema against the specific field
+    const gamePayload = sdkResult.data?.[payloadField];
+    if (gamePayload === undefined) {
+      return {
+        valid: false,
+        data: null,
+        error: `Field "${payloadField}" not found in validated ${type} data`,
+      };
+    }
+
+    const payloadResult = validatePayload(gamePayload);
+    if (!payloadResult.valid) {
+      return {
+        valid: false,
+        data: null,
+        error: `Game payload invalid in "${payloadField}": ${payloadResult.error}`,
+      };
+    }
+
+    // Return the full SDK data with the payload field replaced
+    // by the typed, validated version
+    return {
+      valid: true,
+      data: { ...sdkResult.data, [payloadField]: payloadResult.data },
+      error: null,
+    };
+  };
+}
+
