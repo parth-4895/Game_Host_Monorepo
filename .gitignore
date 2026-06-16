@@ -1,0 +1,71 @@
+# Dependencies
+node_modules/
+pnpm-lock.yaml
+
+# Build outputs
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# IDE and Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.sublime-workspace
+*.sublime-project
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Coverage
+coverage/
+*.lcov
+
+# Temporary and cache files
+.cache/
+*.tmp
+.turbo/
+.next/
+.nuxt/
+dist-ssr/
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Package manager specific
+.pnpm-store/
+
+# Testing
+.nyc_output/
+.jest-cache/
+
+# Misc
+*.swp
+*.swo
+*~
+.env.test.local
+.vuepress/dist
+.serverless/
+.fusebox/
+.dynamodb/
+.tern-port
