@@ -1,5 +1,5 @@
 //error codes
-const SDKErrorCode = Object.freeze({ //prevents the alteration at runtime, of the entries
+export const SDKErrorCode = Object.freeze({ //prevents the alteration at runtime, of the entries
   // PROTOCOL
   INVALID_OPCODE: "INVALID_OPCODE",
   INVALID_SCHEMA: "INVALID_SCHEMA",
@@ -26,7 +26,7 @@ const SDKErrorCode = Object.freeze({ //prevents the alteration at runtime, of th
 
 });
 
-const SDKErrorConfig = Object.freeze({
+export const SDKErrorConfig = Object.freeze({
   [SDKErrorCode.INVALID_OPCODE]:       { category: "PROTOCOL", retryable: false },
   [SDKErrorCode.INVALID_SCHEMA]:       { category: "PROTOCOL", retryable: false },
   [SDKErrorCode.UNKNOWN_COMMAND]:      { category: "PROTOCOL", retryable: false },
@@ -47,4 +47,5 @@ const SDKErrorConfig = Object.freeze({
   [SDKErrorCode.PLAYER_NOT_IN_ROOM]:   { category: "APPLICATION", retryable: false },
   [SDKErrorCode.GAME_ALREADY_STARTED]: { category: "APPLICATION", retryable: false },
   [SDKErrorCode.GAME_NOT_STARTED]:     { category: "APPLICATION", retryable: false }
-})
+});
+
