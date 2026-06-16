@@ -21,7 +21,7 @@ export const maxKbLimit = (kb) =>
         return false;
       }
     },
-    { message: `Value exceeds ${kb}KB limit` }
+    { message: `Value exceeds ${kb}KB limit` },
   );
 
 /**
@@ -38,6 +38,19 @@ export const PlayerProfileSchema = z.object({
   equippedCosmetics: maxKbLimit(5),
   gameData: maxKbLimit(5),
 });
+
+// export const PlayerProfileSchema = z.object({
+//   userId: z.string(),
+//   displayName: z.string(),
+//   isGuest: z.boolean(),
+//   avatarUrl: z.string().url().nullable(),
+//   level: z.number().int().nonnegative(),
+// });
+
+// export const PlayerGameProfileschema = PlayerProfileSchema.extend({
+//   equippedCosmetics: maxKbLimit(5),
+//   gameData: maxKbLimit(5),
+// });
 
 /**
  * Minimal player reference used in events where only identity
@@ -202,7 +215,7 @@ export const ResponseSchemas = {
         playerCount: z.number().int().nonnegative(),
         maxPlayers: z.number().int().positive(),
         settings: RoomSettingsSchema.optional(),
-      })
+      }),
     ),
   }),
 
@@ -281,6 +294,19 @@ export const ResponseSchemas = {
     sequence: z.number().int().nonnegative(),
     reason: z.string().optional(), // populated when accepted: false
   }),
+
+  //   SEND_ACTION: z.discriminatedUnion("accepted", [
+  //   z.object({
+  //     accepted: z.literal(true),
+  //     sequence: z.number().int().nonnegative(),
+  //   }),
+  //   z.object({
+  //     accepted: z.literal(false),
+  //     sequence: z.number().int().nonnegative(),
+  //     errorCode: z.string().min(1), // game-defined, SDK doesn't care
+  //     reason: z.string().optional(), // human readable, for logging
+  //   }),
+  // ]),
 
   SHOW_AD_BREAK: z.object({
     adId: z.string(),
@@ -427,7 +453,12 @@ export const EventSchemas = {
 
   ROOM_CLOSED: z.object({
     roomId: z.string(),
-    reason: z.enum(["host_left", "inactivity", "match_ended", "server_shutdown"]),
+    reason: z.enum([
+      "host_left",
+      "inactivity",
+      "match_ended",
+      "server_shutdown",
+    ]),
     timestamp: z.number(),
   }),
 
@@ -564,7 +595,6 @@ export const EnvelopeSchema = z.object({
 // SECTION 6: DEVELOPER-FACING VALIDATION API
 // This is the public surface area the game developer uses.
 // ============================================================
-
 /**
  * Validates a complete SDK envelope, then optionally validates
  * the inner `data` field against the SDK's own schema for that
@@ -598,8 +628,8 @@ export function validateMessage(type, direction, raw) {
     direction === "command"
       ? CommandSchemas
       : direction === "event"
-      ? EventSchemas
-      : ResponseSchemas;
+        ? EventSchemas
+        : ResponseSchemas;
 
   const schema = schemaMap[type];
   if (!schema) {
@@ -692,7 +722,12 @@ export function createPayloadValidator(schema) {
  * @param {string} payloadField - the field in the SDK data that holds the game payload
  * @returns {(raw: unknown) => { valid: boolean, data: unknown | null, error: string | null }}
  */
-export function createComposedValidator(type, direction, payloadSchema, payloadField) {
+export function createComposedValidator(
+  type,
+  direction,
+  payloadSchema,
+  payloadField,
+) {
   const validatePayload = createPayloadValidator(payloadSchema);
 
   return function validate(raw) {
@@ -728,4 +763,3 @@ export function createComposedValidator(type, direction, payloadSchema, payloadF
     };
   };
 }
-
