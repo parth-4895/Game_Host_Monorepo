@@ -289,24 +289,24 @@ export const ResponseSchemas = {
     startedAt: z.number(), // unix ms
   }),
 
-  SEND_ACTION: z.object({
-    accepted: z.boolean(),
-    sequence: z.number().int().nonnegative(),
-    reason: z.string().optional(), // populated when accepted: false
-  }),
+  // SEND_ACTION: z.object({
+  //   accepted: z.boolean(),
+  //   sequence: z.number().int().nonnegative(),
+  //   reason: z.string().optional(), // populated when accepted: false
+  // }),
 
-  //   SEND_ACTION: z.discriminatedUnion("accepted", [
-  //   z.object({
-  //     accepted: z.literal(true),
-  //     sequence: z.number().int().nonnegative(),
-  //   }),
-  //   z.object({
-  //     accepted: z.literal(false),
-  //     sequence: z.number().int().nonnegative(),
-  //     errorCode: z.string().min(1), // game-defined, SDK doesn't care
-  //     reason: z.string().optional(), // human readable, for logging
-  //   }),
-  // ]),
+    SEND_ACTION: z.discriminatedUnion("accepted", [
+    z.object({
+      accepted: z.literal(true),
+      sequence: z.number().int().nonnegative(),
+    }),
+    z.object({
+      accepted: z.literal(false),
+      sequence: z.number().int().nonnegative(),
+      errorCode: z.string().min(1), // game-defined, SDK doesn't care
+      reason: z.string().optional(), // human readable, for logging
+    }),
+  ]),
 
   SHOW_AD_BREAK: z.object({
     adId: z.string(),
