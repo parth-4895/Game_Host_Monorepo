@@ -1,49 +1,42 @@
-import { ALLOWED_ORIGINS } from "../../../../packages/shared/constants";
+import { ALLOWED_ORIGINS, Opcode } from "@console/shared/constants";
 import { handleHandshake } from "./handleHandshake";
 import { handleFrame } from "./handleFrame";
+import { handleClose } from "./handleClose";
 
+const handleIncomingMessage = (event) => {
+  // 1. Origin check — hard drop, no logging
+  if (!ALLOWED_ORIGINS.has(event.origin)) return;
 
-const handleIncomingMessage = (event)=>{
-  if(ALLOWED_ORIGINS.includes(event.origin)){
-    console.log("INVALID ORIGIN");
-    return;
-  }
+  // 2. Source check — drop if no reply target
+  if (!event.source) return;
 
+  // 3. Format check — strict [opcode, data] array
   const payload = event.data;
+  if (!Array.isArray(payload) || payload.length !== 2) return;
 
-  // 2. Format Check: We expect strict arrays like [opcode, data]
-  if (!Array.isArray(payload) || payload.length !== 2) {
-    return; // Silently drop invalid formats
-  }
+  const [opcode, data] = payload;
 
-  const [opcode,data] = payload;
-
-  switch(opcode){
-    case 0: // Handshake (First connection)
-      // Pass the event source so we have a reference to the iframe window
-      HandshakeHandler.process(data, event.source, event.origin);
+  switch (opcode) {
+    case Opcode.HANDSHAKE:
+      handleHandshake(data, event.source, event.origin);
       break;
-
-    case 1: // Standard Command (SEND_ACTION, GET_USER, etc.)
-      FrameHandler.process(data);
+    case Opcode.FRAME:
+      handleFrame(data, event.source, event.origin);
       break;
-
+    case Opcode.CLOSE:
+      handleClose(data, event.source);
+      break;
     default:
-      console.warn(`[MessageRouter] Unknown opcode received: ${opcode}`);
+      // unknown opcode — drop silently in production
       break;
   }
-}
-
+};
 
 export default {
   startListening: () => {
-    // Attach the listener to the shell's global window
-    window.addEventListener('message', handleIncomingMessage);
-    console.log('[MessageRouter] Listening for iframe messages...');
+    window.addEventListener("message", handleIncomingMessage);
   },
-  
   stopListening: () => {
-    // Clean up when the shell unmounts
-    window.removeEventListener('message', handleIncomingMessage);
-  }
+    window.removeEventListener("message", handleIncomingMessage);
+  },
 };

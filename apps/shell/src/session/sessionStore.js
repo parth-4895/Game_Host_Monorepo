@@ -1,7 +1,7 @@
-const sessions = new Map()
+export const sessions = new Map()
 
 // SessionData shape:
-const sessionDataSchema=
+export const sessionDataSchema=
 {
   frameId: "uuid",
   userId: "string",
