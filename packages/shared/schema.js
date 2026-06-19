@@ -59,7 +59,7 @@ export const PlayerProfileSchema = z.object({
  */
 export const PlayerRefSchema = z.object({
   userId: z.string(),
-  displayName: z.string(),
+  displayName: z.string > g(),
 });
 
 /**
@@ -295,7 +295,7 @@ export const ResponseSchemas = {
   //   reason: z.string().optional(), // populated when accepted: false
   // }),
 
-    SEND_ACTION: z.discriminatedUnion("accepted", [
+  SEND_ACTION: z.discriminatedUnion("accepted", [
     z.object({
       accepted: z.literal(true),
       sequence: z.number().int().nonnegative(),
