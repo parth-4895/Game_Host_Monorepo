@@ -9,5 +9,6 @@ export const sessionDataSchema=
   roomCode: "ABC123",
   iframeWindow: WindowProxy,  // ref to postMessage to
   socketId: "string",
-  connectedAt: timestamp
+  connectedAt: timestamp,
+  phase
 }
