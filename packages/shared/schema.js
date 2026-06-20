@@ -59,7 +59,7 @@ export const PlayerProfileSchema = z.object({
  */
 export const PlayerRefSchema = z.object({
   userId: z.string(),
-  displayName: z.string > g(),
+  displayName: z.string(),
 });
 
 /**
@@ -176,6 +176,12 @@ export const CommandSchemas = {
      */
     idempotencyKey: z.string().uuid().optional(),
   }),
+
+  SEND_INVITE:z.object({
+     friendUserId: z.string() ,
+     type:z.string(), 
+     gameId:z.string()
+  })
 };
 
 // ============================================================
@@ -185,6 +191,12 @@ export const CommandSchemas = {
 // ============================================================
 
 export const ResponseSchemas = {
+
+  SEND_INVITE:z.object({
+    success: z.boolean(), 
+    reason: z.string().optional() 
+  }),
+
   GET_USER: z.object({
     player: PlayerProfileSchema,
   }),
@@ -351,6 +363,15 @@ export const ResponseSchemas = {
 // ============================================================
 
 export const EventSchemas = {
+
+  INVITE_RECEIVED: z.object({
+    inviteId: z.string(),
+    fromUser: PlayerRefSchema,
+    roomCode: z.string(),
+    gameId: z.string(),
+    expiresAt: z.number(),   // unix ms — invites should expire
+  }),
+
   READY: z.object({
     sessionId: z.string(),
     player: PlayerProfileSchema,
