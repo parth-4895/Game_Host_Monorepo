@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from "react";
 import { FriendsFeedContext, initialState } from "./friendsFeedContext";
 import { friendsStatusReducer } from "./friendsFeedContext";
 import { useAuth } from "../contexts/AuthContext"; // reads useAuth().status internally [cite: 141]
+import { respondToInvite, sendInvite } from "./invites/inviteApi";
 
 export function FriendsFeedProvider({ children }) {
   const { status } = useAuth();
@@ -28,7 +29,7 @@ export function FriendsFeedProvider({ children }) {
         setConnectionStatus("connected");
         
         // Dispatches the parsed stream data to update the state [cite: 146]
-        dispatch({ type: "UPDATE_FRIENDS_STATUS", payload: data });
+        dispatch({ type: data.type, payload: data.payload });
       } catch (err) {
         console.error("Malformed SSE payload received:", err);
       }
@@ -56,7 +57,9 @@ export function FriendsFeedProvider({ children }) {
   // Construct context object for children components 
   const contextValue = {
     friends: friendsStatus, // Array of FriendStatus object states [cite: 134]
-    connectionStatus
+    connectionStatus,
+    sendInvite,
+    respondToInvite
   };
 
   return (
