@@ -68,7 +68,7 @@ class SocketManager {
     this.ws = null;
     this.sendQueue = [];
     this.reconnectionAttempt = 0;
-    this.#setConnectionState(connectionStateConstants.IDLE);
+    this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
   //internal functions
 

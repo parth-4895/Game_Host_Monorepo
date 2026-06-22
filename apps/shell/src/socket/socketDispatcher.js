@@ -37,7 +37,7 @@ class socketDispatcher {
       return;
     }
     if (message.__internal == true) {
-      this.#handleInternalMessage(message);
+      this.#handleInternalMessages(message);
       return;
     }
     const { type } = message;
