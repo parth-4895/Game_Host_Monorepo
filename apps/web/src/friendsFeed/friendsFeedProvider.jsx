@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { FriendsFeedContext, initialState } from "./friendsFeedContext";
 import { friendsStatusReducer } from "./friendsFeedContext";
-import { useAuth } from "../contexts/AuthContext"; // reads useAuth().status internally [cite: 141]
+import { useAuth } from "../auth/authContext"; // reads useAuth().status internally [cite: 141]
 import { respondToInvite, sendInvite } from "./invites/inviteApi";
 
 export function FriendsFeedProvider({ children }) {
