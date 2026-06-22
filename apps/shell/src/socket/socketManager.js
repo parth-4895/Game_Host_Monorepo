@@ -17,8 +17,8 @@ class SocketManager {
     onMessage,
     onStateChange,
     maxReconnectAttempts = DefaulMaxReconnectAttempt,
-    baseBackoffMs = DefaultBaseBackoffMs,
-    maxBackoffMs = DefaulMaxBackoffMs,
+    baseBackoffMs = baseBackoffMs,
+    maxBackoffMs = maxBackoffMs,
   }) {
     if (wsUrl == null || wsUrl == "") {
       throw Error(

@@ -34,7 +34,7 @@ export const Command = {
   SHOW_AD_BREAK: "SHOW_AD_BREAK",
   CLOSE_AD: "CLOSE_AD",
 
-  PURCHASE_ITEM: "PUCHASE_ITEM",
+  PURCHASE_ITEM: "PURCHASE_ITEM",
 };
 
 export const PlatformEvent = {
@@ -67,7 +67,7 @@ export const PlatformEvent = {
   FRIEND_JOINED: "FRIEND_JOINED",
 
   LOBBY_STATE_UPDATE: "LOBBY_STATE_UPDATE", //Server tells the sdk what public room the user is in through this event
-  PUCHASE_STATUS: "PURCHASE_STATUS",
+  PURCHASE_STATUS: "PURCHASE_STATUS",
   ON_TAB_CHANGE: "ON_TAB_CHANGE",
   ON_WINDOW_CHANGE: "ON_WINDOW_CHANGE",
 };
