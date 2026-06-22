@@ -216,6 +216,12 @@ importers:
 
   apps/shell:
     dependencies:
+      '@console/sdk':
+        specifier: workspace:*
+        version: link:../../packages/console-sdk
+      '@console/sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^19.2.6
         version: 19.2.7
@@ -259,6 +265,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@console/sdk':
+        specifier: workspace:*
+        version: link:../../packages/console-sdk
+      '@console/sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^19.2.6
         version: 19.2.7
@@ -303,11 +315,13 @@ importers:
         specifier: workspace:*
         version: link:../ui
 
-  packages/supabase:
+  packages/console-sdk:
     dependencies:
-      '@supabase/supabase-js':
-        specifier: ^2.49.1
-        version: 2.108.2
+      '@console/sdk-shared':
+        specifier: workspace:*
+        version: link:../shared
+
+  packages/shared: {}
 
   packages/ui: {}
 
