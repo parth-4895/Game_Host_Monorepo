@@ -1,8 +1,21 @@
 import { postToFrame } from "../utils/postToFrame";
-import { Opcode } from "@console/sdk-shared";
+import { Opcode } from "@console/sdk-Shared";
 
-import { PlatformEvent, SUBSCRIBABLE_EVENTS } from "@console/sdk-shared"
-const ShellScopedEvent = SUBSCRIBABLE_EVENTS  // just use the exported se
+const ShellScopedEvents = new Set([
+  "LOBBY_JOINED",
+  "LOBBY_STATE_UPDATE",
+  "ROOM_CREATED",
+  "ROOM_JOINED",
+  "ROOM_STATE_UPDATE",
+  "ROOM_PLAYER_JOINED",
+  "ROOM_PLAYER_LEFT",
+  "ROOM_PLAYER_KICKED",
+  "ROOM_CLOSED",
+  "ROOM_READY_STATE_UPDATE",
+  "MATCHMAKING_FAILED",
+  "PLAYER_CONNECTION_LOST",
+  "PLAYER_CONNECTION_RESTORED",
+]);
 
 const InternalMessageTypes = new Set(["RECONNECTING", "DISCONNECTED"]);
 
