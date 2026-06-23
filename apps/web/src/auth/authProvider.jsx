@@ -12,27 +12,27 @@ export const AuthProvider = ({ children }) => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) {
         setUser(session.user);
-        setStatus("authenticated");
-      } else {
-        setUser(null);
-        setStatus("unauthenticated");
-      }
+      setStatus("authenticated");
+    } else {
+      setUser(null);
+      setStatus("unauthenticated");
+    }
     });
 
     // Listen to active auth session changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session) {
         setUser(session.user);
-        setStatus("authenticated");
+    setStatus("authenticated");
       } else {
-        setUser(null);
-        setStatus("unauthenticated");
+    setUser(null);
+    setStatus("unauthenticated");
       }
     });
 
     return () => {
       subscription.unsubscribe();
-    };
+  };
   }, []);
 
   const context = {
