@@ -1,12 +1,22 @@
 import React from 'react'
-import Login from './front-end/pages/Login'
+import { BrowserRouter } from 'react-router-dom'
+import { AuthProvider } from './auth/authProvider'
+import { FriendsFeedProvider } from './friendsFeed/friendsFeedProvider'
+
+import Router from './routes/Router'
+
 
 
 const App = () => {
   return (
-    <div className='h-screen w-full'>
+    <AuthProvider>
+      <FriendsFeedProvider>
+        <BrowserRouter>
+          <Router />
+        </BrowserRouter>
+      </FriendsFeedProvider>
+    </AuthProvider>
 
-    </div>
   )
 }
 
