@@ -76,34 +76,6 @@ export const PlatformEvent = {
   ON_WINDOW_CHANGE: "ON_WINDOW_CHANGE",
 };
 
-export const SUBSCRIBABLE_EVENTS = new Set([
-  PlatformEvent.LOBBY_JOINED,
-  PlatformEvent.LOBBY_STATE_UPDATE,
-  PlatformEvent.ROOM_CREATED,
-  PlatformEvent.ROOM_JOINED,
-  PlatformEvent.ROOM_STATE_UPDATE,
-  PlatformEvent.ROOM_PLAYER_JOINED,
-  PlatformEvent.ROOM_PLAYER_LEFT,
-  PlatformEvent.ROOM_PLAYER_KICKED,
-  PlatformEvent.ROOM_CLOSED,
-  PlatformEvent.ROOM_READY_STATE_UPDATE,
-  PlatformEvent.FRIEND_JOINED,
-  PlatformEvent.LOBBY_STATE_UPDATE,
-]);
-
-export const ALWAYS_DELIVERED_EVENTS = new Set([
-  PlatformEvent.READY,
-  PlatformEvent.MATCH_JOINED,
-  PlatformEvent.MATCH_ENDED,
-  PlatformEvent.MATCH_STATE_UPDATE,
-  PlatformEvent.GAME_EVENT,
-  PlatformEvent.RECONNECTING,
-  PlatformEvent.RECONNECTED,
-  PlatformEvent.DISCONNECTED,
-  PlatformEvent.PLAYER_CONNECTION_LOST,
-  PlatformEvent.PLAYER_CONNECTION_RESTORED,
-]);
-
 export const InternalSignal = {
   REPORT_ERROR: "REPORT_ERROR", // uncaught error forwarded to shell → server
   DEV_LOG: "DEV_LOG", // console proxy in dev mode only
