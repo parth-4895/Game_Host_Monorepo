@@ -17,7 +17,7 @@ function set(frameId, sessionData) {
   if (!frameId) {
     throw Error("[sessionStore] : invalid or not defined frameID");
   }
-  session.set(frameId, {
+  sessions.set(frameId, {
     ...sessionData,
     frameId,
     phase: sessionData.phase ?? "pre_match_setup",
@@ -41,7 +41,7 @@ function getAll() {
 function getByRoomCode(roomCode) {
   if (!roomCode) return [];
   const result = [];
-  for (const session of _sessions.values()) {
+  for (const session of sessions.values()) {
     if (session.roomCode === roomCode) {
       result.push(session);
     }
@@ -49,10 +49,10 @@ function getByRoomCode(roomCode) {
   return result;
 }
 function updatePhase(frameId, phase) {
-  if (!VALID_PHASES.has(phase)) {
+  if (!ValidPhase.has(phase)) {
     throw new Error(`[SessionStore]: invalid phase "${phase}"`);
   }
-  const session = _sessions.get(frameId);
+  const session = sessions.get(frameId);
   if (!session) {
     console.error(
       `[SessionStore]: updatePhase called for unknown frameId ${frameId}`,
@@ -63,7 +63,7 @@ function updatePhase(frameId, phase) {
 }
 
 function updatePhaseByRoomCode(roomCode, phase) {
-  if (!VALID_PHASES.has(phase)) {
+  if (!ValidPhase.has(phase)) {
     throw new Error(`[SessionStore]: invalid phase "${phase}"`);
   }
   if (!roomCode) {
@@ -72,7 +72,7 @@ function updatePhaseByRoomCode(roomCode, phase) {
     );
     return;
   }
-  for (const session of _sessions.values()) {
+  for (const session of sessions.values()) {
     if (session.roomCode === roomCode) {
       sessions.set(session.frameId, { ...session, phase });
     }
@@ -80,7 +80,7 @@ function updatePhaseByRoomCode(roomCode, phase) {
 }
 
 function patch(frameId, fields) {
-  const session = _sessions.get(frameId);
+  const session = sessions.get(frameId);
   if (!session) {
     console.error(
       `[SessionStore]: patch called for unknown frameId ${frameId}`,

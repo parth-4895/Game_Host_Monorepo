@@ -70,6 +70,15 @@ class SocketManager {
     this.reconnectionAttempt = 0;
     this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
+
+  send(msg) {
+    if (this.connectionState === connectionStateConstants.OPEN) {
+      this.#_rawSend(msg);
+    } else {
+      this.sendQueue.push(msg);
+    }
+  }
+
   //internal functions
 
   //defines the opensocket

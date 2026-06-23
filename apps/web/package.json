@@ -16,6 +16,7 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.18.0",
+    "shell": "workspace:*",
     "supabase": "workspace:*",
     "tslib": "^2.8.1"
   },

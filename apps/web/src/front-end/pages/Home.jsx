@@ -4,6 +4,7 @@ import Header from '../components/layout/Header';
 import Pill from '../components/ui/Pill';
 import FeaturedGame from '../components/ui/FeaturedGame';
 import GameCard from '../components/ui/GameCard';
+import { Link } from 'react-router-dom';
 
 // Import images
 import neonDrifterImg from '../../assets/images/neon_drifter_1782210863875.png';
@@ -34,7 +35,9 @@ const Home = () => {
 
                         {/* Featured Hero */}
                         <div className="mb-12">
-                            <FeaturedGame />
+                            <Link to="/play/skyward_odyssey">
+                                <FeaturedGame />
+                            </Link>
                         </div>
 
                         {/* Trending Section */}
@@ -52,34 +55,34 @@ const Home = () => {
 
                         {/* Game Grid */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 pb-12">
-                            <GameCard 
+                            <Link to="/play/neon_drifter"><GameCard 
                                 image={neonDrifterImg}
                                 title="Neon Drifter"
                                 developer="PixelPunk Studios"
                                 tag="Action"
                                 price="$9.99"
-                            />
-                            <GameCard 
+                            /></Link>
+                            <Link to="/play/harvest_valley"><GameCard 
                                 image={harvestValleyImg}
                                 title="Harvest Valley"
                                 developer="Cozy Games Co."
                                 tag="Simulation"
                                 price="Free"
-                            />
-                            <GameCard 
+                            /></Link>
+                            <Link to="/play/arcane_tactics"><GameCard 
                                 image={arcaneTacticsImg}
                                 title="Arcane Tactics"
                                 developer="Tabletop Digital"
                                 tag="Card Game"
                                 price="$12.50"
-                            />
-                            <GameCard 
+                            /></Link>
+                            <Link to="/play/canyon_drift"><GameCard 
                                 image={canyonDriftImg}
                                 title="Canyon Drift 64"
                                 developer="Retro Revive"
                                 tag="Racing"
                                 price="$4.99"
-                            />
+                            /></Link>
                         </div>
                     </div>
                 </main>

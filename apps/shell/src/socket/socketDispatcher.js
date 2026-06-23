@@ -2,8 +2,6 @@ import { postToFrame } from "../utils/postToFrame";
 import { Opcode } from "@console/sdk-Shared";
 
 const ShellScopedEvents = new Set([
-  "LOBBY_JOINED",
-  "LOBBY_STATE_UPDATE",
   "ROOM_CREATED",
   "ROOM_JOINED",
   "ROOM_STATE_UPDATE",
@@ -100,7 +98,7 @@ class socketDispatcher {
     }
   }
   #isShellScopedEvent(type) {
-    return SHELL_SCOPED_EVENTS.has(type);
+    return ShellScopedEvents.has(type);
   }
 
 }
