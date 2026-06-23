@@ -3,6 +3,9 @@ import { useAuth } from "../auth/authContext";
 import LoadingScreen from "../front-end/pages/LoadingScreen";
 import Login from "../front-end/pages/Login";
 import Home from "../front-end/pages/Home";
+import Match from "../front-end/pages/Match";
+import Profile from "../front-end/pages/Profile";
+import Store from "../front-end/pages/Store";
 
 
 
@@ -35,6 +38,15 @@ export default function Router() {
             } />
             <Route path="/" element={
                 <ProtectedRoutes><Home /></ProtectedRoutes>
+            } />
+            <Route path="/play/:gameId" element={
+                <ProtectedRoutes><Match /></ProtectedRoutes>
+            } />
+            <Route path="/profile" element={
+                <ProtectedRoutes><Profile /></ProtectedRoutes>
+            } />
+            <Route path="/store" element={
+                <ProtectedRoutes><Store /></ProtectedRoutes>
             } />
 
         </Routes>

@@ -1,122 +1,97 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import React, { useState, useEffect } from 'react';
+import LobbyScreen from './lobby/LobbyScreen';
+import RoomScreen from './lobby/RoomScreen';
+import GameFrame from './frame/GameFrame';
+import { SocketManager } from './socket/socketManager';
+import { socketDispatcher } from './socket/socketDispatcher';
+import * as sessionStore from './session/sessionStore';
+import { handleStartMatchmaking } from './commands/handleStartMatchmaking';
+import { handleCreateRoom } from './commands/handleCreateRoom';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function ShellApp({ userId, token, clientId, friendsPresence, onSendInvite, profile }) {
+  const [phase, setPhase] = useState('lobby'); // pre_match_setup | lobby | in_room | in_match
+  const [socketManager, setSocketManager] = useState(null);
+  const [roomState, setRoomState] = useState(null);
+
+  useEffect(() => {
+    // The shell handles dispatching WebSocket events
+    const onShellEvent = (type, data) => {
+      console.log("[ShellApp] Received shell-scoped event:", type, data);
+      if (type === 'ROOM_JOINED') {
+        setPhase('in_room');
+        setRoomState({ roomId: data.roomId, players: [data.player], roomCode: null });
+      } else if (type === 'ROOM_CREATED') {
+        setPhase('in_room');
+        setRoomState({ roomId: data.roomId, roomCode: data.roomCode, players: [] });
+      } else if (type === 'ROOM_STATE_UPDATE') {
+        setRoomState(data);
+      } else if (type === 'MATCH_JOINED') {
+        setPhase('in_match');
+      }
+    };
+
+    const dispatcher = new socketDispatcher({ sessionStore, onShellEvent });
+
+    const manager = new SocketManager({
+      wsUrl: "ws://localhost:8080/matchmaking", // Real backend URL
+      onMessage: (msg) => dispatcher.dipatch(msg),
+      onStateChange: (state) => console.log("[SocketManager] state:", state)
+    });
+
+    setSocketManager(manager);
+
+    return () => {
+      manager.disconnect();
+    };
+  }, []);
+
+  const handleQuickMatch = () => {
+    if (socketManager) {
+      handleStartMatchmaking(socketManager, token);
+    }
+  };
+
+  const handlePlayWithFriends = () => {
+    if (socketManager) {
+      handleCreateRoom(socketManager, token, true, 4, {});
+    }
+  };
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="relative w-full h-full bg-black text-white font-sans flex items-center justify-center overflow-hidden">
+      
+      {/* Game Frame always mounted for pre-match setup, per the architecture doc */}
+      <div className="absolute inset-0 pointer-events-auto z-0 flex items-center justify-center text-gray-500">
+         <GameFrame clientId={clientId} profile={profile} />
+         {/* Placeholder visually if GameFrame is empty */}
+         <span className="text-sm tracking-widest opacity-30">[IFRAME: PRE-MATCH SETUP]</span>
+      </div>
 
-      <div className="ticks"></div>
+      {/* Shell Overlays based on Phase */}
+      <div className={`absolute inset-0 z-10 pointer-events-none flex items-center justify-center transition-colors duration-500 ${phase !== 'in_match' ? 'bg-black/80 backdrop-blur-md' : 'bg-transparent'}`}>
+        <div className="pointer-events-auto w-full max-w-4xl p-6">
+          
+          {phase === 'lobby' && (
+            <LobbyScreen 
+              friendsPresence={friendsPresence} 
+              onSendInvite={onSendInvite} 
+              onQuickMatch={handleQuickMatch}
+              onPlayWithFriends={handlePlayWithFriends}
+            />
+          )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+          {phase === 'in_room' && (
+            <RoomScreen roomState={roomState} />
+          )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+          {phase === 'in_match' && (
+            <div className="hidden">
+               {/* UI disappears completely to reveal GameFrame underneath */}
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
 }
-
-export default App
