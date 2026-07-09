@@ -2,6 +2,9 @@ import axios from "axios";
 import  { sessions } from "../session/sessionStore";
 import { ResponseSchemas } from "../../../../packages/shared/schema";
 import { postToFrame } from "../utils/postToFrame";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 export default async function getUserHandler(frameId, args, origin, nonce) {
   const session = sessions.get(frameId);
