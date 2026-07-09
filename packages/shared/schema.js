@@ -206,6 +206,7 @@ export const ResponseSchemas = {
     max: z.number().int().positive(),
     rechargeRatePerMinute: z.number().nonnegative(),
     nextRechargeAt: z.number().nullable(), // unix ms
+    lastEnergyUpdatedAt: z.number().nullable(), // unix ms
   }),
 
   JOIN_LOBBY: z.object({
