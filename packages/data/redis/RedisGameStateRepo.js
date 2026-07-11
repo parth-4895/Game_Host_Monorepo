@@ -4,7 +4,7 @@ export class RedisGameStateRepo {
     this.redis = redisclient;
   }
   async saveGameState(roomCode, gameState, ttl = null) {
-    // the gamestate should be a created at tagged string input
+    // the gamestate should be a createdAt tagged string input
     if (!roomCode || !gameState) {
       throw Error(
         "[RedisGameStateRepo]: roomCode and gameState should be defined",
