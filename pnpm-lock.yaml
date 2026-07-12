@@ -214,6 +214,14 @@ importers:
         specifier: ^17.4.2
         version: 17.4.2
 
+  apps/analytics-worker: {}
+
+  apps/anomaly-worker: {}
+
+  apps/api: {}
+
+  apps/game-server: {}
+
   apps/server:
     dependencies:
       dotenv:
@@ -274,6 +282,8 @@ importers:
       vite:
         specifier: ^8.0.12
         version: 8.0.16(jiti@2.7.0)
+
+  apps/shell-async: {}
 
   apps/web:
     dependencies:
@@ -341,6 +351,12 @@ importers:
       '@console/sdk-shared':
         specifier: workspace:*
         version: link:../shared
+
+  packages/console-sdk-async: {}
+
+  packages/game-plugin-sdk: {}
+
+  packages/observability: {}
 
   packages/shared: {}
 

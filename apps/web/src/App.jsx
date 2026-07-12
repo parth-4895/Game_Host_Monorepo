@@ -1,5 +1,5 @@
 import React from 'react'
-import Login from './front-end/pages/Login'
+import Login from './pages/Login'
 
 
 const App = () => {
