@@ -82,7 +82,7 @@ export const CommandSchemas = {
     v: z.number().int().positive(),
     token: z.string().min(1),
     frameId: z.string().uuid(),
-    clientId: z.string().min(1),
+    clientId: z.string().min(1),  // this is the game id
     roomCode: z.string().nullable(),
     sdkVersion: z.string(),
   }),
