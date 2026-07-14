@@ -1,0 +1,157 @@
+If you don’t want a migration tool, you can build the absolute minimum yourself: a version table and a script that applies SQL files in order. This is what most tools do under the hood – you’re just making it explicit.
+
+---
+
+### Step 1: Create a `schema_version` table
+
+This is your migration ledger. Create it once, manually or via the first migration.
+
+```sql
+CREATE TABLE IF NOT EXISTS schema_version (
+    version     INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+---
+
+### Step 2: Organise your SQL files
+
+Place them in `packages/data/migrations/` with a strict naming convention:
+
+```
+001_create-users.sql
+002_create-invites.sql
+003_create-invite-acceptances.sql
+004_add-invite-indexes.sql
+...
+```
+
+Each file is plain SQL and must be idempotent (e.g., use `IF NOT EXISTS`) or you simply never re-run a version.
+
+---
+
+### Step 3: Write a tiny migration runner script
+
+Create `packages/data/scripts/migrate.js`:
+
+```js
+const fs = require('fs');
+const path = require('path');
+const { Pool } = require('pg');
+require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
+
+const MIGRATIONS_DIR = path.join(__dirname, '..', 'migrations');
+const pool = new Pool(); // uses DATABASE_URL from env or PG* vars
+
+async function migrate() {
+  const client = await pool.connect();
+  try {
+    // Ensure schema_version table exists
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_version (
+        version   INTEGER PRIMARY KEY,
+        name      TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+    `);
+
+    // Get applied versions
+    const { rows: applied } = await client.query(
+      'SELECT version FROM schema_version ORDER BY version'
+    );
+    const appliedVersions = new Set(applied.map(r => r.version));
+
+    // Read migration files and sort by version number
+    const files = fs.readdirSync(MIGRATIONS_DIR)
+      .filter(f => f.endsWith('.sql'))
+      .sort();
+
+    let appliedCount = 0;
+    for (const file of files) {
+      const version = parseInt(file.split('_')[0], 10);
+      if (appliedVersions.has(version)) continue;
+
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+      console.log(`Applying migration ${version}: ${file}`);
+
+      await client.query('BEGIN');
+      try {
+        await client.query(sql);
+        await client.query(
+          'INSERT INTO schema_version (version, name) VALUES ($1, $2)',
+          [version, file]
+        );
+        await client.query('COMMIT');
+        appliedCount++;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        console.error(`Migration ${version} failed:`, err.message);
+        process.exit(1);
+      }
+    }
+
+    console.log(`Applied ${appliedCount} migration(s).`);
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+migrate().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+```
+
+---
+
+### Step 4: Add npm scripts in `packages/data/package.json`
+
+```json
+"scripts": {
+  "migrate": "node scripts/migrate.js"
+}
+```
+
+You can then run it from the monorepo root with:
+
+```bash
+pnpm --filter @game-portal/data migrate
+```
+
+---
+
+### Step 5: Run it in CI/CD
+
+In your deployment pipeline, add the migration step *before* starting any service:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @game-portal/data migrate
+# then start apps
+```
+
+---
+
+### How rollbacks work (optional)
+
+If you want to go down, write a corresponding `down.sql` for each migration (e.g., `001_create-users.down.sql`). The script can accept a `--down` flag that reads the down file and deletes the version row. But for simplicity, many teams just do forward‑only migrations and never roll back; they write a new migration to fix a bad one.
+
+---
+
+### Advantages of this approach
+
+- **Zero dependencies** – only `pg` which you already use.
+- **Full control** – no DSL, no hidden magic.
+- **Simple** – the script is ~60 lines and does exactly what you need.
+- **Git‑friendly** – SQL files are reviewable and mergeable like any other code.
+
+### Caveats
+
+- You must ensure your SQL files are **idempotent** (e.g., `CREATE TABLE IF NOT EXISTS`) or your script will break if a migration is half‑applied and you retry. The transaction wrapper around each file helps, but it’s still wise to write defensive DDL.
+- There’s no built‑in locking mechanism for concurrent runs, but if you’re running a single migration process at a time (e.g., in a deployment pipeline), that’s fine.
+- You have to manage the version numbering discipline yourself.
+
+This is the “toolless method” – it’s just a file‑based, versioned SQL pipeline with a tiny Node.js script to keep order.
