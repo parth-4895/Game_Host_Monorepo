@@ -1,4 +1,6 @@
-export class PostgresFriendGraphRepo{
+const {FriendGraphRepository} = require('../interfaces/FriendGraphRepository.js')
+
+export class PostgresFriendGraphRepo extends FriendGraphRepository {
   constructor(pool, redis){
     super();
     this.pool = pool;
@@ -14,8 +16,8 @@ export class PostgresFriendGraphRepo{
     const key = this._friendSetKey(userId);
 
     try{await Promise.all(
-      this.redis.sadd(key, ...ids),
-      this.redis.expire(key, 86400)
+      [this.redis.sadd(key, ...ids),
+      this.redis.expire(key, 86400)]
     );
   }catch (err) {
       console.error(`Failed to cache friend set for ${userId}`, err);
@@ -26,9 +28,9 @@ export class PostgresFriendGraphRepo{
     const client = await this.pool.connect();
     try{
       const [first_user, second_user] = userA < userB ? [userA, userB] : [userB, userA];
-      await this.pool.query(
+      await client.query(
         `INSERT INTO friendships(user_first_id, user_second_id, type,initiator)
-        VALUES($1,$2,$3,$4)`
+        VALUES($1,$2,$3,$4)`,
         [first_user, second_user,'pending',initiator]
         );
     }finally{
@@ -36,21 +38,44 @@ export class PostgresFriendGraphRepo{
   }
   }
 
+  async acceptFriendship(userA, userB){
+    const keyA = this._friendSetKey(userA);
+    const keyB = this._friendSetKey(userB);
+
+    const [first,second] = userA<userB? [userA,userB]:[userB,userA];
+
+    const client = await this.pool.connect();
+    try{
+      await client.query(
+        `UPDATE friendships SET type = 'friends'
+        WHERE user_first_id=$1 AND user_second_id=$2`,
+        [first,second]
+      );
+
+      await Promise.all([
+        this.redis.sadd(keyA, userB),
+        this.redis.sadd(keyB,userA)
+      ]);
+
+    }finally{
+      client.release();
+    }
+  }
+
   async removeFriendship(userA, userB){
-    const client = this.pool.connect();
+    const client = await this.pool.connect();
     try{
       const [first_user, second_user] = userA < userB ? [userA, userB] : [userB, userA];
 
-      await this.pool.query(
+      await client.query(
         `DELETE FROM friendships 
-        WHERE user_first_id=$1 AND user_second_id=$2
-        VALUES ($1,$2)`
+        WHERE user_first_id=$1 AND user_second_id=$2`,
         [first_user, second_user]
       );
 
       await Promise.all(
-        this.redis.srem(this._friendSetKey(userA), userB),
-        this.redis.srem(this._friendSetKey(userB), userA)
+        [this.redis.srem(this._friendSetKey(userA), userB),
+        this.redis.srem(this._friendSetKey(userB), userA)]
       );
      
     }finally{
@@ -77,7 +102,7 @@ export class PostgresFriendGraphRepo{
   }
 
   async fetchFriendIds(userId){
-    const key = this._cacheFriendSet(userId);
+    const key = this._friendSetKey(userId);
     
     try{
       if(await this.redis.exists(key)){
@@ -88,7 +113,7 @@ export class PostgresFriendGraphRepo{
     }
 
       const result = await this._fetchFriendIdsFromDb(userId);
-      return ids;
+      return result;
     
   }
 
@@ -128,7 +153,9 @@ export class PostgresFriendGraphRepo{
     const ids = await this.fetchFriendIds(userId);
     if(ids.length === 0) return[];
 
-    try{const {rows} = await this.pool.query(
+    const client = await this.pool.connect();
+
+    try{const {rows} = await client.query(
       `SELECT id, username, avatar_url, last_active_at 
       FROM users
       WHERE id = ANY($1::uuid[])`,
@@ -162,7 +189,7 @@ export class PostgresFriendGraphRepo{
 
   async getRecentlyActiveFriends(userId, windowMs){
     const ids = await this.fetchFriendIds(userId);
-    if(ids.length===0) return;
+    if(ids.length===0) return [];
 
     const client = await this.pool.connect();
 

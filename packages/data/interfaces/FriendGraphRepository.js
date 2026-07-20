@@ -25,8 +25,8 @@
   
 // }
 export class FriendGraphRepository {
-  async addFriendship(userA, userB) {
-    throw new Error("Method 'addFriendship(userA, userB)' not implemented");
+  async addFriendship(userA, userB,initiator) {
+    throw new Error("Method 'addFriendship(userA, userB, initiator)' not implemented");
   }
   async removeFriendship(userA, userB) {
     throw new Error("Method 'removeFriendship(userA, userB)' not implemented");
