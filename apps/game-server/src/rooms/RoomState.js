@@ -28,7 +28,7 @@ export class Room {
     this.isPrivate = isPrivate;
     this.host = host; // The userId of the host
     this.createdAt = Date.now();
-    this.gameStartedAt = null;
+    this.gameStartedAt = null; // had to add the ending phase - add the winner thing
   }
 
   addPlayer(connection, isHost) {
@@ -87,4 +87,5 @@ export class Room {
   getPlayer(playerId) {
     return this.players.find((p) => p.playerId === playerId);
   }
+  
 }
