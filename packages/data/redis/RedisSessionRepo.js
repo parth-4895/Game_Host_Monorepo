@@ -6,7 +6,7 @@ export class RedisSessionRepo {
   async saveSession(token, sessionData, ttl) {
     if (!token || !sessionData) {
       throw new Error(
-        "[RedisSessionRP]: Savesesion cannont have empty token or sessiondata",
+        "[RedisSessionRP]: Save sesion cannont have empty token or sessiondata",
       );
     }
     const key = `Gamesession:${token.trim()}`;
