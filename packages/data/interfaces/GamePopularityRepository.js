@@ -1,70 +1,150 @@
 export class GamePopularityRepository {
 
-  // ── WRITE SIDE ──────────────────────────────────────────────────────────
+  // ── WRITE SIDE ────────────────────────────────────────────────────────
 
   async recordSessionStart(gameId, userId, regionCode){
-    throw new Error("Method 'recordSessionStart(gameId, userId, regionCode)' not implemented")
+    throw new Error("recordSessionStart(gameId, userId, regionCode) not implemented");
   }
-  // Called when a session starts (session_started event)
-  // Updates: trending sorted set, active player counter
-  // Does NOT update cumulative stats — those update on session END
+  // Increments: trending sorted sets (global + regional)
+  //             active player counter
+  //             HyperLogLog unique player set
+  //             rolling 30-day sorted set
+  // Does NOT update cumulative stats — those need session duration
+  // which is only known at session end
   // → void
 
   async recordSessionEnd(gameId, userId, regionCode, durationMs, completed){
-    throw new Error("Method 'recordSessionEnd(gameId, userId, regionCode, durationMs, completed)' not implemented")
+    throw new Error("recordSessionEnd(gameId, userId, regionCode, durationMs, completed) not implemented");
   }
-  // Called when a session ends (session_ended event)
-  // completed: boolean — did the match reach a natural conclusion
-  // Updates: cumulative session count, unique player set,
-  //          total duration accumulator, completion counter
+  // Increments: totalSessions counter (global + regional)
+  //             totalDurationMs accumulator
+  //             completedSessions if completed=true
+  // Decrements: active player counter
   // → void
 
-  // ── READ SIDE — TRENDING (time-decayed, for "hot right now") ────────────
+  async recordRolling30DayCount(gameId, sessionId, timestamp = Date.now()){
+    throw new Error("recordRolling30DayCount(gameId, sessionId, timestamp = Date.now()) not implemented");
+  }
+
+  async getRolling30DayCount(gameId){
+    throw new Error("getRolling30DayCount(gameId) not implemented");
+  }
+
+  // ─────────────────────WRITE SIDE - UNIQUE PLAYERS────────────────────────────────────────
+
+  async recordUniquePlayer(gameId, regionCode, userId){
+    throw new Error("recordUniquePlayer(gameId, regionCode, userId) not implemented");
+  }
+  //records a player if unique when the session starts. Called by the sessionStart event
+  //regionCode exists -> PFADD `uniq:${gameId}:region:${regionCode}` key
+  //                  -> PFADD `uniq:${gameId}` key 
+
+  // ────────────────── READ SIDE — UNIQUE PLAYERS ───────────────────────────────────────────
+
+  async getUniquePlayers(gameId, regionCode){
+    throw new Error("getUniquePlayer(gameId, regionCode) not implemented");
+  }
+
+  // if regionCode present, use that key if not then use the other one.
+  // calls PFCOUNT(keyname);
+
+  async getUniquePlayersBatch(gameIds, regionCode){
+    throw new Error("getUniquePlayersBatch(gameIds, regionCode) not implemented");
+  }
+
+  // ── READ SIDE — TRENDING ──────────────────────────────────────────────
 
   async getTrending(scope, limit){
-    throw new Error("Method 'getTrending(scope, limit)' not implemented")
+    throw new Error("getTrending(scope, limit) not implemented");
   }
-  // scope: 'global' | regionCode ('IN', 'ID', 'PH', 'TH', ...)
-  // Uses time-decayed Redis sorted set (existing implementation)
+  
+  async getTrending(scope, limit, region){
+    throw new Error("getTrending(scope, limit, region) not implemented");
+  }
+  // scope: 'global' | regionCode ('IN', 'ID', 'PH', 'TH', 'VN', 'SG')
   // → Array<{ gameId, trendingScore }>
+  // Ordered best to worst by decayed score
 
-  // ── READ SIDE — CUMULATIVE (for game catalog display) ───────────────────
+  // ── READ SIDE — CUMULATIVE ────────────────────────────────────────────
 
-  async getCumulativeStats(gameId){
-    throw new Error("Method 'getCumulativeStats(gameId)' not implemented")
+  async getCumulativeStats(gameId, regionCode = null){
+    throw new Error("getCumulativeStats(gameId, regionCode = null) not implemented");
   }
+  // regionCode=null → global stats
   // → {
-  //     totalSessions:      number,   // all time
-  //     uniquePlayers:      number,   // all time distinct users
-  //     avgSessionDurationMs: number,
-  //     completionRate:     number,   // 0.0 – 1.0
-  //     last30DaySessions:  number,   // rolling 30-day count
+  //     totalSessions:       number,
+  //     uniquePlayers:       number,   // PFCOUNT — estimated
+  //     avgSessionDurationMs: number,  // derived: totalDurationMs / totalSessions
+  //     completionRate:      number,   // derived: completedSessions / totalSessions
+  //     last30DaySessions:   number,
   //   }
 
   async getCumulativeStatsBatch(gameIds){
-    throw new Error("Method 'getCumulativeStatsBatch(gameIds)' not implemented")
+    throw new Error("getCumulativeStatsBatch(gameIds) not implemented");
   }
-  // Same as above but for multiple games in one call
-  // Used when rendering the game catalog list
+  // Pipeline-based batch fetch for catalog rendering
   // → Map<gameId, CumulativeStats>
 
-  // ── READ SIDE — LIVE (for "X playing now" badge) ─────────────────────────
-
-  async getActivePlayers(gameId){
-    throw new Error("Method 'getActivePlayers(gameId)' not implemented")
-  }
-  // → number  (live Redis counter, not a stored stat)
-
-  async getActivePlayersBatch(gameIds){
-    throw new Error("Method 'getActivePlayersBatch(gameIds)' not implemented")
-  }
-  // → Map<gameId, number>
-
-  // ── READ SIDE — COMPOSITE (for sorting/ranking the catalog) ──────────────
+  // ── READ SIDE — CATALOG RANKING ───────────────────────────────────────
 
   async getPopularityRanking(scope, metric, limit, offset){
-    throw new Error("Method 'getPopularityRanking(scope, metric, limit, offset)' not implemented")
+    throw new Error("getPopularityRanking(scope, metric, limit, offset) not implemented");
   }
+  // scope:  'global' | regionCode
+  // metric: 'trending'      → time-decayed hot score (ZREVRANGE on trending set)
+  //       | 'total_players' → unique player count (cannot rank from HyperLogLog
+  //                           directly — needs Postgres for ranking, see note)
+  //       | 'recent'        → 30-day session count (ZCARD per game — slow for ranking)
+  //       | 'active_now'    → active player count
+  // → Array<{ gameId, value, rank }>
+
+  // ── MAINTENANCE ───────────────────────────────────────────────────────
+
+  async trim30DayWindow(gameId){
+    throw new Error("trim30DayWindow(gameId) not implemented");
+  }
+  // Removes entries older than 30 days from the rolling sorted set
+  // Called by analytics-worker on each recordSessionEnd
+  // → void
+
+  // ── Multiplayer — event-driven, no heartbeat needed ──────────────────
+  async markPlayerActive(gameId, frameId){
+    throw new Error("markPlayerActive(gameId, frameId) not implemented");
+  }    // SADD
+  async markPlayerInactive(gameId, frameId){
+
+  }  // SREM
+  
+  // ── Single-player — heartbeat-driven, needs periodic refresh ─────────
+  async heartbeatPlayerActive(gameId, frameId, ttlMs = 30000){
+    throw new Error("heartbeatPlayerActive(gameId, frameId, ttlMs = 30000) not implemented");
+  }  // ZADD with expiry score
+  async markPlayerLeftImmediately(gameId, frameId){
+    throw new Error("markPlayerLeftImmediately(gameId, frameId) not implemented");
+  }              // ZREM
+  
+  // ── Unified read — works for either mechanism ─────────────────────────
+  async getActivePlayersMultiplayer(gameId){
+    throw new Error("getActivePlayers(gameId) not implemented");
+  }
+  async getActivePlayersSinglePlayer(gameId){
+    throw new Error("getActivePlayers(gameId) not implemented");
+  }
+  async getActivePlayersAsync(gameId){
+    throw new Error("getActivePlayers(gameId) not implemented");
+  }
+  // Multiplayer: SCARD active:players:{gameId}
+  // Single-player: ZCOUNT active:heartbeat:{gameId} now +inf
+  // Combine both for a total active count if a game supports both modes
+
+  async getActivePlayersBatchMultiplayer(gameIds){
+    throw new Error("getActivePlayersBatchMultiplayer(gameIds) not implemented");
+  }
+
+  async getActivePlayersBatchSingleplayer(gameIds){
+    throw new Error("getActivePlayersBatchSingleplayer(gameIds) not implemented");
+  }
+}
   // scope:  'global' | regionCode
   // metric: 'trending'      — time-decayed hot score
   //       | 'total_players' — unique player count all time
@@ -76,7 +156,7 @@ export class GamePopularityRepository {
   //   "Trending Now" → trending
   //   "New & Hot"    → trending filtered to games < 30 days old
   //   "Top Rated"    → retention
-}
+
 
 
 
