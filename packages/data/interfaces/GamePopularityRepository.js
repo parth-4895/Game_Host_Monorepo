@@ -144,6 +144,7 @@ export class GamePopularityRepository {
   async getActivePlayersBatchSingleplayer(gameIds){
     throw new Error("getActivePlayersBatchSingleplayer(gameIds) not implemented");
   }
+
 }
   // scope:  'global' | regionCode
   // metric: 'trending'      — time-decayed hot score
