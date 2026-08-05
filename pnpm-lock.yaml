@@ -218,7 +218,11 @@ importers:
 
   apps/anomaly-worker: {}
 
-  apps/api: {}
+  apps/api:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.108.2
+        version: 2.108.2
 
   apps/game-server:
     dependencies:
