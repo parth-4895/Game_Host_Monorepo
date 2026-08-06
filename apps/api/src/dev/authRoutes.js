@@ -1,9 +1,14 @@
-import express from 'express'
-import {login, signup, verify} from '../dev/authController.js'
-const Router= express.Router();
+import express from "express";
+import { authController } from "./authController.js";
 
-Router.post('/dev/login', login);
-Router.post('/dev/signup', signup);
-Router.post('/dev/verify', verify);
-
-module.exports={Router};
+export function authRoutes(deps) {
+  const router = express.Router();
+  const { login, signup, verify } = authController(deps);
+  router.post("/devs/login", login);
+  router.post("/devs/signup", signup);
+  router.post("/devs/verify", verify);
+  router.get("/devs/checkRoute", (req, res) => {
+    res.send("the route is working ");
+  });
+  return router;
+}

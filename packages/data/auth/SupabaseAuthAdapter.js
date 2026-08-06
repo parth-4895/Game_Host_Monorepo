@@ -1,4 +1,4 @@
-const { AuthAdapter } = require('./AuthAdapter');
+import { AuthAdapter } from "./AuthAdapter.js";
 
 class SupabaseAuthAdapter extends AuthAdapter {
   constructor(supabaseClient) {
@@ -9,18 +9,23 @@ class SupabaseAuthAdapter extends AuthAdapter {
   async verifyToken(token) {
     if (!token) return null;
 
-    const { data: user, error } = await this.supabaseClient.auth.api.getUser(token);
+    const { data: user, error } =
+      await this.supabaseClient.auth.api.getUser(token);
     if (error || !user) {
       return null; // never throw for auth failures
     }
-    return { userId: user.id, email: user.email, metadata: user.user_metadata ?? {} };
+    return {
+      userId: user.id,
+      email: user.email,
+      metadata: user.user_metadata ?? {},
+    };
   }
 
   async getUser(userId) {
     const { data, error } = await this.supabaseClient
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
+      .from("profiles")
+      .select("*")
+      .eq("id", userId)
       .single();
 
     if (error) {
@@ -35,4 +40,4 @@ class SupabaseAuthAdapter extends AuthAdapter {
   }
 }
 
-module.exports = { SupabaseAuthAdapter };
+export { SupabaseAuthAdapter };
