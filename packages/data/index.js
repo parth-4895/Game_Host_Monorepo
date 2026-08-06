@@ -1,1 +1,1 @@
-export { createPool } from "./dbAcessScripts/postgresClient";
+export {SupabaseAuthAdapter} from "./auth/SupabaseAuthAdapter.js";
