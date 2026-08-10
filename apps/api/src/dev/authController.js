@@ -14,8 +14,17 @@ export function authController({ supabasePublic, supabaseAdmin }) {
       console.log("Error with login");
       return res.status(401).json({ error: error.message });
     }
+    const { access_token, refresh_token } = data.session;
+    res.cookie("access_token", access_token, {
+      httpOnly: true,
+      maxAge: 300 * 1000,
+    });
+    res.cookie("refresh_token", refresh_token, {
+      httpOnly: true,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
 
-    res.json({ token: data.session.access_token, user: data.user });
+    res.json({ message: "loggin successfull", user: data.user });
   }
 
   async function signup(req, res) {
@@ -34,7 +43,8 @@ export function authController({ supabasePublic, supabaseAdmin }) {
   }
 
   async function verify(req, res) {
-    const token = req.headers.authorization?.split(" ")[1];
+    let token = req.cookies.access_token;
+    console.log(token);
     const {
       data: { user },
       error,

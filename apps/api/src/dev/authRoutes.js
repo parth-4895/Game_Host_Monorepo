@@ -2,6 +2,7 @@ import express from "express";
 import { authController } from "./authController.js";
 
 export function authRoutes(deps) {
+  const authmiddleware = deps.authMiddleware;
   const router = express.Router();
   const { login, signup, verify } = authController(deps);
   router.post("/devs/login", login);
