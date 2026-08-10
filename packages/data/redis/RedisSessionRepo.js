@@ -1,55 +1,78 @@
-const HARD_FALLBACK_TTL = 86400;
+const HARD_FALLBACK_TTL = 86400; // 24 hours
+
 export class RedisSessionRepo {
-  constructor(redisclient) {
-    this.redis = redisclient;
+  constructor(redisClient) {
+    this.redis = redisClient;
   }
+
   async saveSession(token, sessionData, ttl) {
     if (!token || !sessionData) {
       throw new Error(
-        "[RedisSessionRP]: Save sesion cannont have empty token or sessiondata",
-      );
-    }
-    const key = `Gamesession:${token.trim()}`;
-    if (!sessionData.createdAt) {
-      sessionData.createdAt = Date.now();
-    }
-    let result = "";
-    if (ttl) {
-      result = await this.redis.set(
-        key,
-        JSON.stringify(sessionData),
-        "EX",
-        ttl,
-      );
-    } else {
-      result = await this.redis.set(
-        key,
-        JSON.stringify(sessionData),
-        "EX",
-        HARD_FALLBACK_TTL,
+        "[RedisSessionRP]: Save session cannot have empty token or sessionData",
       );
     }
 
-    if (result != "OK" || !result) {
-      throw Error("[RedisSessionRP]: Some Error occured in Saving Data");
+    const key = `Gamesession:${token.trim()}`;
+
+    const dataToSave = {
+      ...sessionData,
+      createdAt: sessionData.createdAt || Date.now(),
+    };
+
+    const finalTtl = ttl || HARD_FALLBACK_TTL;
+    const result = await this.redis.set(
+      key,
+      JSON.stringify(dataToSave),
+      "EX",
+      finalTtl,
+    );
+
+    if (result !== "OK") {
+      throw new Error("[RedisSessionRP]: Some Error occurred in Saving Data");
     }
   }
 
   async markDisconnected(token, ttl = 300) {
     if (!token) {
       throw new Error(
-        "[RedisSessionRP]:token not provided in markDisconnected",
+        "[RedisSessionRP]: token not provided in markDisconnected",
       );
     }
+
     const key = `Gamesession:${token.trim()}`;
-    const session = await this.redis.get(key);
-    if (!session) {
-      console.log("The Session is gone");
+    const rawSession = await this.redis.get(key);
+
+    if (!rawSession) {
+      console.log("[RedisSessionRepo]: The Session is already gone");
       return;
     }
+
+    const session = JSON.parse(rawSession);
+
     if (!session.disconnectedAt) {
       session.disconnectedAt = Date.now();
     }
-    await this.redis.saveSession(key, session, ttl);
+    await this.saveSession(token, session, ttl);
+  }
+
+  async consumeSession(token) {
+    try {
+      if (!token) {
+        throw new Error(
+          "[RedisSessionRepo]: token caanot be empty ffor the consumeSession",
+        );
+      }
+      const key = `Gamesession:${token.trim()}`;
+      const result = this.redis.getdel(key);
+      if (!result) {
+        throw new Error(
+          "[RedisSessionRepo]: either the token is expired or invalid",
+        );
+      }
+      const session = JSON.parse(result);
+      return session;
+    } catch (error) {
+      throw new Error(`"[RedisSessionRepo]: Some error had occured " ${error}`)
+    }
   }
 }

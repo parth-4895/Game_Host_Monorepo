@@ -7,15 +7,14 @@ export class ConnectionRegistry {
     this.socketregistry = new Map();
   }
 
-  registerSocketConnection(userId, wsId) {
+  registerSocketConnection(userId, ws) {
     // used for both registering and updating the socket registry
-    !(userId && wsId) && err("userId and wsId needed for registering");
-    this.socketregistry.set(userId, wsId);
+    !(userId && ws) && err("userId and wsId needed for registering");
+    this.socketregistry.set(userId, ws);
   }
 
   getSocketConnection(userId) {
-    !userId && err("userId needed for getting the connection");
-    return this.socketregistry.get(userId) || err("connection does not exist");
+    return this.socketregistry.get(userId);
   }
 
   delSocketConnection(userId) {

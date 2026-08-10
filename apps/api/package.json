@@ -15,6 +15,8 @@
     "@game-portal/config": "workspace:*",
     "@game-portal/data": "workspace:*",
     "@supabase/supabase-js": "^2.108.2",
+    "cookie-parser": "^1.4.7",
+    "crypto": "^1.0.1",
     "express": "^5.2.1",
     "nodemon": "^3.1.14"
   }

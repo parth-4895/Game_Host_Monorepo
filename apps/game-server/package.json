@@ -11,11 +11,12 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@game-portal/config": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1",
     "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
     "ws": "^8.21.0",
     "zod": "^4.4.3"
-
   }
 }
