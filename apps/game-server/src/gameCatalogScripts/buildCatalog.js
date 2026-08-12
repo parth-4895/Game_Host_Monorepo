@@ -67,12 +67,14 @@ function buildCatalog() {
         }
         catalog[validManifest.gameId] = {
           folderName: folder.name,
+          status:status,
           displayName: validManifest.displayName,
           executionModel: validManifest.executionModel,
           minPlayers: validManifest.playerConfig.minPlayers,
           maxPlayers: validManifest.playerConfig.maxPlayers,
           status: status,
           raw: validManifest,
+
         };
         //we will have the db query here
 
