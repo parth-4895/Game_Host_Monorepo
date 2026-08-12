@@ -2,7 +2,7 @@ import jwt from "jsonwebtoken";
 import WebSocket from "ws";
 import { env } from "@game-portal/config";
 const WS_AUTH_RECONNECT_SECRET = env.WS_AUTH_RECONNECT_SECRET;
-export class connectionManager {
+export class ConnectionManager {
   constructor(
     connectionRegistry,
     redisSessionRepo,
@@ -27,8 +27,8 @@ export class connectionManager {
         WS_AUTH_RECONNECT_SECRET,
         { expiresIn: "5h" },
       );
-      if (ws.readystate != WebSocket.OPEN) {
-        socket.destroy();
+      if (ws.readyState != WebSocket.OPEN) {
+        ws.terminate();
         throw new Error(
           "[connectionManager]: socket not opened due to some reason closing socket",
         );
@@ -48,12 +48,21 @@ export class connectionManager {
         this.roomManager.joinRoom(roomId, userId),
       ]);
       this.connectionRegistry.registerSocketConnection(userId, ws);
-      const message = {
-        evnet: "ROOM_JOINED",
-        payload: { roomId, message: `${userId} joined the game` },
-      };
 
-      await this.messagedispatcher.sendMessage(ws, message);
-    } catch (err) {}
+      await this.messagedispatcher.sendMessage(ws, "ROOM-JOINED");
+    } catch (err) {
+      console.error(
+        `[ConnectionManager]: flow failed for ${userId} for ${roomId}`,
+      );
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            event: "ERROR",
+            message: "Failed to connect to room",
+          }),
+        );
+        ws.close(1011, "Initialization Failed");
+      }
+    }
   }
 }
