@@ -1,6 +1,6 @@
 const HARD_FALLBACK_TTL = 86400; // 24 hours
 
-export class RedisSessionRepo {
+export class RedisRecconectToken {
   constructor(redisClient) {
     this.redis = redisClient;
   }
@@ -55,7 +55,7 @@ export class RedisSessionRepo {
     await this.saveSession(token, session, ttl);
   }
 
-  async consumeSession(token) {
+  async consumeToken(token) {
     try {
       if (!token) {
         throw new Error(
