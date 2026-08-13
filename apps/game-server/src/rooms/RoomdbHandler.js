@@ -1,8 +1,9 @@
 import { Room } from "./RoomState";
 
 export class RoomdbHandler {
-  constructor() {
+  constructor(RedisRoomManager) {
     this.activeRooms = new Map();
+    this.RedisRoomManager = RedisRoomManager;
   }
 
   #codegen() {
@@ -64,6 +65,7 @@ export class RoomdbHandler {
       );
 
       this.activeRooms.set(roomId, room);
+      await this.RedisRoomManager.addRoom(roomId, room, 18000);
       return roomId;
     } catch (err) {
       throw new Error(
@@ -78,20 +80,24 @@ export class RoomdbHandler {
         "[RoomdbHandler]: roomId is required for getting the room",
       );
     }
-    const room = this.activeRooms.get(roomId);
+    const room = await this.activeRooms.get(roomId);
 
     if (!room) {
       throw new Error("[RoomdbHandler]: Room not found");
     }
     return room;
   }
-
-  async delRoom(roomId) {
-    if (!roomId) {
+  async delRoom(roomId, hostId) {
+    if (!roomId || !hostId) {
       throw new Error(
-        "[RoomdbHandler]: roomId is required for deleting the room",
+        "[RoomdbHandler]: roomId and hostId are required for deleting the room",
       );
     }
+    const room = await this.getRoom(roomId);
+    if (hostId !== room.host) {
+      throw new Error("[RoomdbHandler]: only host can delete the room");
+    }
+    await this.RedisRoomManager.delRoom(roomId, hostId);
     this.activeRooms.delete(roomId);
   }
 }
