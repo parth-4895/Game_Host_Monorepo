@@ -33,6 +33,100 @@ export class PostgresInviteRepo extends InviteRepository{
     };
   }
 
+  async acceptInvite(inviteCode, acceptedByUserId){
+    const invite = this.getByCode(inviteCode);
+    if(!invite){
+      throw new NotFoundError('Invite not found');
+    }
+
+    if(invite.target_user_id&& invite.target_user_id!==acceptedByUserId){
+      return new ForbiddenError("Invite not for you");
+    }
+
+    if (invite.status !== 'active' || (invite.expiresAt && new Date(invite.expiresAt) < new Date())) {
+      throw new BusinessRuleError('Invite is no longer valid');
+    }
+
+    const claim_token = generateShortCode();
+
+    const client = await this.pool.connect();
+    try {
+      await client.query(`BEGIN`);
+      await client.query(
+        `UPDATE invites
+        SET used_count=used_count+1
+        WHERE id=$1`,
+        [inviteCode]
+      );
+      const result = await client.query(
+        `INSERT INTO invite_acceptances(invite_id, claimed_by, claim_token)
+        VALUES ($1,$2,$3)
+        RETURNING *`,
+        [inviteCode, acceptedByUserId, claim_token]
+      );
+      await client.query(`COMMIT`);
+    } catch (error) {
+      await client.query('ROLLBACK');
+    console.error('Transaction failed:', error);
+  } finally {
+    client.release();
+    }
+ }
+
+ async declineInvite(inviteCode, decliningUserId) {
+  // 1. Fetch invite
+  const invite = await this.getByCode(inviteCode);
+  if (!invite) {
+    throw new NotFoundError('Invite not found');
+  }
+
+  // 2. Authorisation
+  if (invite.target_user_id && invite.target_user_id !== decliningUserId) {
+    throw new ForbiddenError('This invite is not for you');
+  }
+
+  // 3. State check (use snake_case)
+  if (invite.status !== 'active' || (invite.expires_at && new Date(invite.expires_at) < new Date())) {
+    throw new BusinessRuleError('Invite is no longer valid');
+  }
+
+  // 4. Public invites cannot be declined by a recipient
+  if (invite.type === 'public_invite') {
+    throw new BusinessRuleError('Public invites cannot be declined by individuals');
+  }
+
+  // 5. Perform the decline atomically
+  const client = await this.pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Update invite status to 'declined'
+    await client.query(
+      `UPDATE invites
+       SET status = 'declined', updated_at = NOW()
+       WHERE id = $1`,
+      [invite.id]
+    );
+
+    // Optionally insert a decline event into invite_acceptances for audit
+    // (status 'declined', processed_at = NOW() – no side effects needed)
+    await client.query(
+      `INSERT INTO invite_acceptances (invite_id, claimed_by, claim_token, status, processed_at)
+       VALUES ($1, $2, NULL, 'declined', NOW())`,
+      [invite.id, decliningUserId]
+    );
+
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;                       // rethrow to caller
+  } finally {
+    client.release();
+  }
+
+  return { declined: true, inviteCode };
+}
+
   async getPendingAcceptanceEvents(limit){
     const client  = await this.pool.connect();
     try {
@@ -56,7 +150,7 @@ export class PostgresInviteRepo extends InviteRepository{
   async markAcceptanceProcessed(acceptanceId){
     await this.pool.query(
       `UPDATE invite_acceptances 
-      SET status='processed, processed_at= NOW()
+      SET status='processed', processed_at= NOW()
       WHERE id=$1 AND status='pending'`,
       [acceptanceId]
     );
