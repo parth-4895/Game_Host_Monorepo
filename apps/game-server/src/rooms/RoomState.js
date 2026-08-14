@@ -89,3 +89,6 @@ export class Room {
   }
   
 }
+
+//getRoomData fucntion used in inviteService.createRoomInvite function.
+//If name change required, change it there as well
