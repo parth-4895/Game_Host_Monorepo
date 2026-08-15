@@ -1,5 +1,3 @@
-import { Room } from "./RoomState";
-
 export class RoomManager {
   constructor(
     gameEngineRegistry,
@@ -14,39 +12,114 @@ export class RoomManager {
     this.networkDispatcher = networkDispatcher;
     this.reconnectionManager = reconnectionManager;
     this.catalogUtils = catalogUtils;
-    this.HandleWorker = HandleWorker; // for assigning the worker in the version 1 only dummy
+    this.HandleWorker = HandleWorker; // for assigning the worker in V1
+  }
+
+  async getROOM(roomId) {
+    return this.RoomdbHandler.getROOM(roomId);
   }
 
   async createRoom(gameId, hostId, setting = {}) {
-    // this is the function that only handle the privarte room for the v1
     try {
-      if ((!gameId, !hostId)) {
-        throw new Error("gameId", "hostId");
+      if (!gameId || !hostId) {
+        throw new Error("[RoomManager]: gameId and hostId are required");
       }
-      const game = this.catalogUtils.getGame(gameId);
-      const assignedWorkerId = this.HandleWorker.assignWorker(roomId);
+
+      const game = await this.catalogUtils.getGame(gameId);
+
+      const assignedWorkerId = this.HandleWorker
+        ? this.HandleWorker.assignWorker(gameId)
+        : "worker-1";
+
       const maxPlayer = setting.maxPlayer ?? game.playerConfig.maxPlayer;
       const minPlayer = setting.minPlayer ?? game.playerConfig.minPlayer;
       const isPrivate = true;
-      const host = hostId;
 
-      const room = this.RoomdbHandler.addRoom(
+      const roomId = await this.RoomdbHandler.addRoom(
         gameId,
         assignedWorkerId,
         maxPlayer,
         minPlayer,
         isPrivate,
-        host,
+        hostId,
       );
+
+      // TODO: add the message dispatcher for the creation room
+
+      return roomId;
     } catch (error) {
-      throw new Error(`[RoomManager]:some error occure in creating room`);
+      throw new Error(
+        `[RoomManager]: unable to create room - ${error.message}`,
+      );
     }
   }
 
-  async joinRoom(ws){ //join room will be called after the web socket is opened
-    if(!ws){
-      throw new Error("[RoomManager] ws is need ed " )
+  async joinRoom(ws) {
+    if (!ws || !ws.roomId || !ws.userId) {
+      throw new Error(
+        "[RoomManager]: valid ws with roomId and userId is needed",
+      );
     }
 
+    const { roomId, userId } = ws;
+
+    // FIX: Await the DB fetch
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    const isHost = userId === room.host;
+
+    room.addPlayer(userId, isHost);
+
+    await this.RoomdbHandler.updateRoom(roomId, room);
+
+    // TODO: add the message dispatcher for the player joined
+  }
+
+  async removePlayer(roomId, hostId, targetId) {
+    if (!roomId || !hostId || !targetId) {
+      throw new Error(
+        "[RoomManager]: roomId, hostId and targetId should be there for removing the player",
+      );
+    }
+
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.removePlayer(hostId, targetId);
+
+    await this.RoomdbHandler.updateRoom(roomId, room);
+
+    // TODO: add the message dispatcher for the player removed
+  }
+
+  async handleDisconnect(userId, roomId) {
+    if (!userId || !roomId) {
+      throw new Error(
+        "[RoomManager]: valid userid and roomid is needed for handleDisconnect",
+      );
+    }
+
+    const room = await this.RoomdbHandler.getRoom(roomId);
+
+    if (room.phase === "waiting") {
+      room.players = room.players.filter((p) => p.playerId !== userId);
+    } else if (room.phase === "PLAYING") {
+      room.markAsSoftGhost(userId);
+      await this.reconnectionManager.handleSoftGhost(roomId, userId);
+    }
+
+    await this.RoomdbHandler.updateRoom(roomId, room);
+  }
+  async handleReconnect(userId, roomId) {
+    if (!userId || !roomId) {
+      throw new Error(
+        "[RoomManager]: userId and roomId are needed for reconnecting",
+      );
+    }
+
+    const room = await this.RoomdbHandler.getRoom(roomId);
+
+    room.markReconnected(userId);
+
+    await this.RoomdbHandler.updateRoom(roomId, room);
+
+    // TODO: Dispatch message to inform peers the player is back online
   }
 }
