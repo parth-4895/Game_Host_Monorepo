@@ -26,21 +26,20 @@ export class Room {
     this.minPlayer = minPlayer;
     this.players = [];
     this.isPrivate = isPrivate;
-    this.host = host; // The userId of the host
+    this.host = host;
     this.createdAt = Date.now();
-    this.gameStartedAt = null; // had to add the ending phase - add the winner thing
+    this.gameStartedAt = null;
   }
 
-  addPlayer(connection, isHost) {
+  addPlayer(userId, isHost) {
     const player = {
-      playerId: connection.userId,
-      socket: connection,
+      playerId: userId,
       isHost: isHost,
       joinedAt: Date.now(),
       connectionStatus: "connected",
     };
 
-    const existing = this.players.find((p) => p.playerId === connection.userId);
+    const existing = this.getPlayer(userId);
 
     if (!existing) {
       if (this.players.length < this.maxPlayer && this.phase === "waiting") {
@@ -51,7 +50,6 @@ export class Room {
     } else {
       if (this.phase === "PLAYING") {
         existing.connectionStatus = "connected";
-        existing.socket = connection;
       }
     }
   }
@@ -71,23 +69,18 @@ export class Room {
   markAsHardGhost(playerId) {
     const existing = this.getPlayer(playerId);
     if (!existing) return;
-
     existing.connectionStatus = "hard_ghost";
-    existing.socket = null;
   }
 
-  markReconnected(playerId, newConnection) {
+  markReconnected(playerId) {
     const existing = this.getPlayer(playerId);
     if (!existing) return;
-
     existing.connectionStatus = "connected";
-    existing.socket = newConnection;
   }
 
   getPlayer(playerId) {
     return this.players.find((p) => p.playerId === playerId);
   }
-  
 }
 
 //getRoomData fucntion used in inviteService.createRoomInvite function.
