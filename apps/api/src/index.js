@@ -8,6 +8,8 @@ const config = {
   SUPABASE_URL: env.SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_PUBLISHABLE_KEY,
   SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY,
+  DATABASE_URL: env.DATABASE_URL,
+  REDIS_URL: env.REDIS_URL,
   NODE_ENV: "DEVELOPMENT",
   PORT: 3000,
 };
@@ -17,8 +19,8 @@ console.log(config);
 async function main() {
   let deps = await bootStrap(config);
   const authAdapter = deps.authAdaptor;
-  const authmiddleware = await authMiddleware(authAdapter);
-  deps = { ...deps, authMiddleware };
+  const authmiddleware = authMiddleware(authAdapter); // instantiate the middleware
+  deps = { ...deps, authMiddleware: authmiddleware, NODE_ENV: config.NODE_ENV };
 
   const app = createServer(config);
 

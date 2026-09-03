@@ -9,8 +9,9 @@ class SupabaseAuthAdapter extends AuthAdapter {
   async verifyToken(token) {
     if (!token) return null;
 
-    const { data: user, error } =
-      await this.supabaseClient.auth.api.getUser(token);
+    // Supabase v2: auth.api no longer exists — use auth.getUser(token) directly.
+    const { data: { user }, error } =
+      await this.supabaseClient.auth.getUser(token);
     if (error || !user) {
       return null; // never throw for auth failures
     }
@@ -36,7 +37,10 @@ class SupabaseAuthAdapter extends AuthAdapter {
 
   async signOut(token) {
     if (!token) return; // nothing to sign out
-    await this.supabaseClient.auth.api.signOut(token);
+    // auth.admin.signOut(token) is the v2 admin API that actually revokes the
+    // JWT server-side. auth.signOut({ scope: 'local' }) only clears the local
+    // session on the admin client itself — not useful for revoking a user token.
+    await this.supabaseClient.auth.admin.signOut(token);
   }
 }
 

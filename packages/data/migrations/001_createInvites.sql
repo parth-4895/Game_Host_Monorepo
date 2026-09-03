@@ -1,4 +1,4 @@
-CREATE TYPE invite_types AS ENUM ('friend_request', 'circle_invite', 'public_invite', 'game_invite');
+CREATE TYPE invite_types AS ENUM ('friend_request', 'circle_invite', 'public_invite', 'game_invite', 'room_invite');
 
 CREATE TYPE invite_status AS ENUM('active', 'expired', 'revoked');
 
@@ -15,4 +15,7 @@ CREATE TABLE invites(
   expires_at TIMESTAMPZ,
   status invite_status NOT NULL DEFAULT 'active',
   created_at TIMESTAMPZ NOT NULL DEFAULT now(),
+  CONSTRAINT(used_count<=max_uses)
 );
+
+--Should we add room_id?

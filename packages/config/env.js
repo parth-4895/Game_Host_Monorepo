@@ -14,4 +14,7 @@ export const env = {
   SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
   SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
   WS_URL: process.env.WS_URL,
+  // Required when wiring Postgres repos (pg Pool) and Redis repos (ioredis).
+  DATABASE_URL: process.env.DATABASE_URL,
+  REDIS_URL: process.env.REDIS_URL,
 };

@@ -1,4 +1,4 @@
-const { CircleRepository } = require('../interfaces/CircleRepository.js');
+import { CircleRepository } from '../interfaces/CircleRepository.js';
 
 export class PostgresCircleRepo extends CircleRepository {
   constructor(pool, redis) {
@@ -98,6 +98,9 @@ export class PostgresCircleRepo extends CircleRepository {
     const pipeline = this.redis.pipeline();
     pipeline.sadd(`user_circles:${userId}`, circleId);
     pipeline.sadd(`circle_members:${circleId}`, userId);
+    // Invalidate the detail caches — membership shape has changed.
+    pipeline.del(`circle_members_detail:${circleId}`);
+    pipeline.del(`user_circles_detail:${userId}`);
     await pipeline.exec();
   }
 
@@ -125,6 +128,9 @@ export class PostgresCircleRepo extends CircleRepository {
     const pipeline = this.redis.pipeline();
     pipeline.srem(`user_circles:${userId}`, circleId);
     pipeline.srem(`circle_members:${circleId}`, userId);
+    // Invalidate the detail caches — membership shape has changed.
+    pipeline.del(`circle_members_detail:${circleId}`);
+    pipeline.del(`user_circles_detail:${userId}`);
     await pipeline.exec();
   }
 
@@ -254,6 +260,13 @@ export class PostgresCircleRepo extends CircleRepository {
       );
 
       await client.query('COMMIT');
+
+      // Invalidate detail caches — role has changed for this member.
+      const pipeline = this.redis.pipeline();
+      pipeline.del(`circle_members_detail:${circleId}`);
+      pipeline.del(`user_circles_detail:${userId}`);
+      await pipeline.exec();
+
       return rows[0] ?? null;
     } catch (err) {
       await client.query('ROLLBACK');
@@ -340,12 +353,129 @@ export class PostgresCircleRepo extends CircleRepository {
 
     const pipeline = this.redis.pipeline();
     pipeline.del(`circle_members:${circleId}`);
+    pipeline.del(`circle_members_detail:${circleId}`);
     for (const userId of memberIds) {
       pipeline.srem(`user_circles:${userId}`, circleId);
+      pipeline.del(`user_circles_detail:${userId}`);
     }
     await pipeline.exec();
 
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Detail queries
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Returns full membership details for every member of a circle.
+   * Result shape: [{ memberId, role, joinedAt }, ...] ordered by joined_at ASC.
+   *
+   * Caching: Redis string key `circle_members_detail:{circleId}` (JSON), TTL 60 s.
+   * Invalidated by: addMember, removeMember, reassignRoles, deleteCircle.
+   */
+  async getMembersWithDetails(circleId) {
+    const key = `circle_members_detail:${circleId}`;
+
+    const cached = await this.redis.get(key);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+
+    const client = await this.pool.connect();
+    try {
+      const { rows } = await client.query(
+        `SELECT member_id, role, joined_at
+         FROM   circle_members
+         WHERE  circle_id = $1
+         ORDER  BY joined_at ASC`,
+        [circleId]
+      );
+
+      const result = rows.map(r => ({
+        memberId: r.member_id,
+        role:     r.role,
+        joinedAt: r.joined_at,
+      }));
+
+      // Cache for 60 s. An empty array is valid (circle with no members).
+      await this.redis.set(key, JSON.stringify(result), 'EX', 60);
+      return result;
+    } catch (err) {
+      console.error('Error executing getMembersWithDetails in PostgresCircleRepo', err);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Returns every circle a user has joined, enriched with their membership context.
+   * Result shape:
+   *   [{
+   *     circle:   { id, name, type, hostId, creatorId, memCount, stats, createdAt, updatedAt },
+   *     role:     string,
+   *     joinedAt: Date,
+   *   }, ...]
+   * Ordered by joined_at DESC (most recently joined first).
+   *
+   * Caching: Redis string key `user_circles_detail:{userId}` (JSON), TTL 60 s.
+   * Invalidated by: addMember, removeMember, reassignRoles, deleteCircle.
+   */
+  async getCirclesWithMembership(userId) {
+    const key = `user_circles_detail:${userId}`;
+
+    const cached = await this.redis.get(key);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+
+    const client = await this.pool.connect();
+    try {
+      const { rows } = await client.query(
+        `SELECT c.id,
+                c.name,
+                c.type,
+                c.host_id,
+                c.creator_id,
+                c.mem_count,
+                c.stats,
+                c.created_at,
+                c.updated_at,
+                cm.role,
+                cm.joined_at
+         FROM   circle_members cm
+         JOIN   circles c ON c.id = cm.circle_id
+         WHERE  cm.member_id = $1
+         ORDER  BY cm.joined_at DESC`,
+        [userId]
+      );
+
+      const result = rows.map(r => ({
+        circle: {
+          id:        r.id,
+          name:      r.name,
+          type:      r.type,
+          hostId:    r.host_id,
+          creatorId: r.creator_id,
+          memCount:  r.mem_count,
+          stats:     r.stats,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        },
+        role:     r.role,
+        joinedAt: r.joined_at,
+      }));
+
+      // Cache for 60 s.
+      await this.redis.set(key, JSON.stringify(result), 'EX', 60);
+      return result;
+    } catch (err) {
+      console.error('Error executing getCirclesWithMembership in PostgresCircleRepo', err);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 }
 
