@@ -38,4 +38,22 @@ export class CircleRepository{
   async deleteCircle(circleId){
     throw new Error("Method 'deleteCircle(circleId)' not implemented");
   }
+
+  /**
+   * Returns full membership details for every member of a circle.
+   * Shape: [{ memberId, role, joinedAt }, ...]
+   * Ordered by joined_at ASC (oldest member first).
+   */
+  async getMembersWithDetails(circleId){
+    throw new Error("Method 'getMembersWithDetails(circleId)' not implemented");
+  }
+
+  /**
+   * Returns every circle a user has joined, enriched with their membership context.
+   * Shape: [{ circle: { id, name, type, hostId, creatorId, memCount, stats, createdAt, updatedAt }, role, joinedAt }, ...]
+   * Ordered by joined_at DESC (most recently joined first).
+   */
+  async getCirclesWithMembership(userId){
+    throw new Error("Method 'getCirclesWithMembership(userId)' not implemented");
+  }
 }

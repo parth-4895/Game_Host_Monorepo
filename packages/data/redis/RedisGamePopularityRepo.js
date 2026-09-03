@@ -1,4 +1,4 @@
-const {GamePopularityRepository}=require("../interfaces/GamePopularityRepository");
+import { GamePopularityRepository } from "../interfaces/GamePopularityRepository.js";
 
 export class RedisGamePopularityRepo extends GamePopularityRepository{
   constructor(redis){

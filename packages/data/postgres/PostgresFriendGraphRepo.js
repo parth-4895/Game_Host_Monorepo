@@ -1,4 +1,4 @@
-const {FriendGraphRepository} = require('../interfaces/FriendGraphRepository.js')
+import { FriendGraphRepository } from '../interfaces/FriendGraphRepository.js';
 
 export class PostgresFriendGraphRepo extends FriendGraphRepository {
   constructor(pool, redis){
