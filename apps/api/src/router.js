@@ -2,6 +2,7 @@
 import { authRoutes } from './dev/authRoutes.js';
 import { usersRoutes } from './routes/users.js';
 import { createInviteRouter } from './routes/invites.js';
+import { createCircleRouter } from './routes/circles.js';
 
 export function mountRoutes(app, deps) {
   const { authMiddleware, userService, energyService } = deps;
@@ -17,6 +18,6 @@ export function mountRoutes(app, deps) {
   // ── Additional route groups ────────────────────────────────────────────────
   app.use('/api/invites', createInviteRouter({ authMiddleware, inviteService: deps.inviteService }));
 
-  // app.use('/api/circles', circleRoutes({ authMiddleware, circleService }));
+  app.use('/api/circles', createCircleRouter({ authMiddleware, circleService: deps.circleService }));
   // app.use('/api/friends', friendRoutes({ authMiddleware, friendGraphRepo }));
 }

@@ -144,85 +144,15 @@ export class InviteService {
   }
 
   async acceptInvite(inviteCode, acceptedByUserId) {
-    const invite = await this.inviteRepo.getByCode(inviteCode);
+  const invite = await this.inviteRepo.getByCode(inviteCode);
+  if (!invite) throw new InviteError('No such invite found', 'INVITE_NOT_FOUND');
+  if (invite.status !== 'active') throw new InviteError('Invite no longer active', 'INVITE_NOT_ACTIVE');
+  if (invite.usedCount >= invite.maxUses) throw new InviteError('Invite limit reached', 'INVITE_LIMIT_REACHED');
 
-    if (!invite) {
-      throw new InviteError('No such invite found', 'INVITE_NOT_FOUND');
-    }
-
-    if (invite.status !== 'active') {
-      throw new InviteError('Invite no longer active', 'INVITE_NOT_ACTIVE');
-    }
-
-    // Early cheap check; recordUse below is the authoritative atomic guard.
-    if (invite.usedCount >= invite.maxUses) {
-      throw new InviteError('Invite limit reached', 'INVITE_LIMIT_REACHED');
-    }
-
-    try {
-      if (invite.type === 'friend_request') {
-        await this.friendGraphRepo.acceptFriendship(
-          invite.creatorUserId,
-          acceptedByUserId
-        );
-
-        await this.inviteRepo.recordUse(inviteCode);
-
-        return { type: 'friend_request', status: 'accepted' };
-      }
-
-      if (invite.type === 'circle_invite') {
-        await this.circleRepo.addMember(
-          invite.circleId,
-          acceptedByUserId,
-          'member'
-        );
-
-        await this.inviteRepo.recordUse(inviteCode);
-
-        return { type: 'circle_invite', status: 'accepted' };
-      }
-
-      if (invite.type === 'room_invite') {
-        // V1: API does NOT join the room itself.
-        // It validates that the room is still joinable, marks the invite used,
-        // and returns the roomCode so the client can join via the existing
-        // WebSocket JOIN_ROOM flow in apps/game-server.
-        const room = await this.roomStateRepo.getRoom(invite.roomCode);
-
-        if (!room) {
-          throw new InviteError('Room no longer exists', 'ROOM_NOT_FOUND');
-        }
-
-        if (room.playerIds.length >= room.maxPlayers || room.phase === 'in_match') {
-          throw new InviteError('Room is not joinable', 'ROOM_NOT_JOINABLE');
-        }
-
-        await this.inviteRepo.recordUse(inviteCode);
-
-        return {
-          type: 'room_invite',
-          action: 'navigate_to_join',
-          roomCode: invite.roomCode,
-          gameId: invite.gameId,
-        };
-      }
-
-      if (invite.type === 'game_invite') {
-        // TODO: implement game invite acceptance if needed.
-        throw new InviteError('Unsupported invite type', 'UNSUPPORTED_INVITE_TYPE');
-      }
-
-      throw new InviteError('Unrecognised invite type', 'UNKNOWN_INVITE_TYPE');
-    } catch (error) {
-      if (error instanceof InviteError) {
-        throw error;
-      }
-
-      console.error(error);
-      throw new InviteError('Error accepting invite', 'ACCEPT_INVITE_FAILED');
-    }
-  }
+  // This single repo call is the atomic claim and event creation
+  const acceptance = await this.inviteRepo.acceptInvite(inviteCode, acceptedByUserId);
+  return { type: invite.type, status: 'accepted', acceptanceId: acceptance.id };
+}
 
   async declineInvite(inviteCode, declinedByUserId) {
     try {
@@ -231,5 +161,9 @@ export class InviteService {
       console.error(error);
       throw new InviteError('Error declining invite', 'DECLINE_INVITE_FAILED');
     }
+  }
+
+  async fetchAll(userId) {
+    return this.inviteRepo.fetchAll(userId);
   }
 }
