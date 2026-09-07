@@ -5,9 +5,9 @@ CREATE TABLE invite_acceptances(
   invite_id UUID REFERENCES invites(id),
   claimed_by UUID REFERENCES users(id),  -- never needs to be NULL
   claim_token TEXT,
-  accepted_at TIMESTAMPZ,
+  accepted_at TIMESTAMPZ DEFAULT now(),
   status process_status NOT NULL DEFAULT 'pending',
-  processed_at TIMESTAMPZ
+  processed_at TIMESTAMPZ 
 );
 
 

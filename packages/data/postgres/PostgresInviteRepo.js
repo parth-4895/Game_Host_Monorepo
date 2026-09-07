@@ -131,14 +131,32 @@ export class PostgresInviteRepo {
       await client.query('BEGIN');
 
       await client.query(
-        `UPDATE invites SET used_count = used_count + 1 WHERE id = $1`,
-        [invite.id],
+        `UPDATE invites
+         SET used_count = used_count + 1
+         WHERE code = $1
+           AND status = 'active'
+           AND expires_at > NOW()
+           AND used_count < max_uses
+         RETURNING id, type, creator_user_id, target_user_id`,
+        [inviteCode],
       );
 
+      if (updateResult.rows.length === 0) {
+        throw new RepoBusinessRuleError('Invite is no longer valid');
+      }
+ 
+      const invite = updateResult.rows[0];
+ 
+      if (invite.target_user_id && invite.target_user_id !== acceptedByUserId) {
+        throw new RepoForbiddenError('Invite not for you');
+      }
+ 
+      const claimToken = generateShortCode();
+
       const result = await client.query(
-        `INSERT INTO invite_acceptances (invite_id, claimed_by, claim_token)
-         VALUES ($1, $2, $3)
-         RETURNING *`,
+        `INSERT INTO invite_acceptances (invite_id, claimed_by, claim_token, status, accepted_at)
+         VALUES ($1, $2, $3, 'pending', NOW())
+         RETURNING id`,
         [invite.id, acceptedByUserId, claimToken],
       );
 
@@ -258,7 +276,11 @@ export class PostgresInviteRepo {
         `SELECT ia.*,
                 i.code             AS invite_code,
                 i.type             AS invite_type,
-                i.creator_user_id  AS invite_creator_id
+                i.creator_user_id  AS invite_creator_id,
+                i.target_user_id   AS invite_target_id,
+                i.circle_id        AS invite_circle_id,
+                i.game_id          AS invite_game_id,
+                i.room_code        AS invite_room_code
          FROM invite_acceptances ia
          JOIN invites i ON i.id = ia.invite_id
          WHERE ia.status = 'pending'
@@ -281,6 +303,16 @@ export class PostgresInviteRepo {
        WHERE id = $1 AND status = 'pending'`,
       [acceptanceId],
     );
+  }
+
+  async markAcceptanceFailed(acceptanceId, reason) {
+    await this.pool.query(
+      `UPDATE invite_acceptances
+       SET status = 'failed', processed_at = NOW()
+       WHERE id = $1 AND status = 'pending'`,
+      [acceptanceId],
+    );
+    console.error(`[PostgresInviteRepo] acceptance ${acceptanceId} marked failed: ${reason}`);
   }
 
   async expireOldInvites() {

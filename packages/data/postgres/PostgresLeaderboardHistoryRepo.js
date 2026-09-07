@@ -1,6 +1,6 @@
 // packages/data/postgres/PostgresLeaderboardRepo.js
 
-const { LeaderboardRepository } = require('../interfaces/LeaderboardRepository');
+import { LeaderboardRepository } from '../interfaces/LeaderboardRepository.js';
 
 class PostgresLeaderboardRepo extends LeaderboardRepository {
   constructor(pool, redis) {
@@ -8,6 +8,24 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
     this.pool = pool;
     this.redis = redis;
   }
+
+  async returnMaxLimit(){
+
+    const MAX_LIMIT = 5000;
+    const count = await this.pool.query(
+      `SELECT COUNT(*)
+      FROM leaderboard_scores`
+    );
+
+    if(!count.rows[0].count){
+      return 0;
+    }
+    if(count.rows[0].count<MAX_LIMIT)
+    return count.rows[0].count;
+
+    return MAX_LIMIT;
+  }
+
 
   // ──────────────────────────────────────────────
   //  1. Submit or update a personal best
@@ -228,4 +246,4 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   }
 }
 
-module.exports = { PostgresLeaderboardRepo };
+module.exports = PostgresLeaderboardRepo;
