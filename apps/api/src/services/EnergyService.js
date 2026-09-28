@@ -1,7 +1,7 @@
 // apps/api/src/services/EnergyService.js
-// Migrated from apps/server/src/services/energyService.js + src/db/energyDb.js
-// Adapted: receives supabaseAdmin via constructor (DI) instead of a direct import.
-// The updateUserEnergy helper from energyDb.js has been folded in as a private method.
+// Backed by PostgresUserRepo (injected). Energy is recharged lazily: nothing
+// ticks in the background; each read works out how much has regenerated since
+// the last update and writes that back.
 
 /*
   Energy Status response shape:
@@ -14,99 +14,88 @@
   }
 */
 
-export class EnergyService {
-  constructor({ supabaseAdmin }) {
-    this.supabase = supabaseAdmin;
+export class EnergyError extends Error {
+  constructor(message, code = "ENERGY_ERROR") {
+    super(message);
+    this.name = "EnergyError";
+    this.code = code;
+  }
+}
+
+/**
+ * Pure recharge calculation — no I/O, so it is easy to test.
+ * Energy above max (e.g. from a bonus) is kept, it just doesn't recharge further.
+ */
+export function computeRecharge(energy, now = Date.now()) {
+  const { current, max, rechargeRatePerMinute } = energy;
+  const lastUpdate = energy.lastEnergyUpdatedAt ?? now;
+
+  // Full (or over-full), or recharge disabled: nothing accrues, clock follows now.
+  if (current >= max || rechargeRatePerMinute <= 0) {
+    return { current, lastEnergyUpdatedAt: now, nextRechargeAt: null };
   }
 
-  /**
-   * Persists the three mutable energy fields after a recharge calculation.
-   * Folded in from apps/server/src/db/energyDb.js.
-   */
-  async _updateUserEnergy(userId, { currentEnergy, lastEnergyUpdatedAt, nextRechargeAt }) {
-    const { data, error } = await this.supabase
-      .from('users')
-      .update({
-        current_energy: currentEnergy,
-        last_energy_updated_at: lastEnergyUpdatedAt,
-        next_recharge_at: nextRechargeAt,
-      })
-      .eq('id', userId);
+  // How many ms it takes to earn a single energy point
+  const msPerEnergy = (1000 * 60) / rechargeRatePerMinute;
 
-    if (error) {
-      throw new Error(`Failed to update user energy in database: ${error.message}`);
-    }
-    return data;
+  // How many WHOLE points have been earned since last update?
+  const energyToAdd = Math.max(0, Math.floor((now - lastUpdate) / msPerEnergy));
+
+  if (current + energyToAdd >= max) {
+    return { current: max, lastEnergyUpdatedAt: now, nextRechargeAt: null };
+  }
+
+  // Advance the timestamp only by the chunks of time already consumed.
+  // This preserves the leftover partial minutes (the remainder).
+  const lastEnergyUpdatedAt = lastUpdate + energyToAdd * msPerEnergy;
+  return {
+    current: current + energyToAdd,
+    lastEnergyUpdatedAt,
+    nextRechargeAt: lastEnergyUpdatedAt + msPerEnergy,
+  };
+}
+
+export class EnergyService {
+  constructor({ userRepo }) {
+    this.userRepo = userRepo;
   }
 
   async getEnergyStatus(userId) {
-    const { data: energyStatus, error } = await this.supabase
-      .from('users')
-      .select('current_energy, max_energy, energy_recharge_rate_per_minute, next_recharge_at, last_energy_updated_at')
-      .eq('id', userId)
-      .single();
-
-    if (error || !energyStatus) {
-      throw new Error('User energy status not found');
+    let energy;
+    try {
+      energy = await this.userRepo.getEnergy(userId);
+    } catch (error) {
+      console.error("[EnergyService.getEnergyStatus]", error);
+      throw new EnergyError("Error fetching energy", "ENERGY_FETCH_FAILED");
+    }
+    if (!energy) {
+      throw new EnergyError("User energy status not found", "ENERGY_NOT_FOUND");
     }
 
-    const {
-      current_energy,
-      max_energy,
-      energy_recharge_rate_per_minute,
-      next_recharge_at,
-      last_energy_updated_at,
-    } = energyStatus;
+    const next = computeRecharge(energy);
 
-    const now = Date.now();
-    const lastUpdate = last_energy_updated_at || now;
-    const timeSinceUpdate = now - lastUpdate;
+    // Only write back if the stored state actually changed. A full bar whose
+    // clock merely moved forward doesn't need persisting.
+    const changed =
+      next.current !== energy.current ||
+      next.nextRechargeAt !== energy.nextRechargeAt ||
+      (next.nextRechargeAt !== null && next.lastEnergyUpdatedAt !== energy.lastEnergyUpdatedAt);
 
-    // How many ms it takes to earn a single energy point
-    const msPerEnergy = (1000 * 60) / energy_recharge_rate_per_minute;
-
-    // How many WHOLE points have been earned since last update?
-    const energyToAdd = Math.floor(timeSinceUpdate / msPerEnergy);
-
-    let newCurrentEnergy = current_energy + energyToAdd;
-    let newLastEnergyUpdatedAt = lastUpdate;
-
-    if (newCurrentEnergy >= max_energy) {
-      newCurrentEnergy = max_energy;
-      if (current_energy < max_energy) {
-        newLastEnergyUpdatedAt = now; // Capped out — reset clock to now
+    if (changed) {
+      try {
+        await this.userRepo.updateEnergy(userId, next);
+      } catch (error) {
+        // The computed value is still correct; it'll be recomputed next read.
+        console.error("[EnergyService.getEnergyStatus] write-back failed", error);
       }
-    } else if (energyToAdd > 0) {
-      // Advance the timestamp only by the chunks of time already consumed.
-      // This preserves the leftover partial minutes (the remainder).
-      newLastEnergyUpdatedAt = lastUpdate + energyToAdd * msPerEnergy;
-    }
-
-    // When will the NEXT single point drop?
-    const nextRechargeAt =
-      newCurrentEnergy >= max_energy
-        ? null
-        : newLastEnergyUpdatedAt + msPerEnergy;
-
-    // Only write back if something actually changed
-    if (
-      newCurrentEnergy !== current_energy ||
-      newLastEnergyUpdatedAt !== last_energy_updated_at ||
-      nextRechargeAt !== next_recharge_at
-    ) {
-      await this._updateUserEnergy(userId, {
-        currentEnergy: newCurrentEnergy,
-        lastEnergyUpdatedAt: newLastEnergyUpdatedAt,
-        nextRechargeAt,
-      });
     }
 
     return {
-      current: newCurrentEnergy,
-      max: max_energy,
-      rechargeRatePerMinute: energy_recharge_rate_per_minute,
-      nextRechargeAt,
-      lastEnergyUpdatedAt: newLastEnergyUpdatedAt,
+      current: next.current,
+      max: energy.max,
+      rechargeRatePerMinute: energy.rechargeRatePerMinute,
+      nextRechargeAt: next.nextRechargeAt,
+      lastEnergyUpdatedAt: next.lastEnergyUpdatedAt,
     };
   }
 }

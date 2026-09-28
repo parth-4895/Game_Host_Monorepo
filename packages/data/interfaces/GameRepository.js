@@ -7,4 +7,10 @@ export class GameRepository {
   async getGameStatus(gameId){
     throw new Error("[GameRepository]: getGamestatus is not implemented")
   }
+  async getGameList(ttlSeconds){
+    throw new Error("[GameRepository]: getGameList is not implemented")
+  }
+  async getGameDetail(gameId){
+    throw new Error("[GameRepository]: getGameDetail is not implemented")
+  }
 }

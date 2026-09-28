@@ -103,6 +103,21 @@ export class PostgresUserRepo extends UserRepository {
     }
   }
 
+  /** After a username change, drop the old username -> id reverse-lookup key. */
+  async _invalidateStaleUsername(oldUsername, newUsername) {
+    if (!oldUsername || oldUsername.toLowerCase() === newUsername?.toLowerCase()) return;
+    try {
+      await this.redis.del(this._usernameKey(oldUsername));
+    } catch (err) {
+      console.error(`[PostgresUserRepo] Redis invalidation failed for username ${oldUsername}`, err);
+    }
+  }
+
+  /** Timestamp column -> unix ms (or null). */
+  _toMs(value) {
+    return value == null ? null : new Date(value).getTime();
+  }
+
   // -- Interface methods -----------------------------------------------------
 
   /**
@@ -302,11 +317,14 @@ export class PostgresUserRepo extends UserRepository {
     }
 
     values.push(id); // placeholder for WHERE clause
+    // The FROM subquery sees the pre-update row, so old_username is the value
+    // before this change -- needed to bust its reverse-lookup cache key.
     const sql = `
-      UPDATE users
+      UPDATE users u
       SET ${setClauses.join(', ')}, updated_at = now()
-      WHERE id = $${values.length} AND deleted_at IS NULL
-      RETURNING *
+      FROM (SELECT id, username AS old_username FROM users WHERE id = $${values.length}) old
+      WHERE u.id = old.id AND u.deleted_at IS NULL
+      RETURNING u.*, old.old_username
     `;
 
     const client = await this.pool.connect();
@@ -315,6 +333,7 @@ export class PostgresUserRepo extends UserRepository {
       if (rows.length === 0) throw new UserRepoNotFoundError(`User ${id} not found`);
 
       const user = this._rowToUser(rows[0]);
+      await this._invalidateStaleUsername(rows[0].old_username, user.username);
       await this._cacheUser(user);
       return user;
     } catch (err) {
@@ -337,19 +356,16 @@ export class PostgresUserRepo extends UserRepository {
   async softDelete(id) {
     const client = await this.pool.connect();
     try {
-      // Fetch username before deletion so we can bust the reverse-lookup key too.
-      const { rows: before } = await client.query(
-        `SELECT username FROM users WHERE id = $1 AND deleted_at IS NULL`,
+      // Single statement: no window between the check and the update.
+      const { rows } = await client.query(
+        `UPDATE users SET deleted_at = now(), updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL
+         RETURNING username`,
         [id]
       );
-      if (before.length === 0) return false;
+      if (rows.length === 0) return false;
 
-      await client.query(
-        `UPDATE users SET deleted_at = now(), updated_at = now() WHERE id = $1`,
-        [id]
-      );
-
-      await this._invalidateCache(id, before[0].username);
+      await this._invalidateCache(id, rows[0].username);
       return true;
     } catch (err) {
       console.error('[PostgresUserRepo] Error executing softDelete', err);
@@ -389,20 +405,22 @@ export class PostgresUserRepo extends UserRepository {
     const client = await this.pool.connect();
     try {
       const { rows } = await client.query(
-        `UPDATE users
+        `UPDATE users u
          SET email        = $2,
              username     = $3,
              display_name = $4,
-             avatar_url   = COALESCE($5, avatar_url),
+             avatar_url   = COALESCE($5, u.avatar_url),
              is_guest     = false,
              updated_at   = now()
-         WHERE id = $1 AND deleted_at IS NULL
-         RETURNING *`,
+         FROM (SELECT id, username AS old_username FROM users WHERE id = $1) old
+         WHERE u.id = old.id AND u.deleted_at IS NULL
+         RETURNING u.*, old.old_username`,
         [id, email, username, displayName, avatarUrl]
       );
       if (rows.length === 0) throw new UserRepoNotFoundError(`Guest user ${id} not found`);
 
       const user = this._rowToUser(rows[0]);
+      await this._invalidateStaleUsername(rows[0].old_username, user.username);
       await this._cacheUser(user);
       return user;
     } catch (err) {
@@ -548,6 +566,8 @@ export class PostgresUserRepo extends UserRepository {
    */
   async searchByUsername(query, limit = 20) {
     const safeLimit = Math.min(limit, 50);
+    // Escape LIKE wildcards so "%" or "_" in the query match literally.
+    const escaped = query.replace(/[\\%_]/g, ch => `\\${ch}`);
     const client = await this.pool.connect();
     try {
       const { rows } = await client.query(
@@ -556,7 +576,7 @@ export class PostgresUserRepo extends UserRepository {
          WHERE lower(username) LIKE lower($1) AND deleted_at IS NULL
          ORDER BY username ASC
          LIMIT $2`,
-        [`%${query}%`, safeLimit]
+        [`%${escaped}%`, safeLimit]
       );
       return rows.map(r => ({
         id:          r.id,
@@ -570,6 +590,61 @@ export class PostgresUserRepo extends UserRepository {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  // -- Energy ----------------------------------------------------------------
+  // Energy is deliberately NOT part of the cached profile: it changes with
+  // time and on every spend, so it is always read straight from Postgres.
+
+  /**
+   * Read the raw energy fields for a user.
+   * Timestamps are returned as unix ms. Returns null when the user is not found.
+   * Shape: { current, max, rechargeRatePerMinute, lastEnergyUpdatedAt, nextRechargeAt }
+   */
+  async getEnergy(id) {
+    try {
+      const { rows } = await this.pool.query(
+        `SELECT current_energy, max_energy, energy_recharge_rate_per_minute,
+                last_energy_updated_at, next_recharge_at
+         FROM users
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [id]
+      );
+      if (rows.length === 0) return null;
+      const r = rows[0];
+      return {
+        current:               r.current_energy,
+        max:                   r.max_energy,
+        rechargeRatePerMinute: Number(r.energy_recharge_rate_per_minute),
+        lastEnergyUpdatedAt:   this._toMs(r.last_energy_updated_at),
+        nextRechargeAt:        this._toMs(r.next_recharge_at),
+      };
+    } catch (err) {
+      console.error('[PostgresUserRepo] Error executing getEnergy', err);
+      throw err;
+    }
+  }
+
+  /**
+   * Persist a recalculated energy state. Timestamps are unix ms (or null).
+   * Throws UserRepoNotFoundError if the user does not exist.
+   */
+  async updateEnergy(id, { current, lastEnergyUpdatedAt, nextRechargeAt }) {
+    try {
+      const { rowCount } = await this.pool.query(
+        `UPDATE users
+         SET current_energy         = $2,
+             last_energy_updated_at = to_timestamp($3::double precision / 1000),
+             next_recharge_at       = to_timestamp($4::double precision / 1000)
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [id, current, lastEnergyUpdatedAt, nextRechargeAt]
+      );
+      if (rowCount === 0) throw new UserRepoNotFoundError(`User ${id} not found`);
+    } catch (err) {
+      if (err instanceof UserRepoNotFoundError) throw err;
+      console.error('[PostgresUserRepo] Error executing updateEnergy', err);
+      throw err;
     }
   }
 }

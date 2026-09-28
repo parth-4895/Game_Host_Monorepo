@@ -1,139 +1,155 @@
-const { GameRepository } = require("../interfaces/GameRepository.js");
+import { GameRepository } from "../interfaces/GameRepository.js";
 
-export class GameResgisterRepository extends GameRepository {
+// Games        -> static game metadata (name, players, type, ...)
+// game_catalog -> per-game enabled flag, synced by the game-server catalog build.
+// A game with no game_catalog row is treated as disabled.
+export class PostgresGameRepo extends GameRepository {
   constructor(pool, redis) {
     super();
-    this.pool =pool;
-    this.redis =redis;
+    this.pool = pool;
+    this.redis = redis;
   }
 
-  GAME_LIST_KEY=`games:list`;
-  DEFAULT_TTL= 24*60*60;
+  GAME_LIST_KEY = `games:list`;
+  DEFAULT_TTL = 24 * 60 * 60;
 
-  _createGameKey(gameId, type){
-    const gameTypeKey =`game:${type}:id:${gameId}`;
-    return gameTypeKey;
+  _gameDetailKey(gameId) {
+    return `games:detail:${gameId}`;
   }
 
+  _toGame(game) {
+    return {
+      game_id: game.game_id,
+      game_name: game.name,
+      game_description: game.description,
+      metadata: game.metadata,
+      tags: game.tags,
+      game_type: game.game_type,
+      image_url: game.image_url,
+      min_players: game.min_players,
+      max_players: game.max_players,
+    };
+  }
 
   async addAndUpdateGameStatus(gameId, is_enabled) {
-    if (!gameId || is_enabled === undefined) {
+    if (!gameId || typeof is_enabled !== "boolean") {
       throw new Error(
-        "[PostgressGameRepo]: gameId and enabled status is required for adding the game to the db",
+        "[PostgresGameRepo]: gameId and a boolean enabled status are required for adding the game to the db",
       );
     }
-    try{
-      const query = `INSERT into game_catalog (game_id,is_enabled,updated_timestamp,created_timestamp) VALUES ($1,$2,NOW(),NOW()) 
-    ON CONFLICT (game_id) DO
-     UPDATE SET is_enabled=EXCLUDED.is_enabled ,updated_timestamp=NOW();`;
-    await this.pool.query(query, [gameId, is_enabled]);
+    try {
+      const query = `INSERT INTO game_catalog (game_id, is_enabled, updated_timestamp, created_timestamp)
+        VALUES ($1, $2, NOW(), NOW())
+        ON CONFLICT (game_id) DO
+        UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_timestamp = NOW()
+        RETURNING *;`;
+      const result = await this.pool.query(query, [gameId, is_enabled]);
 
-    await this.redis.del(this.GAME_LIST_KEY);
-    return 1;
-  }catch(error){
-    console.error(error);
-    throw new Error("[PostgresGameRepo]: Error updating game status", error);
+      // Both the list and this game's detail embed the enabled state.
+      try {
+        await this.redis.del(this.GAME_LIST_KEY, this._gameDetailKey(gameId));
+      } catch (err) {
+        console.warn("[PostgresGameRepo]: Failed to invalidate Redis cache", err);
+      }
+
+      return result.rows[0];
+    } catch (error) {
+      console.error("[PostgresGameRepo]: Error updating game status", error);
+      throw new Error("[PostgresGameRepo]: Error updating game status", { cause: error });
+    }
   }
-  }
+
   async getGameStatus(gameId) {
     if (!gameId) {
       throw new Error(
-        "[PostgressGameRepo]: gameId should be there to get the status of the game ",
+        "[PostgresGameRepo]: gameId should be there to get the status of the game",
       );
     }
     const result = await this.pool.query(
-      "SELECT * FROM game_catalog where game_id=$1",
+      "SELECT * FROM game_catalog WHERE game_id = $1",
       [gameId],
     );
-    if (result.rows.length===0) {
-      throw new Error("[PostgressGameRepo]: cannot be able to find the game ");
-    }
-    return result.rows[0];
+    return result.rows[0] ?? null;
   }
 
-  async getGameList(ttlSeconds=this.DEFAULT_TTL){
-
+  // Only enabled games are listed.
+  async getGameList(ttlSeconds = this.DEFAULT_TTL) {
     const gameKey = this.GAME_LIST_KEY;
-    
+
     try {
-      const cached= await this.redis.get(gameKey);
-      if(cached){
+      const cached = await this.redis.get(gameKey);
+      if (cached) {
         return JSON.parse(cached);
       }
-    } catch (error) {
-      console.warn('[PostgresGameRepo]: Redis cache read failed, falling back to DB', err);
+    } catch (err) {
+      console.warn("[PostgresGameRepo]: Redis cache read failed, falling back to DB", err);
     }
 
     const result = await this.pool.query(
-      "SELECT game_id,name,description,metadata,tags,game_type,image_url,max_players,min_players FROM Games",
+      `SELECT g.game_id, g.name, g.description, g.metadata, g.tags, g.game_type,
+              g.image_url, g.max_players, g.min_players
+       FROM Games g
+       JOIN game_catalog gc ON gc.game_id = g.game_id
+       WHERE gc.is_enabled = true
+       ORDER BY g.name`,
     );
-    if (result.rows.length===0) {
-      throw new Error("[PostgressGameRepo]: cannot be able to find the game ");
-    }
-    const gameData = result.rows.map((game)=>{
-      return{
-        game_id: game.game_id,
-        game_name:game.name,
-        game_description:game.description,
-        metadata: game.metadata,
-        tags: game.tags,
-        game_type: game.game_type,
-        image_url: game.image_url,
-        min_players: game.min_players,
-        max_players: game.max_players
-      }
-    });
+    const gameData = result.rows.map((game) => this._toGame(game));
 
-    try{
+    try {
       await this.redis.set(gameKey, JSON.stringify(gameData), "EX", ttlSeconds);
-    }catch(err){
-      console.warn('[PostgresGameRepo]: Failed to update Redis cache', err);
+    } catch (err) {
+      console.warn("[PostgresGameRepo]: Failed to update Redis cache", err);
     }
 
     return gameData;
-
   }
 
-  async getGameDetail(gameId){
+  // Returns the game regardless of enabled state (is_enabled is included);
+  // the caller decides whether a disabled game should be visible.
+  async getGameDetail(gameId) {
+    const cacheGameDetailKey = this._gameDetailKey(gameId);
 
-    const cacheGameDetailKey = `game:${gameId}`;
-    
     try {
-      const cachedGameDetail=await this.redis.get(cacheGameDetailKey);
-      if(cachedGameDetail){
+      const cachedGameDetail = await this.redis.get(cacheGameDetailKey);
+      if (cachedGameDetail) {
         return JSON.parse(cachedGameDetail);
       }
-    } catch (error) {
-      console.warn('[PostgresGameRepo]: Redis cache read failed, falling back to DB', err);
+    } catch (err) {
+      console.warn("[PostgresGameRepo]: Redis cache read failed, falling back to DB", err);
     }
-    
 
-    try{
+    try {
       const result = await this.pool.query(
-        `SELECT * 
-        FROM Games
-        WHERE game_id=$1`,
-        [gameId]
+        `SELECT g.*, COALESCE(gc.is_enabled, false) AS is_enabled
+         FROM Games g
+         LEFT JOIN game_catalog gc ON gc.game_id = g.game_id
+         WHERE g.game_id = $1`,
+        [gameId],
       );
 
-      if(result.rows.length===0){
-        throw new Error("[PostgressGameRepo]: cannot be able to find the game ");
+      if (result.rows.length === 0) {
+        return null;
       }
-      gameDetail=result.rows[0];
+      const game = result.rows[0];
+      const gameDetail = {
+        ...this._toGame(game),
+        leaderboard_type: game.leaderboard_type,
+        dev_id: game.dev_id,
+        is_enabled: game.is_enabled,
+        created_at: game.created_at,
+        updated_at: game.updated_at,
+      };
 
-      try{
+      try {
         await this.redis.set(cacheGameDetailKey, JSON.stringify(gameDetail), "EX", this.DEFAULT_TTL);
-      }catch(error){
-        console.error("[PostgressGameRepo]: Error updating game detail cache", error);
+      } catch (err) {
+        console.warn("[PostgresGameRepo]: Failed to update game detail cache", err);
       }
 
       return gameDetail;
-
-    }catch(err){
-      console.log("[PostgressGameRepo]: Error executing getGameDetail", err);
+    } catch (err) {
+      console.error("[PostgresGameRepo]: Error executing getGameDetail", err);
       throw err;
     }
   }
-
-
 }
