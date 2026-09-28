@@ -53,7 +53,8 @@ export class RoomManager {
         hostId,
       );
       const room = await this.RoomdbHandler.getRoom(roomId);
-      await this.redisRoomManager.addRoom(roomId, room);
+      room.gameVersion = game.latestVersion;
+      await this.#saveRoom(room);
 
       // TODO: add the message dispatcher for the creation room
 
@@ -94,6 +95,27 @@ export class RoomManager {
     await this.#saveRoom(room);
 
     // TODO: add the message dispatcher for the player removed
+  }
+
+  async startMatch(roomId, userId) {
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.startMatch(userId);
+    await this.#saveRoom(room);
+    return room;
+  }
+
+  // used when the worker could not start the game
+  async revertMatchStart(roomId) {
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.revertMatchStart();
+    await this.#saveRoom(room);
+  }
+
+  async endMatch(roomId) {
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.endMatch();
+    await this.#saveRoom(room);
+    return room;
   }
 
   async deleteRoom(roomId, hostId) {

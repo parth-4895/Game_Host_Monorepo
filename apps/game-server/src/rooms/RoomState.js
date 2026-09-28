@@ -19,8 +19,9 @@ export class Room {
     }
 
     this.roomId = roomId;
-    this.phase = "waiting"; // "waiting" | "PLAYING"
+    this.phase = "waiting"; // "waiting" | "PLAYING" | "ENDED"
     this.gameId = gameId;
+    this.gameVersion = null; // pinned at creation, the worker loads this version
     this.assignedWorkerId = assignedWorkerId;
     this.maxPlayer = maxPlayer;
     this.minPlayer = minPlayer;
@@ -29,6 +30,30 @@ export class Room {
     this.host = host;
     this.createdAt = Date.now();
     this.gameStartedAt = null;
+  }
+
+  // players are frozen from here on, only their connectionStatus changes
+  startMatch(userId) {
+    if (userId !== this.host) {
+      throw new Error("only the host can start the match");
+    }
+    if (this.phase !== "waiting") {
+      throw new Error("the match can only be started from the waiting phase");
+    }
+    if (this.players.length < this.minPlayer) {
+      throw new Error(`at least ${this.minPlayer} players are needed to start`);
+    }
+    this.phase = "PLAYING";
+    this.gameStartedAt = Date.now();
+  }
+
+  revertMatchStart() {
+    this.phase = "waiting";
+    this.gameStartedAt = null;
+  }
+
+  endMatch() {
+    this.phase = "ENDED";
   }
 
   addPlayer(userId, isHost) {

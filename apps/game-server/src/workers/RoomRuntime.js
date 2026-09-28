@@ -1,0 +1,80 @@
+// the running game of one room inside the worker
+// owns the game state, its version counter and the per player sequence numbers
+export class RoomRuntime {
+  constructor({ roomId, game, playerIds, settings = {} }) {
+    this.roomId = roomId;
+    this.game = game; // { plugin, manifest, validatePayload } from GameLoader
+    this.playerIds = [...playerIds];
+    this.settings = settings;
+    this.state = game.plugin.getInitialState(this.playerIds, settings);
+    this.stateVersion = 0; // increases on every applied action or tick
+    this.lastSeqByPlayer = {}; // for dropping replayed / duplicate actions
+    this.lastTickAt = Date.now();
+    this.tickTimer = null;
+  }
+
+  // -> { accepted: false, sequence, errorCode, reason }
+  //  | { accepted: true, sequence, stateVersion, views, events, win }
+  // throws only when the plugin itself breaks (not for an invalid action)
+  applyAction(userId, action) {
+    const { sequence } = action;
+    const reject = (errorCode, reason) => ({ accepted: false, sequence, errorCode, reason });
+
+    if (!this.playerIds.includes(userId)) {
+      return reject("NOT_IN_MATCH", "player is not part of this match");
+    }
+    if (sequence <= (this.lastSeqByPlayer[userId] ?? -1)) {
+      return reject("DUPLICATE", "action with this sequence was already processed");
+    }
+    this.lastSeqByPlayer[userId] = sequence;
+
+    const check = this.game.validatePayload(action.payload);
+    if (!check.valid) {
+      return reject("INVALID_PAYLOAD", check.error);
+    }
+
+    let outcome;
+    try {
+      outcome = this.game.plugin.applyAction(
+        this.state,
+        { actionId: action.actionId, payload: check.data },
+        userId,
+      );
+    } catch (err) {
+      if (err?.name === "InvalidActionError") {
+        return reject("INVALID_ACTION", err.message);
+      }
+      throw err;
+    }
+
+    return { accepted: true, sequence, ...this.#commit(outcome) };
+  }
+
+  // only for sync_tick games -> { stateVersion, views, events, win }
+  tick(now = Date.now()) {
+    const deltaMs = now - this.lastTickAt;
+    this.lastTickAt = now;
+    return this.#commit(this.game.plugin.onTick(this.state, deltaMs));
+  }
+
+  views() {
+    return Object.fromEntries(
+      this.playerIds.map((playerId) => [
+        playerId,
+        this.game.plugin.getPlayerView(this.state, playerId),
+      ]),
+    );
+  }
+
+  // version and views are captured right away so a later tick cannot change what is published
+  #commit({ newState, events = [] }) {
+    this.state = newState;
+    this.stateVersion++;
+    return {
+      stateVersion: this.stateVersion,
+      views: this.views(),
+      events,
+      win: this.game.plugin.checkWinCondition(this.state),
+    };
+  }
+}

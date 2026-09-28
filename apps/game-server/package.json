@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node src/index.js",
     "build:catalog": "node src/gameCatalogScripts/buildCatalog.js",
     "worker": "node src/workers/workerMain.js",
     "pm2:start": "pm2 start ecosystem.config.cjs"
@@ -16,6 +16,8 @@
   "dependencies": {
     "@game-portal/config": "workspace:*",
     "@game-portal/data": "workspace:*",
+    "@console/sdk-shared": "workspace:*",
+    "game-plugin-sdk": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1",
     "express": "^5.2.1",

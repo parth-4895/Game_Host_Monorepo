@@ -1,0 +1,44 @@
+import { BusKind } from "../bus/busSchema.js";
+import { channels } from "../bus/channels.js";
+
+// main process side of the bus: sends room work to the worker that owns the room
+// (room.assignedWorkerId, V1 always worker-0)
+export class WorkerRouter {
+  constructor(bus, machineId) {
+    this.bus = bus;
+    this.machineId = machineId;
+  }
+
+  #channel(room) {
+    return channels.workerIn(this.machineId, room.assignedWorkerId);
+  }
+
+  // -> { stateVersion, views } once the worker has the game running
+  assignRoom(room) {
+    return this.bus.request(this.#channel(room), BusKind.ASSIGN_ROOM, {
+      roomId: room.roomId,
+      payload: {
+        gameId: room.gameId,
+        version: room.gameVersion ?? undefined,
+        playerIds: room.players.map((p) => p.playerId),
+        settings: room.settings ?? {},
+      },
+    });
+  }
+
+  // action = validated SEND_ACTION data { actionId, sequence, payload }
+  forwardAction(room, userId, action) {
+    return this.bus.publish(this.#channel(room), BusKind.ACTION, {
+      roomId: room.roomId,
+      userId,
+      seq: action.sequence,
+      payload: action,
+    });
+  }
+
+  endRoom(room) {
+    return this.bus.request(this.#channel(room), BusKind.END_ROOM, {
+      roomId: room.roomId,
+    });
+  }
+}

@@ -240,7 +240,7 @@ importers:
         version: 5.2.1(supports-color@5.5.0)
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.0(supports-color@5.5.0)
       nodemon:
         specifier: ^3.1.14
         version: 3.1.14
@@ -250,9 +250,15 @@ importers:
 
   apps/game-server:
     dependencies:
+      '@console/sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@game-portal/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@game-portal/data':
+        specifier: workspace:*
+        version: link:../../packages/data
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -262,6 +268,9 @@ importers:
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@5.5.0)
+      game-plugin-sdk:
+        specifier: workspace:*
+        version: link:../../packages/game-plugin-sdk
       jsonwebtoken:
         specifier: ^9.0.3
         version: 9.0.3
@@ -414,7 +423,7 @@ importers:
     dependencies:
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.0(supports-color@5.5.0)
       pg:
         specifier: ^8.11.0
         version: 8.22.0
@@ -423,7 +432,11 @@ importers:
 
   packages/observability: {}
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
 
   packages/supabase:
     dependencies:
@@ -2918,7 +2931,7 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ioredis@6.0.0:
+  ioredis@6.0.0(supports-color@5.5.0):
     dependencies:
       '@ioredis/commands': 2.0.0
       cluster-key-slot: 1.1.1
