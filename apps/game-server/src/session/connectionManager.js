@@ -94,9 +94,21 @@ export class ConnectionManager {
     });
   }
 
+  // closes a user's socket on purpose (kicked, left, room closed); the room was
+  // already updated by the caller so the close must not touch the room again
+  // only closes it if that socket belongs to the given room
+  closeUserSocket(userId, roomId, code, reason) {
+    const ws = this.connectionRegistry.getSocketConnection(userId);
+    if (!ws || ws.roomId !== roomId) return false;
+    ws.skipRoomCleanup = true;
+    ws.close(code, reason);
+    return true;
+  }
+
   async #handleClose(ws) {
     // a stale socket (already replaced) must not touch the room
     if (!this.connectionRegistry.delSocketConnection(ws.userId, ws)) return;
+    if (ws.skipRoomCleanup) return;
     await this.roomManager.handleDisconnect(ws.userId, ws.roomId);
   }
 

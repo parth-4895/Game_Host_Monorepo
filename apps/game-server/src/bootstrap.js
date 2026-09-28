@@ -6,6 +6,8 @@ import { RedisRecconectToken } from "@game-portal/data/redis/RedisRecconectToken
 import { ReddisWsTokenVerifierRepo } from "@game-portal/data/redis/RedisWsTokenVerifierRepo.js";
 import { BusClient } from "./bus/BusClient.js";
 import { channels } from "./bus/channels.js";
+import { RoomCommandHandler } from "./commands/RoomCommandHandler.js";
+import { StreamCommandConsumer } from "./commands/StreamCommandConsumer.js";
 import { CatalogUtils, loadCatalog } from "./gameCatalogScripts/catalogUtils.js";
 import { MatchService } from "./rooms/MatchService.js";
 import { RoomdbHandler } from "./rooms/RoomdbHandler.js";
@@ -17,11 +19,13 @@ import { HandleMessage } from "./socket/messageHandlers/HandleMessage.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
 
-// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, catalog? }
+// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog? }
 export async function bootstrap(config) {
   const redis = createRedisClient(config.REDIS_URL, "main:data");
   const busPub = createRedisClient(config.BUS_REDIS_URL, "main:bus-pub");
   const busSub = createRedisClient(config.BUS_REDIS_URL, "main:bus-sub");
+  // blocking reads of the api command stream need their own connection
+  const commandReader = createRedisClient(config.REDIS_URL, "main:command-reader");
 
   const catalogUtils = new CatalogUtils(config.catalog ?? loadCatalog());
   const roomManager = new RoomManager(
@@ -32,6 +36,7 @@ export async function bootstrap(config) {
     null,
     new RoomdbHandler(),
     new RedisRoomManager(redis),
+    { machineId: config.MACHINE_ID, wsUrl: config.PUBLIC_WS_URL },
   );
 
   const connectionRegistry = new ConnectionRegistry();
@@ -54,14 +59,23 @@ export async function bootstrap(config) {
     messageHandler,
   );
 
+  const commandConsumer = new StreamCommandConsumer({
+    redis,
+    reader: commandReader,
+    machineId: config.MACHINE_ID,
+    commandHandler: new RoomCommandHandler({ roomManager, dispatcher, connectionManager }),
+  });
+
   resultReceiver.register();
   await bus.start();
+  await commandConsumer.start();
 
   return {
     redis,
     busPub,
     busSub,
     bus,
+    commandConsumer,
     roomManager,
     connectionManager,
     connectionRegistry,
