@@ -1,4 +1,4 @@
-import { Room } from "./RoomState";
+import { Room } from "./RoomState.js";
 
 export class RoomdbHandler {
   constructor() {

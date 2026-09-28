@@ -40,7 +40,7 @@ export class ReddisWsTokenVerifierRepo {
         "[ReddisWsTokenVerifierRepo]:either the token is expired or not valid",
       );
     }
-    const output = JSON.parse(output);
+    const output = JSON.parse(result);
     if (!output.userId || !output.roomId) {
       throw new Error(
         "[ReddisWsTokenVerifierRepo]: the output data from the db is invlaid ",

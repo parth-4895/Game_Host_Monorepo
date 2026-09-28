@@ -1,3 +1,5 @@
+// the only file that talks to the room db's, the in-memory RoomdbHandler is the source
+// for the game server and every change is written through to redis so the api server can read it
 export class RoomManager {
   constructor(
     gameEngineRegistry,
@@ -6,8 +8,10 @@ export class RoomManager {
     catalogUtils,
     HandleWorker,
     RoomdbHandler,
+    redisRoomManager,
   ) {
     this.RoomdbHandler = RoomdbHandler;
+    this.redisRoomManager = redisRoomManager;
     this.gameEngineRegistry = gameEngineRegistry;
     this.networkDispatcher = networkDispatcher;
     this.reconnectionManager = reconnectionManager;
@@ -15,8 +19,13 @@ export class RoomManager {
     this.HandleWorker = HandleWorker; // for assigning the worker in V1
   }
 
-  async getROOM(roomId) {
-    return this.RoomdbHandler.getROOM(roomId);
+  async #saveRoom(room) {
+    await this.RoomdbHandler.updateRoom(room.roomId, room);
+    await this.redisRoomManager.addRoom(room.roomId, room);
+  }
+
+  async getRoomData(roomId) {
+    return this.RoomdbHandler.getRoom(roomId);
   }
 
   async createRoom(gameId, hostId, setting = {}) {
@@ -29,10 +38,10 @@ export class RoomManager {
 
       const assignedWorkerId = this.HandleWorker
         ? this.HandleWorker.assignWorker(gameId)
-        : "worker-1";
+        : "worker-0";
 
-      const maxPlayer = setting.maxPlayer ?? game.playerConfig.maxPlayer;
-      const minPlayer = setting.minPlayer ?? game.playerConfig.minPlayer;
+      const maxPlayer = setting.maxPlayer ?? game.maxPlayers;
+      const minPlayer = setting.minPlayer ?? game.minPlayers;
       const isPrivate = true;
 
       const roomId = await this.RoomdbHandler.addRoom(
@@ -43,6 +52,8 @@ export class RoomManager {
         isPrivate,
         hostId,
       );
+      const room = await this.RoomdbHandler.getRoom(roomId);
+      await this.redisRoomManager.addRoom(roomId, room);
 
       // TODO: add the message dispatcher for the creation room
 
@@ -54,24 +65,20 @@ export class RoomManager {
     }
   }
 
-  async joinRoom(ws) {
-    if (!ws || !ws.roomId || !ws.userId) {
-      throw new Error(
-        "[RoomManager]: valid ws with roomId and userId is needed",
-      );
+  async joinRoom(roomId, userId) {
+    if (!roomId || !userId) {
+      throw new Error("[RoomManager]: roomId and userId are needed to join");
     }
 
-    const { roomId, userId } = ws;
-
-    // FIX: Await the DB fetch
     const room = await this.RoomdbHandler.getRoom(roomId);
     const isHost = userId === room.host;
 
     room.addPlayer(userId, isHost);
 
-    await this.RoomdbHandler.updateRoom(roomId, room);
+    await this.#saveRoom(room);
 
     // TODO: add the message dispatcher for the player joined
+    return room;
   }
 
   async removePlayer(roomId, hostId, targetId) {
@@ -84,9 +91,14 @@ export class RoomManager {
     const room = await this.RoomdbHandler.getRoom(roomId);
     room.removePlayer(hostId, targetId);
 
-    await this.RoomdbHandler.updateRoom(roomId, room);
+    await this.#saveRoom(room);
 
     // TODO: add the message dispatcher for the player removed
+  }
+
+  async deleteRoom(roomId, hostId) {
+    await this.RoomdbHandler.delRoom(roomId, hostId);
+    await this.redisRoomManager.delRoom(roomId, hostId);
   }
 
   async handleDisconnect(userId, roomId) {
@@ -101,12 +113,14 @@ export class RoomManager {
     if (room.phase === "waiting") {
       room.players = room.players.filter((p) => p.playerId !== userId);
     } else if (room.phase === "PLAYING") {
+      // TODO: soft/hard ghost timers are owned by the reconnect handler (not built yet)
       room.markAsSoftGhost(userId);
-      await this.reconnectionManager.handleSoftGhost(roomId, userId);
+      await this.reconnectionManager?.handleSoftGhost(roomId, userId);
     }
 
-    await this.RoomdbHandler.updateRoom(roomId, room);
+    await this.#saveRoom(room);
   }
+
   async handleReconnect(userId, roomId) {
     if (!userId || !roomId) {
       throw new Error(
@@ -118,7 +132,7 @@ export class RoomManager {
 
     room.markReconnected(userId);
 
-    await this.RoomdbHandler.updateRoom(roomId, room);
+    await this.#saveRoom(room);
 
     // TODO: Dispatch message to inform peers the player is back online
   }

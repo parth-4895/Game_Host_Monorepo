@@ -1,19 +1,18 @@
-import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import WebSocket from "ws";
-import { env } from "@game-portal/config";
-const WS_AUTH_RECONNECT_SECRET = env.WS_AUTH_RECONNECT_SECRET;
+
+const REASSUMPTION_TOKEN_TTL = 5 * 60 * 60; // seconds
+
+// central hub for a ws once the upgrade is done:
+// joins the room, issues the reassumption token, registers the socket and its events
 export class ConnectionManager {
-  constructor(
-    connectionRegistry,
-    redisSessionRepo,
-    roomManager,
-    messagedispatcher,
-  ) {
+  constructor(connectionRegistry, redisSessionRepo, roomManager, messageHandler) {
     this.connectionRegistry = connectionRegistry;
     this.redisSessionRepo = redisSessionRepo;
     this.roomManager = roomManager;
-    this.messagedispatcher = messagedispatcher;
+    this.messageHandler = messageHandler;
   }
+
   async handleConnection(ws) {
     const { userId, roomId } = ws;
     if (!userId || !roomId) {
@@ -21,48 +20,87 @@ export class ConnectionManager {
         "[connectionManager]: userid and roomid cannot be empty in handleconnection",
       );
     }
+
+    let joined = false;
     try {
-      const reAssumptionToken = jwt.sign(
+      // room validation happens here (exists, capacity, phase) before anything is issued
+      const room = await this.roomManager.joinRoom(roomId, userId);
+      joined = true;
+      ws.gameId = room.gameId;
+      ws.isAlive = true;
+
+      const reassumptionToken = crypto.randomBytes(32).toString("hex");
+      await this.redisSessionRepo.saveSession(
+        reassumptionToken,
         { userId, roomId },
-        WS_AUTH_RECONNECT_SECRET,
-        { expiresIn: "5h" },
+        REASSUMPTION_TOKEN_TTL,
       );
-      if (ws.readyState != WebSocket.OPEN) {
-        ws.terminate();
+
+      if (ws.readyState !== WebSocket.OPEN) {
         throw new Error(
-          "[connectionManager]: socket not opened due to some reason closing socket",
+          "[connectionManager]: socket closed before the handshake completed",
         );
       }
-      ws.send(
-        // this is the only message that will be send directly without zod validations and other validations
-        JSON.stringify({
-          event: "HANDSHAKE_COMPLETE",
-          payload: { reassumptionToken },
-        }),
-      );
-      await Promise.all([
-        this.redisSessionRepo.saveSession(reassumptionToken, {
-          userId,
-          roomId,
-        }),
-        this.roomManager.joinRoom(roomId, userId),
-      ]);
-      this.connectionRegistry.registerSocketConnection(userId, ws);
 
-      await this.messagedispatcher.sendMessage(ws, "ROOM-JOINED");
+      const previous = this.connectionRegistry.getSocketConnection(userId);
+      this.connectionRegistry.registerSocketConnection(userId, ws);
+      this.#registerEvents(ws);
+      if (previous && previous !== ws) {
+        // same user opened a new socket, the old one is stale
+        previous.close(4001, "Replaced by a new connection");
+      }
+
+      // these are the only messages sent directly, the rest go through the message dispatcher
+      this.#send(ws, "HANDSHAKE_COMPLETE", { reassumptionToken });
+      this.#send(ws, "ROOM_JOINED", {
+        roomId,
+        room,
+        timestamp: Date.now(),
+      });
     } catch (err) {
       console.error(
-        `[ConnectionManager]: flow failed for ${userId} for ${roomId}`,
+        `[ConnectionManager]: flow failed for ${userId} for ${roomId} - ${err.message}`,
       );
+      if (joined) {
+        await this.roomManager
+          .handleDisconnect(userId, roomId)
+          .catch((e) => console.error("[ConnectionManager]: rollback failed", e));
+      }
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(
-          JSON.stringify({
-            event: "ERROR",
-            message: "Failed to connect to room",
-          }),
-        );
+        this.#send(ws, "ERROR", { message: "Failed to connect to room" });
         ws.close(1011, "Initialization Failed");
       }
     }
+  }
+
+  #registerEvents(ws) {
+    ws.on("message", (data) => {
+      if (!this.messageHandler) return;
+      this.messageHandler.handleMsg(ws, data);
+    });
+
+    ws.on("close", () => {
+      this.#handleClose(ws).catch((err) =>
+        console.error("[ConnectionManager]: error on close", err),
+      );
+    });
+
+    ws.on("error", (err) => {
+      console.error(`[ConnectionManager]: socket error for ${ws.userId}`, err);
+    });
+
+    ws.on("pong", () => {
+      ws.isAlive = true;
+    });
+  }
+
+  async #handleClose(ws) {
+    // a stale socket (already replaced) must not touch the room
+    if (!this.connectionRegistry.delSocketConnection(ws.userId, ws)) return;
+    await this.roomManager.handleDisconnect(ws.userId, ws.roomId);
+  }
+
+  #send(ws, type, data) {
+    ws.send(JSON.stringify({ type, data }));
   }
 }
