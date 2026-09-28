@@ -9,7 +9,12 @@ export class RoomManager {
     HandleWorker,
     RoomdbHandler,
     redisRoomManager,
+    location = {},
   ) {
+    // which machine holds the rooms and where clients connect, saved on every room
+    // so the api can send room commands to the right machine and hand out the right ws url
+    this.machineId = location.machineId ?? "local";
+    this.wsUrl = location.wsUrl ?? null;
     this.RoomdbHandler = RoomdbHandler;
     this.redisRoomManager = redisRoomManager;
     this.gameEngineRegistry = gameEngineRegistry;
@@ -42,6 +47,15 @@ export class RoomManager {
 
       const maxPlayer = setting.maxPlayer ?? game.maxPlayers;
       const minPlayer = setting.minPlayer ?? game.minPlayers;
+      if (
+        minPlayer < game.minPlayers ||
+        maxPlayer > game.maxPlayers ||
+        minPlayer > maxPlayer
+      ) {
+        throw new Error(
+          `players must stay within ${game.minPlayers}-${game.maxPlayers} for this game`,
+        );
+      }
       const isPrivate = true;
 
       const roomId = await this.RoomdbHandler.addRoom(
@@ -54,6 +68,8 @@ export class RoomManager {
       );
       const room = await this.RoomdbHandler.getRoom(roomId);
       room.gameVersion = game.latestVersion;
+      room.machineId = this.machineId;
+      room.wsUrl = this.wsUrl;
       await this.#saveRoom(room);
 
       // TODO: add the message dispatcher for the creation room
@@ -118,7 +134,19 @@ export class RoomManager {
     return room;
   }
 
+  async leaveRoom(roomId, userId) {
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.players = room.players.filter((p) => p.playerId !== userId);
+    await this.#saveRoom(room);
+    return room;
+  }
+
   async deleteRoom(roomId, hostId) {
+    // redis keeps the key a few minutes after delRoom, so mark it CLOSED first
+    // otherwise the api would still see an open room
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.phase = "CLOSED";
+    await this.redisRoomManager.addRoom(roomId, room);
     await this.RoomdbHandler.delRoom(roomId, hostId);
     await this.redisRoomManager.delRoom(roomId, hostId);
   }

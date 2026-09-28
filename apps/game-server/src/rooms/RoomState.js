@@ -19,7 +19,7 @@ export class Room {
     }
 
     this.roomId = roomId;
-    this.phase = "waiting"; // "waiting" | "PLAYING" | "ENDED"
+    this.phase = "waiting"; // "waiting" | "PLAYING" | "ENDED" | "CLOSED" (deleted)
     this.gameId = gameId;
     this.gameVersion = null; // pinned at creation, the worker loads this version
     this.assignedWorkerId = assignedWorkerId;

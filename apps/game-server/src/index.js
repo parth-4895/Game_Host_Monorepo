@@ -6,11 +6,14 @@ import { WssServer } from "./socket/WebSocketServer.js";
 
 const PORT = Number(process.env.GAME_SERVER_PORT ?? 3001);
 const MACHINE_ID = process.env.MACHINE_ID ?? "local";
+// the url clients use to reach this machine, handed out by the api with the ws ticket
+const PUBLIC_WS_URL = process.env.PUBLIC_WS_URL ?? `ws://localhost:${PORT}`;
 
 const deps = await bootstrap({
   REDIS_URL: env.REDIS_URL,
   BUS_REDIS_URL: env.BUS_REDIS_URL ?? env.REDIS_URL,
   MACHINE_ID,
+  PUBLIC_WS_URL,
 });
 
 const httpServer = http.createServer((req, res) => {
@@ -32,6 +35,7 @@ async function shutdown(signal) {
   console.log(`[game-server]: received ${signal}, shutting down`);
   httpServer.close();
   try {
+    await deps.commandConsumer.stop();
     await deps.bus.stop();
   } finally {
     deps.redis.disconnect();

@@ -9,11 +9,13 @@ import { PostgresInviteRepo } from '@game-portal/data/postgres/PostgresInviteRep
 import { PostgresCircleRepo } from '@game-portal/data/postgres/PostgresCircleRepo.js';
 import { PostgresFriendGraphRepo } from '@game-portal/data/postgres/PostgresFriendGraphRepo.js';
 import { RedisRoomManager } from '@game-portal/data/redis/RedisRoomManager.js';
+import { ReddisWsTokenVerifierRepo } from '@game-portal/data/redis/RedisWsTokenVerifierRepo.js';
 
 // Services
 import { UserService } from './services/UserService.js';
 import { EnergyService } from './services/EnergyService.js';
 import { InviteService } from './services/InviteService.js';
+import { GameServerCommandClient } from './services/GameServerCommandClient.js';
 
 const { Pool } = pg;
 
@@ -51,6 +53,7 @@ export async function bootStrap(config) {
   const circleRepo      = new PostgresCircleRepo(pool, redis);
   const friendGraphRepo = new PostgresFriendGraphRepo(pool, redis);
   const roomStateRepo   = new RedisRoomManager(redis);
+  const wsTicketRepo    = new ReddisWsTokenVerifierRepo(redis);
 
   // ── Services ───────────────────────────────────────────────────────────────
   const userService    = new UserService({ supabaseAdmin });
@@ -62,6 +65,19 @@ export async function bootStrap(config) {
     roomStateRepo,
   });
 
+  // ── Game-server commands (redis streams) ───────────────────────────────────
+  // blocking reads of the reply stream need their own connection
+  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
+  commandReplyReader.on('error', (err) => {
+    console.error('[Redis:command-replies] connection error:', err.message);
+  });
+  const gameCommands = new GameServerCommandClient({
+    redis,
+    reader: commandReplyReader,
+    roomStateRepo,
+  });
+  gameCommands.start();
+
   // ── Return dep container ───────────────────────────────────────────────────
   return {
     authAdaptor,
@@ -72,5 +88,8 @@ export async function bootStrap(config) {
     userService,
     energyService,
     inviteService,
+    gameCommands,
+    roomStateRepo,
+    wsTicketRepo,
   };
 }
