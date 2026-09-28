@@ -5,22 +5,13 @@
 
 import crypto from "crypto";
 import { Router } from "express";
-import { GameCommandError } from "../services/GameServerCommandClient.js";
+import { AppError, Errors, isAppError, statusOf } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
 
-// Maps the error codes from the game-server (and the command client) to HTTP statuses.
-const ERROR_STATUS = {
-  UNSUPPORTED_COMMAND: 400,
-  INVALID_PAYLOAD:     400,
-  CANNOT_KICK_SELF:    400,
-  NOT_HOST:            403,
-  ROOM_NOT_FOUND:      404,
-  NOT_IN_ROOM:         404,
-  ALREADY_LEFT:        409,
-  WRONG_PHASE:         409,
-  ROOM_NOT_JOINABLE:   409,
-  CREATE_ROOM_FAILED:  422,
-  ROOM_NOT_ROUTABLE:   503,
-};
+const log = getLogger("api-rooms");
+
+// Errors are answered with their code only: { code, requestId? }.
+// The http status and the explanation come from packages/errors/errorCatalog.js.
 
 // Sends the HTTP response for a command result (pending, failed or done).
 export function commandResponse(res, result, successStatus = 200, extra = {}) {
@@ -32,19 +23,19 @@ export function commandResponse(res, result, successStatus = 200, extra = {}) {
     });
   }
   if (!result.ok) {
-    return res
-      .status(ERROR_STATUS[result.error.code] ?? 400)
-      .json({ error: result.error.message, code: result.error.code, requestId: result.requestId });
+    return res.status(statusOf(result.error.code)).json({ code: result.error.code, requestId: result.requestId });
   }
   return res.status(successStatus).json({ requestId: result.requestId, ...result.data, ...extra });
 }
 
 function errorResponse(res, error) {
-  if (error instanceof GameCommandError) {
-    return res.status(ERROR_STATUS[error.code] ?? 400).json({ error: error.message, code: error.code });
+  if (isAppError(error)) {
+    log.fail(error, "request refused", {}, error.status >= 500 ? "error" : "debug");
+    return res.status(error.status).json(error.toClient());
   }
-  console.error("[rooms route]", error);
-  return res.status(500).json({ error: "Internal Server Error" });
+  const internal = new AppError(Errors.INTERNAL_ERROR, { original: error?.message }, error);
+  log.fail(internal, "request failed");
+  return res.status(500).json(internal.toClient());
 }
 
 // Same Idempotency-Key from the same user -> same requestId -> the command runs once.
@@ -71,7 +62,7 @@ export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo,
       const { userId } = req.user;
       const { gameId, settings } = req.body ?? {};
       if (typeof gameId !== "string" || !gameId) {
-        return res.status(400).json({ error: "gameId is required", code: "INVALID_PAYLOAD" });
+        throw new AppError(Errors.COMMAND_BAD_REQUEST, { field: "gameId" });
       }
       const result = await gameCommands.send({
         command: "CREATE_ROOM",
@@ -93,21 +84,23 @@ export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo,
   router.post("/:roomId/ticket", async (req, res) => {
     try {
       const { userId } = req.user;
-      let room;
-      try {
-        room = await roomStateRepo.getRoom(req.params.roomId);
-      } catch {
-        return res.status(404).json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
-      }
+      const room = await roomStateRepo.getRoom(req.params.roomId); // ROOM_NOT_FOUND if missing
       const player = room.players.find((p) => p.playerId === userId);
       // a player who left a running match never gets back in
+      if (player?.connectionStatus === "left") {
+        throw new AppError(Errors.PLAYER_LEFT_MATCH, { roomId: room.roomId, userId });
+      }
       const joinable =
         (room.phase === "waiting" && (player || room.players.length < room.maxPlayer)) ||
-        (room.phase === "PLAYING" && player && player.connectionStatus !== "left");
+        (room.phase === "PLAYING" && player);
       if (!joinable) {
-        return res.status(409).json({ error: "Room is not joinable", code: "ROOM_NOT_JOINABLE" });
+        throw new AppError(
+          room.phase === "waiting" ? Errors.ROOM_FULL : Errors.ROOM_NOT_JOINABLE,
+          { roomId: room.roomId, userId, phase: room.phase },
+        );
       }
       const wsAuthUrl = await issueTicket(userId, room.roomId, room.wsUrl);
+      log.debug({ roomId: room.roomId, userId, phase: room.phase }, "ws ticket issued");
       return res.status(200).json({ roomId: room.roomId, wsAuthUrl });
     } catch (error) {
       return errorResponse(res, error);
@@ -173,7 +166,7 @@ export function createCommandsRouter({ authMiddleware, gameCommands }) {
     try {
       const result = await gameCommands.getResult(req.params.requestId, req.user.userId);
       if (!result) {
-        return res.status(404).json({ error: "Unknown or expired request", code: "REQUEST_NOT_FOUND" });
+        throw new AppError(Errors.COMMAND_REQUEST_NOT_FOUND, { requestId: req.params.requestId });
       }
       return commandResponse(res, result);
     } catch (error) {

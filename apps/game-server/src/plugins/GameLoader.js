@@ -1,5 +1,9 @@
 import path from "path";
 import { pathToFileURL } from "url";
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("plugins");
 
 // loads the server side code of a game from disk inside the game worker
 // one plugin instance per game version is shared by all rooms (plugins are pure),
@@ -32,7 +36,7 @@ export class GameLoader {
   async #load(game, gameId, version) {
     const entry = game.versions?.[version];
     if (!entry) {
-      throw new Error(`[GameLoader]: version ${version} of ${gameId} is not in the catalog`);
+      throw new AppError(Errors.GAME_VERSION_NOT_FOUND, { gameId, version });
     }
 
     const module = await import(
@@ -40,7 +44,7 @@ export class GameLoader {
     );
     const Plugin = module.default;
     if (typeof Plugin !== "function") {
-      throw new Error(`[GameLoader]: ${gameId}@${version} has no default export plugin class`);
+      throw new AppError(Errors.PLUGIN_NO_DEFAULT_EXPORT, { gameId, version, serverEntry: entry.serverEntry });
     }
     const plugin = new Plugin();
     this.pluginValidator.validate(plugin, module.actionSchema, entry.manifest);
@@ -57,6 +61,7 @@ export class GameLoader {
       return { valid: false, data: null, error };
     };
 
+    log.info({ gameId, version, executionModel: entry.manifest.executionModel }, "game loaded");
     return { gameId, version, manifest: entry.manifest, plugin, validatePayload };
   }
 }

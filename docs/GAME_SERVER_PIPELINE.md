@@ -136,6 +136,49 @@ hard_ghost ──(30s AFK)──────────────────
 
 ---
 
+## 3.10 Errors and logging
+
+**One error catalog.** Every error of the game-server, the workers, the api room commands and the redis repos they use is defined in **`packages/errors/errorCatalog.js`**. Each entry has a code, a name, the http status, and a description of what happened and what to check.
+
+| Range | Area |
+|---|---|
+| `E1xxx` | connection & websocket messages |
+| `E2xxx` | rooms |
+| `E3xxx` | matches & actions |
+| `E4xxx` | game workers & the main↔worker bus |
+| `E5xxx` | room commands (api → stream → game-server) |
+| `E6xxx` | games, plugins & catalog |
+| `E7xxx` | redis / data layer |
+| `E9001` | anything not in the catalog |
+
+- **How errors are thrown:** code throws `new AppError(Errors.ROOM_NOT_FOUND, { roomId })`. The error's `message` is just the code (`E2001`), and `details` holds the context for the logs.
+- **Only codes leave a process.** WebSocket `ERROR {code}`, `ACTION_RESULT.errorCode`, api responses `{code, requestId}`, bus `NACK {code}`, stream results `{code}`, and the `X-Error-Code` header on a refused upgrade. The one exception is `E3007`, which also carries the game's own `reason` text.
+- **Looking a code up:** `pnpm error E2001` prints what it means, `pnpm error` lists every code, and `pnpm error snapshot` searches the descriptions.
+- **Adding an error:** add an entry with the next free code of its range. Never reuse or renumber a code. Duplicate codes stop the process at startup.
+
+**Logging (Pino)** lives in `packages/observability/logger.js`. Every module has its own logger: `getLogger("bus")`, `getLogger("reconnect")`, and so on.
+
+It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFIG`):
+```json
+{ "level": "info", "pretty": true, "modules": { "bus": "debug", "reconnect": "trace" } }
+```
+- **Levels:** `trace | debug | info | warn | error | fatal | silent`. `modules` overrides the level per module; the list of module names is in the file's `_modules`.
+- **Live changes:** saving the file changes the levels of every running process within about a second. No restart needed.
+- **Env overrides:** `LOG_LEVEL` and `LOG_PRETTY` override the file until restart.
+- **Output format:** `pretty: true` prints one readable line per log (`service [module] message {context}`). `pretty: false` prints one JSON object per line, for Loki or Grafana later.
+- **How much of an error is logged:**
+  - At `info`/`warn`, an error log shows the **code + details** only.
+  - With the module at `debug` or `trace`, it also shows the error **name, catalog description, cause and stack**.
+- **Which modules are worth switching on:**
+  - `messages` — every incoming command.
+  - `bus` (`trace`) — every bus message.
+  - `worker` — every applied or rejected action.
+  - `reconnect` — every ghost transition.
+  - `commands` / `api-commands` — every stream command.
+  - `dispatcher` (`trace`) — every outgoing message.
+
+---
+
 ## 4. Files
 
 `N` = new file, `R` = rewritten or filled in (was empty or broken), `M` = modified.
@@ -199,6 +242,11 @@ hard_ghost ──(30s AFK)──────────────────
 ### 4.3 `packages/*`
 | File | | Handles |
 |---|---|---|
+| `errors/errorCatalog.js` | N | **The error catalog**: every error code with name, http status and description. |
+| `errors/AppError.js`, `errors/index.js` | N | `AppError` (message = code), `toAppError`, `describeError`, `statusOf`. |
+| `errors/explain.js` | N | `pnpm error <code>` CLI. |
+| `observability/logger.js`, `observability/index.js` | R | Pino loggers per module, `logging.json` control with live reload, error serializer (code, or everything at debug). |
+| `config/logging.json` | N | **The logging switch**: global level, per module levels, pretty/json. |
 | `data/redis/gameCommandStreams.js` | N | Stream and key names shared by the API and game-server, limits, `fieldsToObject`. |
 | `data/dbAcessScripts/redisClient.js` | N | `createRedisClient(url, name)` with error logging. |
 | `data/redis/RedisGameStateRepo.js` | M | Fixed `getGameState` (read the wrong key). Added `clearGameState`. |
@@ -231,11 +279,14 @@ hard_ghost ──(30s AFK)──────────────────
 `MATCH_STATE_UPDATE` = `{matchId, sequence (= stateVersion), gameState (player's view), events, snapshot?, timestamp}`.
 
 ### 5.3 Error codes
+All codes live in `packages/errors/errorCatalog.js` (`pnpm error` lists them). The ones clients meet most:
+
 | Where | Codes |
 |---|---|
-| `ERROR` (socket) | `JOIN_FAILED`, `MESSAGE_TOO_LARGE`, `INVALID_JSON`, `UNSUPPORTED_COMMAND`, `INVALID_MESSAGE`, `WRONG_PHASE`, `NOT_HOST`, `START_MATCH_FAILED`, `SERVER_ERROR` |
-| `ACTION_RESULT` | `WRONG_PHASE`, `WORKER_UNAVAILABLE`, `NOT_IN_MATCH`, `PLAYER_LEFT`, `DUPLICATE`, `INVALID_PAYLOAD`, `INVALID_ACTION`, `ROOM_NOT_FOUND`, `GAME_ERROR` |
-| API | `INVALID_PAYLOAD` 400, `CANNOT_KICK_SELF` 400, `NOT_HOST` 403, `ROOM_NOT_FOUND`/`NOT_IN_ROOM` 404, `WRONG_PHASE`/`ROOM_NOT_JOINABLE`/`ALREADY_LEFT` 409, `CREATE_ROOM_FAILED` 422, `ROOM_NOT_ROUTABLE` 503 |
+| `ERROR` (socket) | `E1009` too large, `E1010` bad json, `E1011` not a ws command, `E1012` schema, `E2005` not host, `E2006` wrong phase, `E2001`/`E2002`/`E2003`/`E2004` join refused, `E3001` match start failed, `E3010` snapshot unavailable |
+| `ACTION_RESULT.errorCode` | `E3002` worker down (retry), `E3003` not in match, `E3004` left, `E3005` duplicate, `E3006` payload schema, `E3007` game rule (+ `reason`), `E3008` not running, `E3009` game crashed, `E2006` wrong phase |
+| API (`{code, requestId?}`) | `E5008` 400, `E2010` 400, `E2005` 403, `E2001`/`E2008`/`E5006` 404, `E2006`/`E2002`/`E2003`/`E2004`/`E2009` 409, `E6001`/`E2013` 422, `E2016` 503, `E9001` 500 |
+| WS upgrade `401` (`X-Error-Code`) | `E1001`–`E1005` |
 
 ### 5.4 WebSocket close codes
 `4001` replaced by a newer socket · `4002` left (room or match) · `4003` kicked · `4004` room closed · `1011` join failed.
@@ -263,6 +314,8 @@ hard_ghost ──(30s AFK)──────────────────
 | `GAME_SERVER_PORT` | main | `3001` |
 | `PUBLIC_WS_URL` | main (stored on rooms, sent in tickets) | `ws://localhost:{port}` |
 | `GAMES_DIR`, `CATALOG_FILE` | catalog, loader | `apps/game-server/games`, `src/generated/catalog.json` |
+| `LOG_CONFIG` | all | `packages/config/logging.json` |
+| `LOG_LEVEL`, `LOG_PRETTY` | all | from the logging file |
 
 Timings live in `session/connectionTimings.js` and `workers/workerTimings.js`. The API's 5s wait is `DEFAULT_REPLY_WAIT_MS` in `GameServerCommandClient.js`.
 
@@ -281,7 +334,7 @@ cd apps/api && pnpm start                                       # needs Supabase
 
 ## 6. Built vs planned
 
-**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`).
+**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file.
 
 **Planned / not built yet**
 - `match.completed`, `session.started` and similar events on Redis Streams for the API and analytics (`EventEmitter.js` is still empty). Nothing records match results yet.
@@ -292,7 +345,8 @@ cd apps/api && pnpm start                                       # needs Supabase
 - Matchmaking / public rooms (`matchmaking/*` is empty) and turn timers (`turn/*` is empty).
 - Main-process restart recovery: rooms, ghost timers and tokens are in main's memory.
 - Isolating game code (`isolated-vm` or per-game workers) before third-party games.
-- Observability (`packages/observability`, Prometheus metrics, Pino logs), rate limiting.
+- The rest of the api (`InviteService`, `CircleService`, `UserService`, `EnergyService`, users route, `bootStrap.js`) and the postgres repos still use their own errors / `console` - move them to the catalog and logger next.
+- Metrics (Prometheus, `observability/metrics.js`), shipping logs to Loki, rate limiting.
 - Shell (`apps/shell`) handlers for the message types in 5.2.
 - Automated tests in the repo. Every check so far ran as scratch scripts (see 8).
 
@@ -314,11 +368,17 @@ cd apps/api && pnpm start                                       # needs Supabase
 12. **An `Idempotency-Key` is scoped per user** (hashed with `userId`). Room creation can run on any machine, and every other command goes to the room's machine.
 13. **Player limits:** `settings.maxPlayer`/`minPlayer` must stay within the manifest's limits.
 14. **Room codes keep the original 36-character alphabet.** Doc 07 asked for 31 characters without confusable ones; not changed.
+15. **Error codes are `E` plus 4 digits**, grouped by area. Clients get only the code; the logs get the code plus context, and the description and stack when debug is on.
+16. **Logging is controlled by one tracked file**, `packages/config/logging.json`, read live, with per-module levels. Pino was chosen because the architecture doc already names it (Pino → Loki).
 
 ---
 
 ## 8. Things to know
 
+- **Clients only see error codes.** Messages that used to carry text (`INVALID_MESSAGE: …`, `START_MATCH_FAILED: …`) now carry only `{code}`. The shell and SDK should map codes to user-facing text themselves.
+- **An invalid `SEND_ACTION` that has a numeric `sequence` is answered as `ACTION_RESULT`** with the code, so the SDK can match it to the action it sent. Without a sequence it's answered as `ERROR`.
+- **`logging.json` is tracked.** Remember to set it back to `info` before committing after a debugging session, or use `LOG_CONFIG` with a private copy.
+- **The api's `index.js` used to print its whole config at startup, secrets included** (`console.log(config)`). It now logs only which settings are present.
 - **Secrets in git:** `packages/config/.env` (with the Supabase service key) is committed and pushed. Rotate the key and untrack the file.
 - **Main-process restart loses rooms.** Rooms, ghost timers and reconnect tokens live in memory. Redis still has copies, but they aren't reloaded.
 - **One socket per user.** A second connection closes the first (`4001`), even in a different room.
@@ -349,4 +409,5 @@ cd apps/api && pnpm start                                       # needs Supabase
 | `d1e9cde` | Matches on the worker, actions, WebSocket command allowlist, example game |
 | `ddd8e8f` | API ↔ game-server Redis Streams room commands |
 | `48ff38f` | Heartbeat, soft/hard ghost, reconnect, leaving a match |
-| *(pending)* | Worker crash recovery (snapshots, restore) + this document |
+| `fc1e6f3` | Worker crash recovery (snapshots, restore) + this document |
+| *(pending)* | Central error catalog + Pino logging with the live switch file |

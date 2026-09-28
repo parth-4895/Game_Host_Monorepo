@@ -1,3 +1,7 @@
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("match");
 // starts a match: freezes the room, gets the game running on the worker,
 // then tells the players with their initial state
 export class MatchService {
@@ -20,7 +24,7 @@ export class MatchService {
       await this.roomManager.revertMatchStart(roomId);
       // on a timeout the worker may still have started it, best effort cleanup
       this.workerRouter.endRoom(room).catch(() => {});
-      throw new Error(`the game could not be started - ${err.message}`);
+      throw new AppError(Errors.MATCH_START_FAILED, { roomId, workerId: room.assignedWorkerId }, err);
     }
 
     // no await from here: state updates of this room must not overtake these messages
@@ -32,5 +36,6 @@ export class MatchService {
       startedAt: room.gameStartedAt,
     });
     this.resultReceiver.sendState(roomId, assigned.stateVersion, assigned.views);
+    log.info({ roomId, gameId: room.gameId, players: playerIds.length, workerId: room.assignedWorkerId }, "match started");
   }
 }

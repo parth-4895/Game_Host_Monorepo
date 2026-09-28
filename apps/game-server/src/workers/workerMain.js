@@ -8,26 +8,36 @@ import { CatalogUtils, GAMES_DIR, loadCatalog } from "../gameCatalogScripts/cata
 import { GameLoader } from "../plugins/GameLoader.js";
 import { PluginValidator } from "../plugins/PluginValidator.js";
 import { GameWorker } from "./GameWorker.js";
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger, initLogging } from "@game-portal/observability";
 
 const WORKER_ID = process.env.WORKER_ID;
 const MACHINE_ID = process.env.MACHINE_ID ?? "local";
 const BUS_REDIS_URL = env.BUS_REDIS_URL ?? env.REDIS_URL;
 
-if (!WORKER_ID) {
-  console.error("[workerMain]: WORKER_ID env is required");
+initLogging({ service: `game-worker:${WORKER_ID ?? "?"}` });
+const log = getLogger("worker");
+
+// startup errors: the code is logged (description with debug), then exit so pm2 can restart
+function startupFailed(err) {
+  log.fail(err, "worker could not start", {}, "fatal");
   process.exit(1);
 }
 
-const pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
-const sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
-// room snapshots live in the shared redis
-const data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
+if (!WORKER_ID) {
+  startupFailed(new AppError(Errors.WORKER_ID_MISSING));
+}
 
-const gameLoader = new GameLoader(
-  new CatalogUtils(loadCatalog()),
-  GAMES_DIR,
-  new PluginValidator(),
-);
+let pub, sub, data, gameLoader;
+try {
+  pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
+  sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
+  // room snapshots live in the shared redis
+  data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
+  gameLoader = new GameLoader(new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator());
+} catch (err) {
+  startupFailed(err);
+}
 const bus = new BusClient({
   pub,
   sub,
@@ -43,7 +53,7 @@ const worker = new GameWorker({
 });
 
 async function shutdown(signal) {
-  console.log(`[workerMain]: ${WORKER_ID} received ${signal}, shutting down`);
+  log.info({ signal }, "shutting down");
   try {
     await worker.stop();
   } finally {
@@ -56,4 +66,4 @@ async function shutdown(signal) {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-await worker.start();
+await worker.start().catch(startupFailed);

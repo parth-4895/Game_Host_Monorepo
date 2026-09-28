@@ -1,5 +1,9 @@
 import { ActionPayload, AssignRoomPayload, BusKind, PlayerStatusPayload } from "../bus/busSchema.js";
 import { RoomRuntime } from "./RoomRuntime.js";
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("worker");
 
 const DEFAULT_HEARTBEAT_MS = 1000;
 const DEFAULT_TICK_SNAPSHOT_MS = 1000; // tick games are saved at most once a second
@@ -49,7 +53,7 @@ export class GameWorker {
     });
 
     this.#heartbeatTimer = setInterval(() => this.#sendHeartbeat(), this.heartbeatMs);
-    console.log(`[GameWorker]: ${this.workerId} ready`);
+    log.info({ workerId: this.workerId }, "worker ready");
   }
 
   // snapshots are kept: the restarted worker continues these matches
@@ -71,7 +75,7 @@ export class GameWorker {
       if (restore) {
         const raw = await this.snapshotRepo?.getGameState(msg.roomId);
         if (!raw) {
-          throw new Error(`no snapshot to restore room ${msg.roomId}`);
+          throw new AppError(Errors.NO_SNAPSHOT_TO_RESTORE, { roomId: msg.roomId });
         }
         snapshot = JSON.parse(raw);
       }
@@ -82,8 +86,9 @@ export class GameWorker {
       if (game.manifest.executionModel === "sync_tick") {
         this.#startTicking(runtime);
       }
-      console.log(
-        `[GameWorker]: room ${msg.roomId} ${restore ? `restored at v${runtime.stateVersion}` : "started"} ${gameId}@${game.version}`,
+      log.info(
+        { roomId: msg.roomId, gameId, version: game.version, restored: Boolean(restore), stateVersion: runtime.stateVersion },
+        restore ? "room restored" : "room started",
       );
     }
     return {
@@ -102,8 +107,7 @@ export class GameWorker {
       await this.#publishResult(roomId, userId, action, {
         accepted: false,
         sequence: action.sequence,
-        errorCode: "ROOM_NOT_FOUND",
-        reason: "the match is not running",
+        errorCode: Errors.MATCH_NOT_RUNNING.code,
       });
       return;
     }
@@ -112,20 +116,24 @@ export class GameWorker {
     try {
       result = runtime.applyAction(userId, action);
     } catch (err) {
-      console.error(`[GameWorker]: game error in room ${roomId}`, err);
+      log.fail(new AppError(Errors.GAME_ERROR, { roomId, userId, sequence: action.sequence, hook: "applyAction" }, err), "game error");
       await Promise.all([
         this.#publishResult(roomId, userId, action, {
           accepted: false,
           sequence: action.sequence,
-          errorCode: "GAME_ERROR",
-          reason: "the game failed to process the action",
+          errorCode: Errors.GAME_ERROR.code,
         }),
         this.#endMatch(runtime, "server_error", null),
       ]);
       return;
     }
 
-    const { stateVersion, views, events, win, ...ack } = result;
+    const { stateVersion, views, events, win, detail, ...ack } = result;
+    if (result.accepted) {
+      log.debug({ roomId, userId, sequence: action.sequence, stateVersion }, "action applied");
+    } else {
+      log.debug({ roomId, userId, sequence: action.sequence, errorCode: ack.errorCode, reason: ack.reason, detail }, "action rejected");
+    }
     this.#saveSnapshot(runtime); // also keeps rejected sequence numbers
     const published = [this.#publishResult(roomId, userId, action, ack)];
     if (result.accepted) {
@@ -145,10 +153,11 @@ export class GameWorker {
     try {
       outcome = runtime.connectionChange(msg.userId, status);
     } catch (err) {
-      console.error(`[GameWorker]: game error in room ${msg.roomId}`, err);
+      log.fail(new AppError(Errors.GAME_ERROR, { roomId: msg.roomId, hook: "onPlayerConnectionChange" }, err), "game error");
       await this.#endMatch(runtime, "server_error", null);
       return;
     }
+    log.debug({ roomId: msg.roomId, userId: msg.userId, status, changedState: Boolean(outcome) }, "player status");
     this.#saveSnapshot(runtime);
     if (!outcome) return;
 
@@ -163,7 +172,7 @@ export class GameWorker {
   async #snapshot(msg) {
     const runtime = this.rooms.get(msg.roomId);
     if (!runtime) {
-      throw new Error(`room ${msg.roomId} is not running on ${this.workerId}`);
+      throw new AppError(Errors.ROOM_NOT_ON_WORKER, { roomId: msg.roomId, workerId: this.workerId });
     }
     return runtime.snapshot(msg.userId);
   }
@@ -177,8 +186,8 @@ export class GameWorker {
       try {
         outcome = runtime.tick();
       } catch (err) {
-        console.error(`[GameWorker]: tick error in room ${runtime.roomId}`, err);
-        this.#endMatch(runtime, "server_error", null).catch((e) => console.error(e));
+        log.fail(new AppError(Errors.GAME_ERROR, { roomId: runtime.roomId, hook: "onTick" }, err), "game error");
+        this.#endMatch(runtime, "server_error", null).catch((e) => log.fail(e, "ending the match failed"));
         return;
       }
       const tookMs = performance.now() - startedAt;
@@ -186,8 +195,11 @@ export class GameWorker {
         this.#saveSnapshot(runtime);
       }
       if (tookMs > tickBudgetMs) {
-        console.warn(
-          `[GameWorker]: room ${runtime.roomId} tick took ${tookMs.toFixed(1)}ms, budget ${tickBudgetMs}ms`,
+        log.fail(
+          new AppError(Errors.TICK_BUDGET_EXCEEDED, { roomId: runtime.roomId, tookMs: Number(tookMs.toFixed(1)), budgetMs: tickBudgetMs }),
+          "tick over budget",
+          {},
+          "warn",
         );
       }
 
@@ -195,7 +207,7 @@ export class GameWorker {
         this.#publishState(runtime.roomId, outcome.stateVersion, outcome.views, outcome.events),
       ];
       if (outcome.win.ended) published.push(this.#endMatch(runtime, "completed", outcome.win.result));
-      Promise.all(published).catch((e) => console.error("[GameWorker]: tick publish failed", e));
+      Promise.all(published).catch((e) => log.fail(e, "tick publish failed", { roomId: runtime.roomId }));
     }, 1000 / tickRateHz);
   }
 
@@ -218,6 +230,7 @@ export class GameWorker {
 
   // reason: "completed" | "forfeit" | "server_error" (MATCH_ENDED reasons of the shared schema)
   #endMatch(runtime, reason, result) {
+    log.info({ roomId: runtime.roomId, reason, stateVersion: runtime.stateVersion }, "match ended");
     this.#dropRoom(runtime.roomId);
     return this.bus.publish(this.mainChannel, BusKind.MATCH_ENDED, {
       roomId: runtime.roomId,
@@ -232,7 +245,9 @@ export class GameWorker {
     runtime.lastSnapshotAt = Date.now();
     this.snapshotRepo
       .saveGameState(runtime.roomId, JSON.stringify(runtime.toSnapshot()))
-      .catch((err) => console.error(`[GameWorker]: snapshot of ${runtime.roomId} failed`, err.message));
+      .catch((err) =>
+        log.fail(new AppError(Errors.SNAPSHOT_WRITE_FAILED, { roomId: runtime.roomId }, err), "snapshot failed", {}, "warn"),
+      );
   }
 
   // only from this process (shutdown), the snapshot stays for the restarted worker
@@ -248,7 +263,7 @@ export class GameWorker {
     this.#removeRoom(roomId);
     this.snapshotRepo
       ?.clearGameState(roomId)
-      .catch((err) => console.error(`[GameWorker]: removing snapshot of ${roomId} failed`, err.message));
+      .catch((err) => log.fail(err, "removing snapshot failed", { roomId }, "warn"));
     return {};
   }
 
@@ -262,6 +277,6 @@ export class GameWorker {
           rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
         },
       })
-      .catch((err) => console.error("[GameWorker]: heartbeat failed", err.message));
+      .catch((err) => log.fail(new AppError(Errors.HEARTBEAT_FAILED, { workerId: this.workerId }, err), "heartbeat failed", {}, "warn"));
   }
 }

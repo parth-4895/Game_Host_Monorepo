@@ -1,5 +1,8 @@
 import { WebSocketServer } from "ws";
 import { UpgradeHandler } from "../utils/upgradeHandler.js";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("connection");
 
 // makes and initialises the ws server, every ws related object is linked here
 export class WssServer {
@@ -15,14 +18,14 @@ export class WssServer {
   initialize() {
     this.httpServer.on("upgrade", (req, socket, head) => {
       this.upgradeHandler.handleUpgrade(req, socket, head).catch((err) => {
-        console.error("[WebSocketServer]: error handling the upgrade", err);
+        log.fail(err, "upgrade handling failed");
         socket.destroy();
       });
     });
 
     this.wss.on("connection", (ws) => {
       this.connectionManager.handleConnection(ws).catch((err) => {
-        console.error("[WebSocketServer]: error handling the connection", err);
+        log.fail(err, "connection handling failed", { userId: ws.userId, roomId: ws.roomId });
         ws.terminate();
       });
     });

@@ -1,4 +1,7 @@
 import { BusKind } from "../bus/busSchema.js";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("match");
 
 // main process side: takes what the workers publish and hands it to the dispatcher
 export class WorkerResultReceiver {
@@ -42,6 +45,7 @@ export class WorkerResultReceiver {
   }
 
   async #matchEnded(msg) {
+    log.info({ roomId: msg.roomId, reason: msg.payload.reason }, "match ended");
     this.reconnectionManager?.forgetRoom(msg.roomId);
     const room = await this.roomManager.endMatch(msg.roomId);
     this.dispatcher.broadcast(

@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { AppError, Errors } from "@game-portal/errors";
 
 const __dirName = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,9 +13,7 @@ export const CATALOG_FILE =
 
 export function loadCatalog(catalogFile = CATALOG_FILE) {
   if (!fs.existsSync(catalogFile)) {
-    throw new Error(
-      `[catalogUtils]: ${catalogFile} not found, run the build:catalog script first`,
-    );
+    throw new AppError(Errors.CATALOG_MISSING, { catalogFile });
   }
   return JSON.parse(fs.readFileSync(catalogFile, "utf-8"));
 }
@@ -26,12 +25,10 @@ export class CatalogUtils {
   async getGame(gameId) {
     const game = this.catalog[gameId];
     if (!game) {
-      throw new Error(
-        "[catalogUtils]: either the game id is wrong or game is not present",
-      );
+      throw new AppError(Errors.GAME_NOT_FOUND, { gameId });
     }
     if (game.status === "DISABLED") {
-      throw new Error("[catalogUtils]:the game is disabled ");
+      throw new AppError(Errors.GAME_DISABLED, { gameId });
     }
     return game;
   }

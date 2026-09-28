@@ -1,13 +1,6 @@
 import { STREAM_COMMANDS } from "./streamCommands.js";
+import { AppError, Errors } from "@game-portal/errors";
 
-// the code is sent back to the api, which maps it to an http status
-export class CommandError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = "CommandError";
-    this.code = code;
-  }
-}
 
 // ws close codes for sockets closed by a room command
 const CLOSE = {
@@ -32,33 +25,33 @@ export class RoomCommandHandler {
 
     for (const command of Object.keys(STREAM_COMMANDS)) {
       if (!this.handlers[command]) {
-        throw new Error(`[RoomCommandHandler]: ${command} is enabled in streamCommands.js but has no handler`);
+        throw new AppError(Errors.COMMAND_NOT_WIRED, { command });
       }
     }
   }
 
-  // -> result data, throws CommandError
+  // -> result data, throws AppError (its code goes back to the api)
   async run({ command, userId, roomId, payload }) {
     const rule = Object.hasOwn(STREAM_COMMANDS, command) ? STREAM_COMMANDS[command] : null;
     if (!rule) {
-      throw new CommandError("UNSUPPORTED_COMMAND", `${command} is not a stream command`);
+      throw new AppError(Errors.COMMAND_UNSUPPORTED, { command });
     }
     const parsed = rule.schema.safeParse(payload ?? {});
     if (!parsed.success) {
-      throw new CommandError("INVALID_PAYLOAD", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", "));
+      throw new AppError(Errors.COMMAND_INVALID_PAYLOAD, { command, issues: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
     }
 
     let room = null;
     if (rule.scope === "room") {
       room = roomId ? await this.roomManager.getRoomData(roomId).catch(() => null) : null;
       if (!room) {
-        throw new CommandError("ROOM_NOT_FOUND", `room ${roomId} does not exist on this machine`);
+        throw new AppError(Errors.ROOM_NOT_FOUND, { roomId, command });
       }
       if (!rule.phases.includes(room.phase)) {
-        throw new CommandError("WRONG_PHASE", `${command} is not allowed while the room is ${room.phase}`);
+        throw new AppError(Errors.WRONG_PHASE, { roomId, command, phase: room.phase });
       }
       if (rule.hostOnly && room.host !== userId) {
-        throw new CommandError("NOT_HOST", `only the host can ${command}`);
+        throw new AppError(Errors.NOT_HOST, { roomId, command, userId });
       }
     }
 
@@ -66,12 +59,8 @@ export class RoomCommandHandler {
   }
 
   async #createRoom({ userId, data }) {
-    let roomId;
-    try {
-      roomId = await this.roomManager.createRoom(data.gameId, userId, data.settings ?? {});
-    } catch (err) {
-      throw new CommandError("CREATE_ROOM_FAILED", err.message);
-    }
+    // unknown game, bad player limits, ... keep their own code
+    const roomId = await this.roomManager.createRoom(data.gameId, userId, data.settings ?? {});
     const room = await this.roomManager.getRoomData(roomId);
     // the host joins with a ws ticket issued by the api, like everyone else
     return {
@@ -88,11 +77,11 @@ export class RoomCommandHandler {
   async #leaveRoom({ userId, room }) {
     const player = room.getPlayer(userId);
     if (!player) {
-      throw new CommandError("NOT_IN_ROOM", "you are not in this room");
+      throw new AppError(Errors.NOT_IN_ROOM, { roomId: room.roomId, userId });
     }
     if (room.phase === "PLAYING") {
       if (player.connectionStatus === "left") {
-        throw new CommandError("ALREADY_LEFT", "you already left this match");
+        throw new AppError(Errors.ALREADY_LEFT, { roomId: room.roomId, userId });
       }
       await this.reconnectionManager.markLeft(room.roomId, userId, "voluntary");
       return { roomId: room.roomId, left: true };
@@ -114,10 +103,10 @@ export class RoomCommandHandler {
   async #kickPlayer({ userId, room, data }) {
     const { targetUserId, reason } = data;
     if (targetUserId === userId) {
-      throw new CommandError("CANNOT_KICK_SELF", "the host cannot kick themselves");
+      throw new AppError(Errors.CANNOT_KICK_SELF, { roomId: room.roomId, userId });
     }
     if (!room.getPlayer(targetUserId)) {
-      throw new CommandError("NOT_IN_ROOM", `${targetUserId} is not in this room`);
+      throw new AppError(Errors.NOT_IN_ROOM, { roomId: room.roomId, userId: targetUserId, target: true });
     }
     const notify = this.#playerIds(room); // includes the kicked player
     await this.roomManager.removePlayer(room.roomId, userId, targetUserId);

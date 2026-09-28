@@ -3,6 +3,10 @@ import http from "http";
 import { env } from "@game-portal/config";
 import { bootstrap } from "./bootstrap.js";
 import { WssServer } from "./socket/WebSocketServer.js";
+import { getLogger, initLogging } from "@game-portal/observability";
+
+initLogging({ service: "game-server" });
+const log = getLogger("game-server");
 
 const PORT = Number(process.env.GAME_SERVER_PORT ?? 3001);
 const MACHINE_ID = process.env.MACHINE_ID ?? "local";
@@ -14,6 +18,9 @@ const deps = await bootstrap({
   BUS_REDIS_URL: env.BUS_REDIS_URL ?? env.REDIS_URL,
   MACHINE_ID,
   PUBLIC_WS_URL,
+}).catch((err) => {
+  log.fail(err, "game-server could not start", {}, "fatal");
+  process.exit(1);
 });
 
 const httpServer = http.createServer((req, res) => {
@@ -28,11 +35,11 @@ const httpServer = http.createServer((req, res) => {
 new WssServer(httpServer, deps.wsTokenVerifier, deps.connectionManager, deps.reconnectTokenRepo);
 
 httpServer.listen(PORT, () => {
-  console.log(`[game-server]: ws server on port ${PORT} (machine ${MACHINE_ID})`);
+  log.info({ port: PORT, machineId: MACHINE_ID, publicWsUrl: PUBLIC_WS_URL }, "ws server listening");
 });
 
 async function shutdown(signal) {
-  console.log(`[game-server]: received ${signal}, shutting down`);
+  log.info({ signal }, "shutting down");
   httpServer.close();
   deps.heartbeat.stop();
   deps.workerHealth.stop();
