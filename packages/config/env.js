@@ -17,4 +17,6 @@ export const env = {
   // Required when wiring Postgres repos (pg Pool) and Redis repos (ioredis).
   DATABASE_URL: process.env.DATABASE_URL,
   REDIS_URL: process.env.REDIS_URL,
+  // machine local redis for the game-server main <-> worker pub/sub, falls back to REDIS_URL
+  BUS_REDIS_URL: process.env.BUS_REDIS_URL,
 };
