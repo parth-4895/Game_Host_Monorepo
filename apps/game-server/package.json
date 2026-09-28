@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "build:catalog": "node src/gameCatalogScripts/buildCatalog.js",
+    "worker": "node src/workers/workerMain.js",
+    "pm2:start": "pm2 start ecosystem.config.cjs"
   },
   "keywords": [],
   "author": "",
@@ -12,6 +15,7 @@
   "type": "module",
   "dependencies": {
     "@game-portal/config": "workspace:*",
+    "@game-portal/data": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1",
     "express": "^5.2.1",
