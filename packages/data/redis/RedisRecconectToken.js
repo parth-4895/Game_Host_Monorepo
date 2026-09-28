@@ -75,4 +75,10 @@ export class RedisRecconectToken {
       throw new Error(`"[RedisSessionRepo]: Some error had occured " ${error}`)
     }
   }
+
+  // makes a token unusable (player left the match, or a newer token was issued)
+  async revokeToken(token) {
+    if (!token) return;
+    await this.redis.del(`Gamesession:${token.trim()}`);
+  }
 }

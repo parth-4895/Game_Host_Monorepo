@@ -13,13 +13,16 @@ const MAX_MESSAGE_BYTES = 10 * 1024;
 //    validated in the worker with the game's own schema
 // the ws pipeline never touches a db, everything else goes through the api server
 export class HandleMessage {
-  constructor(roomManager, workerRouter, matchService) {
+  constructor(roomManager, workerRouter, matchService, reconnectionManager) {
     this.roomManager = roomManager;
     this.workerRouter = workerRouter;
     this.matchService = matchService;
+    this.reconnectionManager = reconnectionManager;
     this.handlers = {
       SEND_ACTION: (ws, data, room) => this.workerRouter.forwardAction(room, ws.userId, data),
       START_MATCH: (ws) => this.#startMatch(ws),
+      LEAVE_MATCH: (ws) => this.reconnectionManager.markLeft(ws.roomId, ws.userId, "voluntary"),
+      GET_MATCH: (ws, data, room) => this.reconnectionManager.sendSnapshot(ws, room),
     };
 
     for (const type of Object.keys(WS_COMMANDS)) {

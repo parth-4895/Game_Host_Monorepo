@@ -34,6 +34,11 @@ export const ActionPayload = z.object({
   payload: z.unknown(),
 });
 
+// payload of PLAYER_STATUS (main -> worker), soft ghost is never sent (the game is not told)
+export const PlayerStatusPayload = z.object({
+  status: z.enum(["hard_ghost", "reconnected", "left"]),
+});
+
 // the envelope of every bus message, payloads per kind are validated by their handlers
 export const BusMessageSchema = z.object({
   kind: z.enum(Object.values(BusKind)),

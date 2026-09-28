@@ -14,12 +14,14 @@ import { RoomdbHandler } from "./rooms/RoomdbHandler.js";
 import { RoomManager } from "./rooms/RoomManager.js";
 import { ConnectionManager } from "./session/connectionManager.js";
 import { ConnectionRegistry } from "./session/ConnectionRegistry.js";
+import { ReconnectionManager } from "./session/ReconnectionManager.js";
+import { HeartbeatManager } from "./socket/HeartbeatManager.js";
 import { MessageDispatcher } from "./socket/MessageDispatcher.js";
 import { HandleMessage } from "./socket/messageHandlers/HandleMessage.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
 
-// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog? }
+// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings? }
 export async function bootstrap(config) {
   const redis = createRedisClient(config.REDIS_URL, "main:data");
   const busPub = createRedisClient(config.BUS_REDIS_URL, "main:bus-pub");
@@ -49,26 +51,42 @@ export async function bootstrap(config) {
     source: "main",
   });
   const workerRouter = new WorkerRouter(bus, config.MACHINE_ID);
-  const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager);
+  const reconnectTokenRepo = new RedisRecconectToken(redis);
+  const reconnectionManager = new ReconnectionManager({
+    roomManager,
+    connectionRegistry,
+    dispatcher,
+    workerRouter,
+    tokenRepo: reconnectTokenRepo,
+    timings: config.timings,
+  });
+  const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager, reconnectionManager);
   const matchService = new MatchService(roomManager, workerRouter, dispatcher, resultReceiver);
-  const messageHandler = new HandleMessage(roomManager, workerRouter, matchService);
+  const messageHandler = new HandleMessage(roomManager, workerRouter, matchService, reconnectionManager);
   const connectionManager = new ConnectionManager(
     connectionRegistry,
-    new RedisRecconectToken(redis),
+    reconnectionManager,
     roomManager,
     messageHandler,
   );
+  const heartbeat = new HeartbeatManager({
+    connectionRegistry,
+    roomManager,
+    reconnectionManager,
+    intervalMs: config.timings?.HEARTBEAT_INTERVAL_MS,
+  });
 
   const commandConsumer = new StreamCommandConsumer({
     redis,
     reader: commandReader,
     machineId: config.MACHINE_ID,
-    commandHandler: new RoomCommandHandler({ roomManager, dispatcher, connectionManager }),
+    commandHandler: new RoomCommandHandler({ roomManager, dispatcher, connectionManager, reconnectionManager }),
   });
 
   resultReceiver.register();
   await bus.start();
   await commandConsumer.start();
+  heartbeat.start();
 
   return {
     redis,
@@ -76,6 +94,9 @@ export async function bootstrap(config) {
     busSub,
     bus,
     commandConsumer,
+    heartbeat,
+    reconnectionManager,
+    reconnectTokenRepo,
     roomManager,
     connectionManager,
     connectionRegistry,

@@ -18,8 +18,9 @@ const CLOSE = {
 
 // runs the room commands that come from the api server through the redis stream
 export class RoomCommandHandler {
-  constructor({ roomManager, dispatcher, connectionManager }) {
+  constructor({ roomManager, dispatcher, connectionManager, reconnectionManager }) {
     this.roomManager = roomManager;
+    this.reconnectionManager = reconnectionManager;
     this.dispatcher = dispatcher;
     this.connectionManager = connectionManager;
     this.handlers = {
@@ -85,10 +86,18 @@ export class RoomCommandHandler {
   }
 
   async #leaveRoom({ userId, room }) {
-    if (!room.getPlayer(userId)) {
+    const player = room.getPlayer(userId);
+    if (!player) {
       throw new CommandError("NOT_IN_ROOM", "you are not in this room");
     }
-    // host leaving closes the room, there is no host transfer yet
+    if (room.phase === "PLAYING") {
+      if (player.connectionStatus === "left") {
+        throw new CommandError("ALREADY_LEFT", "you already left this match");
+      }
+      await this.reconnectionManager.markLeft(room.roomId, userId, "voluntary");
+      return { roomId: room.roomId, left: true };
+    }
+    // host leaving a waiting (or ended) room closes it, there is no host transfer yet
     if (userId === room.host) {
       return this.#closeRoom(room, "host_left");
     }

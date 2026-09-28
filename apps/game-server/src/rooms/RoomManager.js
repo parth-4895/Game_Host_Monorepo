@@ -160,30 +160,27 @@ export class RoomManager {
 
     const room = await this.RoomdbHandler.getRoom(roomId);
 
+    // a running match never loses players, its disconnects are handled by the ReconnectionManager
     if (room.phase === "waiting") {
       room.players = room.players.filter((p) => p.playerId !== userId);
-    } else if (room.phase === "PLAYING") {
-      // TODO: soft/hard ghost timers are owned by the reconnect handler (not built yet)
-      room.markAsSoftGhost(userId);
-      await this.reconnectionManager?.handleSoftGhost(roomId, userId);
+      await this.#saveRoom(room);
     }
-
-    await this.#saveRoom(room);
   }
 
-  async handleReconnect(userId, roomId) {
-    if (!userId || !roomId) {
-      throw new Error(
-        "[RoomManager]: userId and roomId are needed for reconnecting",
-      );
-    }
-
+  // status: "connected" | "soft_ghost" | "hard_ghost" | "left"
+  async setPlayerStatus(roomId, userId, status) {
     const room = await this.RoomdbHandler.getRoom(roomId);
-
-    room.markReconnected(userId);
-
+    const marks = {
+      connected: () => room.markReconnected(userId),
+      soft_ghost: () => room.markAsSoftGhost(userId),
+      hard_ghost: () => room.markAsHardGhost(userId),
+      left: () => room.markAsLeft(userId),
+    };
+    if (!marks[status]) {
+      throw new Error(`[RoomManager]: unknown player status ${status}`);
+    }
+    marks[status]();
     await this.#saveRoom(room);
-
-    // TODO: Dispatch message to inform peers the player is back online
+    return room;
   }
 }

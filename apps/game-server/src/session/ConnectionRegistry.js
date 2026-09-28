@@ -17,6 +17,11 @@ export class ConnectionRegistry {
     return this.socketregistry.get(userId);
   }
 
+  // a copy, safe to iterate while sockets are added or removed
+  getAllSocketConnections() {
+    return [...this.socketregistry.values()];
+  }
+
   // deletes only if the given ws is still the registered one, so a late close
   // from an old socket never removes the newer socket of the same user
   // returns true if the connection was removed

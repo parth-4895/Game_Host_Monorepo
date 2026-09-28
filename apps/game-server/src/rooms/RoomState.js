@@ -73,6 +73,10 @@ export class Room {
         throw new Error("Either the room is full or not in the waiting phase");
       }
     } else {
+      // a player who left keeps the seat but can never come back to the match
+      if (existing.connectionStatus === "left") {
+        throw new Error("you left this match");
+      }
       if (this.phase === "PLAYING") {
         existing.connectionStatus = "connected";
       }
@@ -95,6 +99,12 @@ export class Room {
     const existing = this.getPlayer(playerId);
     if (!existing) return;
     existing.connectionStatus = "hard_ghost";
+  }
+
+  markAsLeft(playerId) {
+    const existing = this.getPlayer(playerId);
+    if (!existing) return;
+    existing.connectionStatus = "left";
   }
 
   markReconnected(playerId) {

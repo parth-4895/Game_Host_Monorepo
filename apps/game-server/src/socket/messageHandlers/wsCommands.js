@@ -9,4 +9,6 @@
 export const WS_COMMANDS = {
   SEND_ACTION: { phases: ["PLAYING"], hostOnly: false },
   START_MATCH: { phases: ["waiting"], hostOnly: true },
+  LEAVE_MATCH: { phases: ["PLAYING"], hostOnly: false }, // seat marked left, no reconnect
+  GET_MATCH: { phases: ["PLAYING"], hostOnly: false }, // full state resync (eg. stateVersion gap)
 };

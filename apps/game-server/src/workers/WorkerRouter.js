@@ -36,6 +36,23 @@ export class WorkerRouter {
     });
   }
 
+  // status: "hard_ghost" | "reconnected" | "left"
+  playerStatus(room, userId, status) {
+    return this.bus.publish(this.#channel(room), BusKind.PLAYER_STATUS, {
+      roomId: room.roomId,
+      userId,
+      payload: { status },
+    });
+  }
+
+  // -> { stateVersion, view } of one player
+  getSnapshot(room, userId) {
+    return this.bus.request(this.#channel(room), BusKind.GET_SNAPSHOT, {
+      roomId: room.roomId,
+      userId,
+    });
+  }
+
   endRoom(room) {
     return this.bus.request(this.#channel(room), BusKind.END_ROOM, {
       roomId: room.roomId,

@@ -1,14 +1,12 @@
-import crypto from "crypto";
 import WebSocket from "ws";
-
-const REASSUMPTION_TOKEN_TTL = 5 * 60 * 60; // seconds
 
 // central hub for a ws once the upgrade is done:
 // joins the room, issues the reassumption token, registers the socket and its events
+// a socket of a running match (rejoin / reconnect) is handed to the ReconnectionManager
 export class ConnectionManager {
-  constructor(connectionRegistry, redisSessionRepo, roomManager, messageHandler) {
+  constructor(connectionRegistry, reconnectionManager, roomManager, messageHandler) {
     this.connectionRegistry = connectionRegistry;
-    this.redisSessionRepo = redisSessionRepo;
+    this.reconnectionManager = reconnectionManager;
     this.roomManager = roomManager;
     this.messageHandler = messageHandler;
   }
@@ -21,20 +19,15 @@ export class ConnectionManager {
       );
     }
 
-    let joined = false;
+    let joinedRoom = null;
     try {
-      // room validation happens here (exists, capacity, phase) before anything is issued
+      // room validation happens here (exists, capacity, phase, not left) before anything is issued
       const room = await this.roomManager.joinRoom(roomId, userId);
-      joined = true;
+      joinedRoom = room;
       ws.gameId = room.gameId;
       ws.isAlive = true;
 
-      const reassumptionToken = crypto.randomBytes(32).toString("hex");
-      await this.redisSessionRepo.saveSession(
-        reassumptionToken,
-        { userId, roomId },
-        REASSUMPTION_TOKEN_TTL,
-      );
+      const reassumptionToken = await this.reconnectionManager.issueToken(userId, roomId);
 
       if (ws.readyState !== WebSocket.OPEN) {
         throw new Error(
@@ -57,11 +50,15 @@ export class ConnectionManager {
         room,
         timestamp: Date.now(),
       });
+
+      if (room.phase === "PLAYING") {
+        await this.reconnectionManager.onReconnected(ws, room);
+      }
     } catch (err) {
       console.error(
         `[ConnectionManager]: flow failed for ${userId} for ${roomId} - ${err.message}`,
       );
-      if (joined) {
+      if (joinedRoom?.phase === "waiting") {
         await this.roomManager
           .handleDisconnect(userId, roomId)
           .catch((e) => console.error("[ConnectionManager]: rollback failed", e));
@@ -91,6 +88,11 @@ export class ConnectionManager {
 
     ws.on("pong", () => {
       ws.isAlive = true;
+      if (ws.ghost) {
+        this.reconnectionManager
+          .onPong(ws)
+          .catch((err) => console.error("[ConnectionManager]: pong handling failed", err));
+      }
     });
   }
 
@@ -109,6 +111,13 @@ export class ConnectionManager {
     // a stale socket (already replaced) must not touch the room
     if (!this.connectionRegistry.delSocketConnection(ws.userId, ws)) return;
     if (ws.skipRoomCleanup) return;
+
+    const room = await this.roomManager.getRoomData(ws.roomId).catch(() => null);
+    if (!room) return;
+    if (room.phase === "PLAYING") {
+      await this.reconnectionManager.onSocketLost(ws, "close");
+      return;
+    }
     await this.roomManager.handleDisconnect(ws.userId, ws.roomId);
   }
 

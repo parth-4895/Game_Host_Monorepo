@@ -1,4 +1,4 @@
-import { ActionPayload, AssignRoomPayload, BusKind } from "../bus/busSchema.js";
+import { ActionPayload, AssignRoomPayload, BusKind, PlayerStatusPayload } from "../bus/busSchema.js";
 import { RoomRuntime } from "./RoomRuntime.js";
 
 const DEFAULT_HEARTBEAT_MS = 1000;
@@ -21,9 +21,10 @@ export class GameWorker {
   }
 
   async start() {
-    // TODO: PLAYER_STATUS and GET_SNAPSHOT handlers (reconnect step)
     this.bus.on(BusKind.ASSIGN_ROOM, (msg) => this.#assignRoom(msg));
     this.bus.on(BusKind.ACTION, (msg) => this.#handleAction(msg));
+    this.bus.on(BusKind.PLAYER_STATUS, (msg) => this.#playerStatus(msg));
+    this.bus.on(BusKind.GET_SNAPSHOT, (msg) => this.#snapshot(msg));
     this.bus.on(BusKind.END_ROOM, (msg) => this.#removeRoom(msg.roomId));
     await this.bus.start();
 
@@ -101,6 +102,38 @@ export class GameWorker {
     await Promise.all(published);
   }
 
+  // hard ghost / reconnected / left: the game may change its state (eg. forfeit on left)
+  async #playerStatus(msg) {
+    const { status } = PlayerStatusPayload.parse(msg.payload);
+    const runtime = this.rooms.get(msg.roomId);
+    if (!runtime) return;
+
+    let outcome;
+    try {
+      outcome = runtime.connectionChange(msg.userId, status);
+    } catch (err) {
+      console.error(`[GameWorker]: game error in room ${msg.roomId}`, err);
+      await this.#endMatch(runtime, "server_error", null);
+      return;
+    }
+    if (!outcome) return;
+
+    const published = [this.#publishState(msg.roomId, outcome.stateVersion, outcome.views, outcome.events)];
+    if (outcome.win.ended) {
+      published.push(this.#endMatch(runtime, status === "left" ? "forfeit" : "completed", outcome.win.result));
+    }
+    await Promise.all(published);
+  }
+
+  // request from main -> { stateVersion, view } of one player
+  async #snapshot(msg) {
+    const runtime = this.rooms.get(msg.roomId);
+    if (!runtime) {
+      throw new Error(`room ${msg.roomId} is not running on ${this.workerId}`);
+    }
+    return runtime.snapshot(msg.userId);
+  }
+
   #startTicking(runtime) {
     const { tickRateHz, tickBudgetMs } = runtime.game.manifest.tickConfig;
     runtime.lastTickAt = Date.now();
@@ -146,7 +179,7 @@ export class GameWorker {
     });
   }
 
-  // reason: "completed" | "server_error" (MATCH_ENDED reasons of the shared schema)
+  // reason: "completed" | "forfeit" | "server_error" (MATCH_ENDED reasons of the shared schema)
   #endMatch(runtime, reason, result) {
     this.#removeRoom(runtime.roomId);
     return this.bus.publish(this.mainChannel, BusKind.MATCH_ENDED, {
