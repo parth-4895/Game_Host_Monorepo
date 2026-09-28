@@ -10,12 +10,14 @@ import { PostgresCircleRepo } from '@game-portal/data/postgres/PostgresCircleRep
 import { PostgresFriendGraphRepo } from '@game-portal/data/postgres/PostgresFriendGraphRepo.js';
 import { PostgresUserRepo } from '@game-portal/data/postgres/PostgresUserRepo.js';
 import { RedisRoomManager } from '@game-portal/data/redis/RedisRoomManager.js';
+import { PostgresGameRepo } from '@game-portal/data/postgres/PostgresGameRepo.js';
 
 // Services
 import { UserService } from './services/UserService.js';
 import { EnergyService } from './services/EnergyService.js';
 import { InviteService } from './services/InviteService.js';
 import { CircleService } from './services/CircleService.js';
+import { GameService } from './services/GameService.js';
 
 const { Pool } = pg;
 
@@ -54,10 +56,11 @@ export async function bootStrap(config) {
   const friendGraphRepo = new PostgresFriendGraphRepo(pool, redis);
   const userRepo        = new PostgresUserRepo(pool, redis);
   const roomStateRepo   = new RedisRoomManager(redis);
+  const gameRepo        = new PostgresGameRepo(pool, redis);
 
   // ── Services ───────────────────────────────────────────────────────────────
-  const userService    = new UserService({ supabaseAdmin });
-  const energyService  = new EnergyService({ supabaseAdmin });
+  const userService    = new UserService({ userRepo });
+  const energyService  = new EnergyService({ userRepo });
   const inviteService  = new InviteService({
     inviteRepo,
     circleRepo,
@@ -69,6 +72,7 @@ export async function bootStrap(config) {
     userRepo,
     userService,
   });
+  const gameService    = new GameService({ gameRepo });
 
   // ── Return dep container ───────────────────────────────────────────────────
   return {
@@ -81,5 +85,6 @@ export async function bootStrap(config) {
     energyService,
     inviteService,
     circleService,
+    gameService,
   };
 }
