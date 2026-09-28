@@ -63,7 +63,7 @@ export class RedisRecconectToken {
         );
       }
       const key = `Gamesession:${token.trim()}`;
-      const result = this.redis.getdel(key);
+      const result = await this.redis.getdel(key);
       if (!result) {
         throw new Error(
           "[RedisSessionRepo]: either the token is expired or invalid",

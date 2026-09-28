@@ -17,8 +17,15 @@ export class ConnectionRegistry {
     return this.socketregistry.get(userId);
   }
 
-  delSocketConnection(userId) {
+  // deletes only if the given ws is still the registered one, so a late close
+  // from an old socket never removes the newer socket of the same user
+  // returns true if the connection was removed
+  delSocketConnection(userId, ws) {
     !userId && err("userId needed for deleting the connection");
-    this.socketregistry.delete(userId) || err("connection does not exist");
+    const current = this.socketregistry.get(userId);
+    if (!current || (ws && current !== ws)) {
+      return false;
+    }
+    return this.socketregistry.delete(userId);
   }
 }

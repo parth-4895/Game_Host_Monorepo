@@ -64,11 +64,12 @@ export class InviteService {
       throw new InviteError('Room no longer exists', 'ROOM_NOT_FOUND');
     }
 
-    if (!room.playerIds.includes(creatorUserId)) {
+    // room shape is written by game-server RoomManager (rooms/RoomState.js)
+    if (!room.players.some((p) => p.playerId === creatorUserId)) {
       throw new InviteError('Caller is not in this room', 'ROOM_MEMBERSHIP_REQUIRED');
     }
 
-    if (room.playerIds.length >= room.maxPlayers || room.phase === 'in_match') {
+    if (room.players.length >= room.maxPlayer || room.phase !== 'waiting') {
       throw new InviteError('Room is not joinable', 'ROOM_NOT_JOINABLE');
     }
 
@@ -194,7 +195,7 @@ export class InviteService {
           throw new InviteError('Room no longer exists', 'ROOM_NOT_FOUND');
         }
 
-        if (room.playerIds.length >= room.maxPlayers || room.phase === 'in_match') {
+        if (room.players.length >= room.maxPlayer || room.phase !== 'waiting') {
           throw new InviteError('Room is not joinable', 'ROOM_NOT_JOINABLE');
         }
 
