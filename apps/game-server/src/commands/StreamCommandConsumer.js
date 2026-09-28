@@ -5,6 +5,10 @@ import {
   RESULT_TTL_SEC,
   fieldsToObject,
 } from "@game-portal/data/redis/gameCommandStreams.js";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("commands");
 
 const BLOCK_MS = 2000;
 const BATCH = 50;
@@ -54,7 +58,7 @@ export class StreamCommandConsumer {
         await this.#drain(">", BLOCK_MS);
       } catch (err) {
         if (!this.#running) return;
-        console.error("[StreamCommandConsumer]: read failed, retrying", err.message);
+        log.fail(new AppError(Errors.COMMAND_STREAM_READ_FAILED, { streams: this.streams }, err), "command read failed, retrying", {}, "warn");
         await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
       }
     }
@@ -95,7 +99,9 @@ export class StreamCommandConsumer {
     let result;
     if (saved?.status === "done") {
       result = saved; // duplicate delivery, answer with what was already done
+      log.debug({ requestId: cmd.requestId, command: cmd.command }, "duplicate command, answered from the saved result");
     } else {
+      log.debug({ requestId: cmd.requestId, command: cmd.command, userId: cmd.userId, roomId: cmd.roomId || null, stream }, "command in");
       result = await this.#run(cmd);
     }
 
@@ -123,17 +129,13 @@ export class StreamCommandConsumer {
         roomId: cmd.roomId || null,
         payload: JSON.parse(cmd.payload ?? "{}"),
       });
+      log.debug({ requestId: cmd.requestId, command: cmd.command }, "command done");
       return { ...base, ok: true, data, finishedAt: Date.now() };
     } catch (err) {
-      if (err.name !== "CommandError") {
-        console.error(`[StreamCommandConsumer]: ${cmd.command} ${cmd.requestId} failed`, err);
-      }
-      return {
-        ...base,
-        ok: false,
-        error: { code: err.code ?? "COMMAND_FAILED", message: err.message },
-        finishedAt: Date.now(),
-      };
+      // only the code goes back to the api
+      const error = toAppError(err, Errors.COMMAND_FAILED, { command: cmd.command });
+      log.fail(error, "command failed", { requestId: cmd.requestId, command: cmd.command, userId: cmd.userId }, error.status >= 500 ? "error" : "debug");
+      return { ...base, ok: false, error: { code: error.code }, finishedAt: Date.now() };
     }
   }
 }

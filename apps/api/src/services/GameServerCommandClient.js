@@ -6,25 +6,22 @@ import {
   RESULT_TTL_SEC,
   fieldsToObject,
 } from "@game-portal/data/redis/gameCommandStreams.js";
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("api-commands");
 
 export const DEFAULT_REPLY_WAIT_MS = 5000;
 const READ_BLOCK_MS = 5000;
 const RETRY_DELAY_MS = 1000;
-
-export class GameCommandError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = "GameCommandError";
-    this.code = code;
-  }
-}
 
 // sends room commands to the game-server through redis streams (like a discord interaction):
 // every command gets a requestId, the result is waited for up to waitMs,
 // after that the caller gets { status: "pending", requestId } and the result
 // can be read later with getResult(requestId)
 //
-// results: { status: "pending" } | { status: "done", ok: true, data } | { status: "done", ok: false, error: { code, message } }
+// results: { status: "pending" } | { status: "done", ok: true, data } | { status: "done", ok: false, error: { code } }
+// (code = packages/errors/errorCatalog.js)
 export class GameServerCommandClient {
   #pending = new Map(); // requestId -> { resolve, timer }
   #running = false;
@@ -61,6 +58,7 @@ export class GameServerCommandClient {
   async send({ command, userId, roomId = null, payload = {}, requestId = crypto.randomUUID() }) {
     const existing = await this.getResult(requestId, userId);
     if (existing) {
+      log.debug({ requestId, command, status: existing.status }, "request already known (idempotency key), answering with it");
       return existing;
     }
 
@@ -90,8 +88,11 @@ export class GameServerCommandClient {
         "issuedAt", String(Date.now()),
       )
       .exec();
+    log.debug({ requestId, command, userId, roomId, stream }, "command sent");
 
-    return reply;
+    const result = await reply;
+    log.debug({ requestId, command, status: result.status, ok: result.ok, code: result.error?.code }, "command answered");
+    return result;
   }
 
   // only the user who sent the command can read its result
@@ -114,10 +115,10 @@ export class GameServerCommandClient {
       room = null;
     }
     if (!room || room.phase === "CLOSED") {
-      throw new GameCommandError("ROOM_NOT_FOUND", `room ${roomId} does not exist`);
+      throw new AppError(Errors.ROOM_NOT_FOUND, { roomId, command });
     }
     if (!room.machineId) {
-      throw new GameCommandError("ROOM_NOT_ROUTABLE", `room ${roomId} has no game-server machine`);
+      throw new AppError(Errors.ROOM_NOT_ROUTABLE, { roomId, command });
     }
     return GameCommandStreams.machine(room.machineId);
   }
@@ -155,7 +156,7 @@ export class GameServerCommandClient {
         }
       } catch (err) {
         if (!this.#running) return;
-        console.error("[GameServerCommandClient]: reply read failed, retrying", err.message);
+        log.fail(new AppError(Errors.COMMAND_REPLY_READ_FAILED, { replyStream: this.replyStream }, err), "reply read failed, retrying", {}, "warn");
         await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
       }
     }

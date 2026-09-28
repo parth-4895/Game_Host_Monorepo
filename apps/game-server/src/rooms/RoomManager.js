@@ -1,3 +1,8 @@
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("rooms");
+
 // the only file that talks to the room db's, the in-memory RoomdbHandler is the source
 // for the game server and every change is written through to redis so the api server can read it
 export class RoomManager {
@@ -38,57 +43,50 @@ export class RoomManager {
   }
 
   async createRoom(gameId, hostId, setting = {}) {
-    try {
-      if (!gameId || !hostId) {
-        throw new Error("[RoomManager]: gameId and hostId are required");
-      }
-
-      const game = await this.catalogUtils.getGame(gameId);
-
-      const assignedWorkerId = this.HandleWorker
-        ? this.HandleWorker.assignWorker(gameId)
-        : "worker-0";
-
-      const maxPlayer = setting.maxPlayer ?? game.maxPlayers;
-      const minPlayer = setting.minPlayer ?? game.minPlayers;
-      if (
-        minPlayer < game.minPlayers ||
-        maxPlayer > game.maxPlayers ||
-        minPlayer > maxPlayer
-      ) {
-        throw new Error(
-          `players must stay within ${game.minPlayers}-${game.maxPlayers} for this game`,
-        );
-      }
-      const isPrivate = true;
-
-      const roomId = await this.RoomdbHandler.addRoom(
-        gameId,
-        assignedWorkerId,
-        maxPlayer,
-        minPlayer,
-        isPrivate,
-        hostId,
-      );
-      const room = await this.RoomdbHandler.getRoom(roomId);
-      room.gameVersion = game.latestVersion;
-      room.machineId = this.machineId;
-      room.wsUrl = this.wsUrl;
-      await this.#saveRoom(room);
-
-      // TODO: add the message dispatcher for the creation room
-
-      return roomId;
-    } catch (error) {
-      throw new Error(
-        `[RoomManager]: unable to create room - ${error.message}`,
-      );
+    if (!gameId || !hostId) {
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "createRoom", gameId, hostId });
     }
+
+    const game = await this.catalogUtils.getGame(gameId);
+
+    const assignedWorkerId = this.HandleWorker
+      ? this.HandleWorker.assignWorker(gameId)
+      : "worker-0";
+
+    const maxPlayer = setting.maxPlayer ?? game.maxPlayers;
+    const minPlayer = setting.minPlayer ?? game.minPlayers;
+    if (
+      minPlayer < game.minPlayers ||
+      maxPlayer > game.maxPlayers ||
+      minPlayer > maxPlayer
+    ) {
+      throw new AppError(Errors.PLAYER_LIMITS_INVALID, {
+        gameId, minPlayer, maxPlayer, allowed: `${game.minPlayers}-${game.maxPlayers}`,
+      });
+    }
+    const isPrivate = true;
+
+    const roomId = await this.RoomdbHandler.addRoom(
+      gameId,
+      assignedWorkerId,
+      maxPlayer,
+      minPlayer,
+      isPrivate,
+      hostId,
+    );
+    const room = await this.RoomdbHandler.getRoom(roomId);
+    room.gameVersion = game.latestVersion;
+    room.machineId = this.machineId;
+    room.wsUrl = this.wsUrl;
+    await this.#saveRoom(room);
+
+    log.info({ roomId, gameId, hostId, version: room.gameVersion }, "room created");
+    return roomId;
   }
 
   async joinRoom(roomId, userId) {
     if (!roomId || !userId) {
-      throw new Error("[RoomManager]: roomId and userId are needed to join");
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "joinRoom", roomId, userId });
     }
 
     const room = await this.RoomdbHandler.getRoom(roomId);
@@ -97,6 +95,7 @@ export class RoomManager {
     room.addPlayer(userId, isHost);
 
     await this.#saveRoom(room);
+    log.debug({ roomId, userId, phase: room.phase, players: room.players.length }, "player joined");
 
     // TODO: add the message dispatcher for the player joined
     return room;
@@ -104,9 +103,7 @@ export class RoomManager {
 
   async removePlayer(roomId, hostId, targetId) {
     if (!roomId || !hostId || !targetId) {
-      throw new Error(
-        "[RoomManager]: roomId, hostId and targetId should be there for removing the player",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "removePlayer", roomId, hostId, targetId });
     }
 
     const room = await this.RoomdbHandler.getRoom(roomId);
@@ -157,9 +154,7 @@ export class RoomManager {
 
   async handleDisconnect(userId, roomId) {
     if (!userId || !roomId) {
-      throw new Error(
-        "[RoomManager]: valid userid and roomid is needed for handleDisconnect",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "handleDisconnect", roomId, userId });
     }
 
     const room = await this.RoomdbHandler.getRoom(roomId);
@@ -181,10 +176,11 @@ export class RoomManager {
       left: () => room.markAsLeft(userId),
     };
     if (!marks[status]) {
-      throw new Error(`[RoomManager]: unknown player status ${status}`);
+      throw new AppError(Errors.UNKNOWN_PLAYER_STATUS, { roomId, userId, status });
     }
     marks[status]();
     await this.#saveRoom(room);
+    log.debug({ roomId, userId, status }, "player status");
     return room;
   }
 }

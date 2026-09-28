@@ -1,4 +1,8 @@
 import WebSocket from "ws";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("connection");
 
 // central hub for a ws once the upgrade is done:
 // joins the room, issues the reassumption token, registers the socket and its events
@@ -14,9 +18,7 @@ export class ConnectionManager {
   async handleConnection(ws) {
     const { userId, roomId } = ws;
     if (!userId || !roomId) {
-      throw new Error(
-        "[connectionManager]: userid and roomid cannot be empty in handleconnection",
-      );
+      throw new AppError(Errors.WS_SOCKET_WITHOUT_IDS, { userId, roomId });
     }
 
     let joinedRoom = null;
@@ -30,9 +32,7 @@ export class ConnectionManager {
       const reassumptionToken = await this.reconnectionManager.issueToken(userId, roomId);
 
       if (ws.readyState !== WebSocket.OPEN) {
-        throw new Error(
-          "[connectionManager]: socket closed before the handshake completed",
-        );
+        throw new AppError(Errors.WS_CLOSED_DURING_HANDSHAKE, { userId, roomId });
       }
 
       const previous = this.connectionRegistry.getSocketConnection(userId);
@@ -51,21 +51,22 @@ export class ConnectionManager {
         timestamp: Date.now(),
       });
 
+      log.info({ userId, roomId, phase: room.phase, replaced: Boolean(previous && previous !== ws) }, "connected");
       if (room.phase === "PLAYING") {
         await this.reconnectionManager.onReconnected(ws, room);
       }
     } catch (err) {
-      console.error(
-        `[ConnectionManager]: flow failed for ${userId} for ${roomId} - ${err.message}`,
-      );
+      // expected refusals (room full, left the match, ...) keep their own code
+      const error = toAppError(err, Errors.WS_JOIN_FAILED, { userId, roomId });
+      log.fail(error, "join refused", { userId, roomId }, error.status >= 500 ? "error" : "info");
       if (joinedRoom?.phase === "waiting") {
         await this.roomManager
           .handleDisconnect(userId, roomId)
-          .catch((e) => console.error("[ConnectionManager]: rollback failed", e));
+          .catch((e) => log.fail(e, "join rollback failed", { userId, roomId }));
       }
       if (ws.readyState === WebSocket.OPEN) {
-        this.#send(ws, "ERROR", { code: "JOIN_FAILED", message: "Failed to connect to room" });
-        ws.close(1011, "Initialization Failed");
+        this.#send(ws, "ERROR", error.toClient());
+        ws.close(1011, error.code);
       }
     }
   }
@@ -78,12 +79,12 @@ export class ConnectionManager {
 
     ws.on("close", () => {
       this.#handleClose(ws).catch((err) =>
-        console.error("[ConnectionManager]: error on close", err),
+        log.fail(err, "close handling failed", { userId: ws.userId, roomId: ws.roomId }),
       );
     });
 
     ws.on("error", (err) => {
-      console.error(`[ConnectionManager]: socket error for ${ws.userId}`, err);
+      log.fail(err, "socket error", { userId: ws.userId, roomId: ws.roomId }, "warn");
     });
 
     ws.on("pong", () => {
@@ -91,7 +92,7 @@ export class ConnectionManager {
       if (ws.ghost) {
         this.reconnectionManager
           .onPong(ws)
-          .catch((err) => console.error("[ConnectionManager]: pong handling failed", err));
+          .catch((err) => log.fail(err, "pong handling failed", { userId: ws.userId }));
       }
     });
   }
@@ -110,6 +111,7 @@ export class ConnectionManager {
   async #handleClose(ws) {
     // a stale socket (already replaced) must not touch the room
     if (!this.connectionRegistry.delSocketConnection(ws.userId, ws)) return;
+    log.debug({ userId: ws.userId, roomId: ws.roomId, onPurpose: Boolean(ws.skipRoomCleanup) }, "socket closed");
     if (ws.skipRoomCleanup) return;
 
     const room = await this.roomManager.getRoomData(ws.roomId).catch(() => null);

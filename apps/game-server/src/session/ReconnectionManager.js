@@ -1,6 +1,10 @@
 import crypto from "crypto";
 import WebSocket from "ws";
 import { TIMINGS } from "./connectionTimings.js";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("reconnect");
 
 // connection state machine of the players of a running match (files/newInfra.txt)
 //
@@ -46,6 +50,7 @@ export class ReconnectionManager {
 
     entry.status = "soft_ghost";
     ws.ghost = true;
+    log.debug({ roomId, userId, cause }, "soft ghost");
     await this.roomManager.setPlayerStatus(roomId, userId, "soft_ghost");
 
     // socket still open (missed pong): keep probing, a pong brings the player straight back
@@ -57,7 +62,7 @@ export class ReconnectionManager {
       }, this.timings.PROBE_INTERVAL_MS);
     }
     entry.softTimer = setTimeout(() => {
-      this.#toHardGhost(roomId, userId).catch((err) => this.#log("hard ghost failed", err));
+      this.#toHardGhost(roomId, userId).catch((err) => log.fail(err, "hard ghost failed", { roomId, userId }));
     }, this.timings.SOFT_GHOST_MS);
   }
 
@@ -70,6 +75,7 @@ export class ReconnectionManager {
     entry.ws = null;
     ws.ghost = false;
     await this.roomManager.setPlayerStatus(ws.roomId, ws.userId, "connected");
+    log.debug({ roomId: ws.roomId, userId: ws.userId }, "soft ghost answered, connected again");
   }
 
   // a new socket of a player of a running match (reassumption token or a new ticket)
@@ -83,6 +89,7 @@ export class ReconnectionManager {
       entry.ws = null;
     }
     await this.roomManager.setPlayerStatus(roomId, userId, "connected");
+    log.info({ roomId, userId, previous }, "reconnected");
 
     if (previous === "hard_ghost") {
       this.dispatcher.broadcast(this.#others(room, userId), "PLAYER_CONNECTION_RESTORED", {
@@ -92,7 +99,7 @@ export class ReconnectionManager {
       });
       await this.workerRouter
         .playerStatus(room, userId, "reconnected")
-        .catch((err) => this.#log("status to worker failed", err));
+        .catch((err) => log.fail(err, "status to worker failed", { roomId, userId }));
     }
     // the full state after any gap (actions buffered by the sdk are deduped by sequence)
     await this.sendSnapshot(ws, room);
@@ -111,7 +118,9 @@ export class ReconnectionManager {
         timestamp: Date.now(),
       });
     } catch (err) {
-      this.#log(`snapshot for ${ws.userId} failed`, err);
+      const error = toAppError(err, Errors.SNAPSHOT_UNAVAILABLE, { roomId: room.roomId, userId: ws.userId });
+      log.fail(error, "snapshot failed", { roomId: room.roomId, userId: ws.userId }, "warn");
+      this.dispatcher.sendTo(ws.userId, "ERROR", new AppError(Errors.SNAPSHOT_UNAVAILABLE).toClient());
     }
   }
 
@@ -130,6 +139,7 @@ export class ReconnectionManager {
     await this.tokenRepo.revokeToken(token).catch(() => {});
 
     const room = await this.roomManager.setPlayerStatus(roomId, userId, "left");
+    log.info({ roomId, userId, reason }, "player left the match");
 
     const ws = this.connectionRegistry.getSocketConnection(userId);
     if (ws && ws.roomId === roomId) {
@@ -145,7 +155,7 @@ export class ReconnectionManager {
     });
     await this.workerRouter
       .playerStatus(room, userId, "left")
-      .catch((err) => this.#log("status to worker failed", err));
+      .catch((err) => log.fail(err, "status to worker failed", { roomId, userId }));
 
     // nobody left to play: stop the game instead of keeping it on the worker forever
     if (room.players.every((p) => p.connectionStatus === "left")) {
@@ -180,6 +190,7 @@ export class ReconnectionManager {
     }
 
     const room = await this.roomManager.setPlayerStatus(roomId, userId, "hard_ghost");
+    log.info({ roomId, userId }, "hard ghost, others told");
     this.dispatcher.broadcast(this.#others(room, userId), "PLAYER_CONNECTION_LOST", {
       roomId,
       userId,
@@ -187,10 +198,10 @@ export class ReconnectionManager {
     });
     await this.workerRouter
       .playerStatus(room, userId, "hard_ghost")
-      .catch((err) => this.#log("status to worker failed", err));
+      .catch((err) => log.fail(err, "status to worker failed", { roomId, userId }));
 
     entry.hardTimer = setTimeout(() => {
-      this.markLeft(roomId, userId, "disconnect").catch((err) => this.#log("afk leave failed", err));
+      this.markLeft(roomId, userId, "disconnect").catch((err) => log.fail(err, "afk leave failed", { roomId, userId }));
     }, this.timings.HARD_GHOST_MS);
   }
 
@@ -215,9 +226,5 @@ export class ReconnectionManager {
 
   #key(roomId, userId) {
     return `${roomId}:${userId}`;
-  }
-
-  #log(message, err) {
-    console.error(`[ReconnectionManager]: ${message} - ${err?.message ?? err}`);
   }
 }

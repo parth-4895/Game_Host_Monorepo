@@ -1,7 +1,10 @@
 import WebSocket from "ws";
 import { CommandSchemas, validateMessage } from "@console/sdk-shared";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
 import { WS_COMMANDS } from "./wsCommands.js";
 
+const log = getLogger("messages");
 const MAX_MESSAGE_BYTES = 10 * 1024;
 
 // handles every incoming ws message:
@@ -12,6 +15,7 @@ const MAX_MESSAGE_BYTES = 10 * 1024;
 // 5. route - SEND_ACTION goes to the room's worker, the game payload itself is
 //    validated in the worker with the game's own schema
 // the ws pipeline never touches a db, everything else goes through the api server
+// the client only ever gets error codes (packages/errors/errorCatalog.js)
 export class HandleMessage {
   constructor(roomManager, workerRouter, matchService, reconnectionManager, workerHealth) {
     this.roomManager = roomManager;
@@ -21,14 +25,14 @@ export class HandleMessage {
     this.reconnectionManager = reconnectionManager;
     this.handlers = {
       SEND_ACTION: (ws, data, room) => this.#sendAction(ws, data, room),
-      START_MATCH: (ws) => this.#startMatch(ws),
+      START_MATCH: (ws) => this.matchService.startMatch(ws.roomId, ws.userId),
       LEAVE_MATCH: (ws) => this.reconnectionManager.markLeft(ws.roomId, ws.userId, "voluntary"),
       GET_MATCH: (ws, data, room) => this.reconnectionManager.sendSnapshot(ws, room),
     };
 
     for (const type of Object.keys(WS_COMMANDS)) {
       if (!this.handlers[type] || !CommandSchemas[type]) {
-        throw new Error(`[HandleMessage]: ${type} is enabled in wsCommands.js but has no handler or schema`);
+        throw new AppError(Errors.WS_COMMAND_NOT_WIRED, { command: type });
       }
     }
   }
@@ -38,79 +42,79 @@ export class HandleMessage {
     ws.messageQueue = (ws.messageQueue ?? Promise.resolve())
       .then(() => this.#handle(ws, rawData))
       .catch((err) => {
-        console.error(`[HandleMessage]: failed for ${ws.userId}`, err);
-        this.#error(ws, "SERVER_ERROR", "unable to process the message");
+        const error = toAppError(err);
+        log.fail(error, "message handling failed", { userId: ws.userId, roomId: ws.roomId });
+        this.#error(ws, error);
       });
   }
 
   async #handle(ws, rawData) {
+    const ctx = { userId: ws.userId, roomId: ws.roomId };
     if (rawData.length > MAX_MESSAGE_BYTES) {
-      return this.#error(ws, "MESSAGE_TOO_LARGE", `messages are limited to ${MAX_MESSAGE_BYTES} bytes`);
+      return this.#refuse(ws, null, null, new AppError(Errors.WS_MESSAGE_TOO_LARGE, { ...ctx, bytes: rawData.length }));
     }
 
     let raw;
     try {
       raw = JSON.parse(rawData.toString());
     } catch {
-      return this.#error(ws, "INVALID_JSON", "message is not valid json");
+      return this.#refuse(ws, null, null, new AppError(Errors.WS_INVALID_JSON, ctx));
     }
 
     const type = raw?.type;
+    log.debug({ ...ctx, type, bytes: rawData.length }, "message in");
     const rule = Object.hasOwn(WS_COMMANDS, type) ? WS_COMMANDS[type] : null;
     if (!rule) {
-      return this.#error(ws, "UNSUPPORTED_COMMAND", `${type} is not allowed over the websocket`);
+      return this.#refuse(ws, null, null, new AppError(Errors.WS_UNSUPPORTED_COMMAND, { ...ctx, type }));
     }
 
     const validation = validateMessage(type, "command", raw);
     if (!validation.valid) {
-      return this.#error(ws, "INVALID_MESSAGE", validation.error);
+      return this.#refuse(ws, type, raw?.data, new AppError(Errors.WS_INVALID_MESSAGE, { ...ctx, type, issues: validation.error }));
     }
     const data = validation.data;
 
     const room = await this.roomManager.getRoomData(ws.roomId);
     if (!rule.phases.includes(room.phase)) {
-      return this.#reject(ws, type, data, "WRONG_PHASE", `${type} is not allowed while the room is ${room.phase}`);
+      return this.#refuse(ws, type, data, new AppError(Errors.WRONG_PHASE, { ...ctx, type, phase: room.phase }));
     }
     if (rule.hostOnly && room.host !== ws.userId) {
-      return this.#reject(ws, type, data, "NOT_HOST", `only the host can send ${type}`);
+      return this.#refuse(ws, type, data, new AppError(Errors.NOT_HOST, { ...ctx, type }));
     }
 
-    await this.handlers[type](ws, data, room);
+    try {
+      await this.handlers[type](ws, data, room);
+    } catch (err) {
+      return this.#refuse(ws, type, data, toAppError(err));
+    }
   }
 
   // while the room's worker restarts the action would be lost, the sdk retries it later
   async #sendAction(ws, data, room) {
     if (this.workerHealth && !this.workerHealth.isAvailable(room.assignedWorkerId)) {
-      return this.#reject(ws, "SEND_ACTION", data, "WORKER_UNAVAILABLE", "the game server is recovering, retry shortly");
+      throw new AppError(Errors.WORKER_UNAVAILABLE, { roomId: room.roomId, workerId: room.assignedWorkerId });
     }
     await this.workerRouter.forwardAction(room, ws.userId, data);
   }
 
-  async #startMatch(ws) {
-    try {
-      await this.matchService.startMatch(ws.roomId, ws.userId);
-    } catch (err) {
-      this.#error(ws, "START_MATCH_FAILED", err.message);
-    }
-  }
-
-  // a rejected SEND_ACTION is answered as ACTION_RESULT so the sdk can settle it by sequence
-  #reject(ws, type, data, code, message) {
-    if (type === "SEND_ACTION") {
+  // expected refusals are logged at debug, the client gets the code
+  // a refused SEND_ACTION with a sequence is answered as ACTION_RESULT so the sdk can settle it
+  #refuse(ws, type, data, error) {
+    log.fail(error, "message refused", {}, error.status >= 500 ? "warn" : "debug");
+    if (type === "SEND_ACTION" && typeof data?.sequence === "number") {
       return this.#send(ws, "ACTION_RESULT", {
         roomId: ws.roomId,
         accepted: false,
         sequence: data.sequence,
         actionId: data.actionId,
-        errorCode: code,
-        reason: message,
+        errorCode: error.code,
       });
     }
-    this.#error(ws, code, message);
+    this.#error(ws, error);
   }
 
-  #error(ws, code, message) {
-    this.#send(ws, "ERROR", { code, message });
+  #error(ws, error) {
+    this.#send(ws, "ERROR", error.toClient());
   }
 
   #send(ws, type, data) {

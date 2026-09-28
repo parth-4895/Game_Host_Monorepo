@@ -1,5 +1,9 @@
 import crypto from "crypto";
 import { BusKind, BusMessageSchema } from "./busSchema.js";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("bus");
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 3000;
 const GLOBAL_QUEUE = "__global";
@@ -17,7 +21,7 @@ export class BusClient {
 
   constructor({ pub, sub, inChannel, source, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS }) {
     if (!pub || !sub || !inChannel || !source) {
-      throw new Error("[BusClient]: pub, sub, inChannel and source are required");
+      throw new AppError(Errors.BUS_CONFIG_MISSING, { inChannel, source });
     }
     this.pub = pub;
     this.sub = sub;
@@ -39,7 +43,7 @@ export class BusClient {
     await this.sub.unsubscribe(this.inChannel);
     for (const [correlationId, pending] of this.#pending) {
       clearTimeout(pending.timer);
-      pending.reject(new Error("[BusClient]: stopped before a reply arrived"));
+      pending.reject(new AppError(Errors.BUS_STOPPED, { correlationId }));
       this.#pending.delete(correlationId);
     }
   }
@@ -58,9 +62,10 @@ export class BusClient {
       ts: Date.now(),
     });
     if (!parsed.success) {
-      throw new Error(`[BusClient]: invalid outgoing ${kind} - ${parsed.error.message}`);
+      throw new AppError(Errors.BUS_INVALID_OUTGOING, { kind, channel, issues: parsed.error.issues });
     }
     await this.pub.publish(channel, JSON.stringify(parsed.data));
+    log.trace({ kind, channel, roomId: parsed.data.roomId, correlationId: parsed.data.correlationId }, "bus publish");
   }
 
   // publish and wait for the ACK/NACK of the receiver
@@ -69,7 +74,7 @@ export class BusClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(correlationId);
-        reject(new Error(`[BusClient]: ${kind} timed out after ${timeoutMs}ms`));
+        reject(new AppError(Errors.BUS_TIMEOUT, { kind, channel, roomId: fields.roomId, timeoutMs }));
       }, timeoutMs);
       this.#pending.set(correlationId, { resolve, reject, timer });
 
@@ -90,9 +95,10 @@ export class BusClient {
     try {
       msg = BusMessageSchema.parse(JSON.parse(raw));
     } catch (err) {
-      console.error("[BusClient]: dropping invalid message", err.message);
+      log.fail(new AppError(Errors.BUS_INVALID_INCOMING, { inChannel: this.inChannel }, err), "dropped a bus message", {}, "warn");
       return;
     }
+    log.trace({ kind: msg.kind, from: msg.source, roomId: msg.roomId, correlationId: msg.correlationId }, "bus receive");
 
     if (msg.kind === BusKind.ACK || msg.kind === BusKind.NACK) {
       this.#settle(msg);
@@ -114,7 +120,7 @@ export class BusClient {
     try {
       const handler = this.#handlers.get(msg.kind);
       if (!handler) {
-        throw new Error(`no handler for ${msg.kind}`);
+        throw new AppError(Errors.BUS_NO_HANDLER, { kind: msg.kind, from: msg.source });
       }
       const result = await handler(msg);
       if (isRequest) {
@@ -125,13 +131,15 @@ export class BusClient {
         });
       }
     } catch (err) {
-      console.error(`[BusClient]: ${msg.kind} from ${msg.source} failed - ${err.message}`);
+      const error = toAppError(err);
+      log.fail(error, "bus message handling failed", { kind: msg.kind, from: msg.source, roomId: msg.roomId });
       if (isRequest) {
+        // only the code crosses the process boundary
         await this.publish(msg.replyTo, BusKind.NACK, {
           correlationId: msg.correlationId,
           roomId: msg.roomId,
-          payload: { message: err.message },
-        }).catch((e) => console.error("[BusClient]: unable to send NACK", e.message));
+          payload: { code: error.code },
+        }).catch((e) => log.fail(e, "unable to send NACK", { kind: msg.kind }));
       }
     }
   }
@@ -144,7 +152,13 @@ export class BusClient {
     if (msg.kind === BusKind.ACK) {
       pending.resolve(msg.payload);
     } else {
-      pending.reject(new Error(`[BusClient]: request rejected - ${msg.payload?.message}`));
+      // the other side's error code becomes the local error (eg. E4009 no snapshot)
+      const code = msg.payload?.code;
+      pending.reject(
+        code
+          ? new AppError(code, { remote: msg.source, roomId: msg.roomId })
+          : new AppError(Errors.BUS_REQUEST_REJECTED, { remote: msg.source, roomId: msg.roomId }),
+      );
     }
   }
 }

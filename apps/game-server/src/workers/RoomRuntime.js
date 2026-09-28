@@ -1,3 +1,5 @@
+import { Errors } from "@game-portal/errors";
+
 // the running game of one room inside the worker
 // owns the game state, its version counter and the per player sequence numbers
 // can be rebuilt from a snapshot after a worker restart (toSnapshot / snapshot option)
@@ -33,27 +35,29 @@ export class RoomRuntime {
     };
   }
 
-  // -> { accepted: false, sequence, errorCode, reason }
+  // -> { accepted: false, sequence, errorCode, reason?, detail? }
   //  | { accepted: true, sequence, stateVersion, views, events, win }
+  // errorCode is a code of packages/errors/errorCatalog.js; `reason` is only the game's own
+  // text for INVALID_ACTION, `detail` is for the worker log and never leaves the worker
   // throws only when the plugin itself breaks (not for an invalid action)
   applyAction(userId, action) {
     const { sequence } = action;
-    const reject = (errorCode, reason) => ({ accepted: false, sequence, errorCode, reason });
+    const reject = (error, extra = {}) => ({ accepted: false, sequence, errorCode: error.code, ...extra });
 
     if (!this.playerIds.includes(userId)) {
-      return reject("NOT_IN_MATCH", "player is not part of this match");
+      return reject(Errors.NOT_IN_MATCH);
     }
     if (this.playerStatus[userId] === "left") {
-      return reject("PLAYER_LEFT", "player left this match");
+      return reject(Errors.ACTION_AFTER_LEAVING);
     }
     if (sequence <= (this.lastSeqByPlayer[userId] ?? -1)) {
-      return reject("DUPLICATE", "action with this sequence was already processed");
+      return reject(Errors.DUPLICATE_ACTION, { detail: { last: this.lastSeqByPlayer[userId] } });
     }
     this.lastSeqByPlayer[userId] = sequence;
 
     const check = this.game.validatePayload(action.payload);
     if (!check.valid) {
-      return reject("INVALID_PAYLOAD", check.error);
+      return reject(Errors.INVALID_ACTION_PAYLOAD, { detail: { issues: check.error } });
     }
 
     let outcome;
@@ -65,7 +69,7 @@ export class RoomRuntime {
       );
     } catch (err) {
       if (err?.name === "InvalidActionError") {
-        return reject("INVALID_ACTION", err.message);
+        return reject(Errors.INVALID_ACTION, { reason: err.message });
       }
       throw err;
     }

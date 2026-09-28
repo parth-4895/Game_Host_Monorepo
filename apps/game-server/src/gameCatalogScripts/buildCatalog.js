@@ -3,6 +3,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { manifestSchema } from "./ManifestSchema.js";
 import { CATALOG_FILE, GAMES_DIR } from "./catalogUtils.js";
+import { AppError, Errors, toAppError } from "@game-portal/errors";
+import { getLogger, initLogging } from "@game-portal/observability";
+
+const log = getLogger("catalog");
 
 const CONSTANTS = {
   enabled: "ENABLED",
@@ -31,34 +35,35 @@ function compareVersions(a, b) {
 function readManifest(versionDir, versionFolder) {
   const manifestPath = path.join(versionDir, "manifest.json");
   if (!fs.existsSync(manifestPath)) {
-    throw new Error("manifest.json is missing");
+    throw new AppError(Errors.MANIFEST_MISSING, { versionDir });
   }
   if (fs.statSync(manifestPath).size > CONSTANTS.Max_MANIFEST_FILE_SIZE) {
-    throw new Error("manifest is greater than the maximum size");
+    throw new AppError(Errors.MANIFEST_TOO_LARGE, { versionDir, maxBytes: CONSTANTS.Max_MANIFEST_FILE_SIZE });
   }
   const result = manifestSchema.safeParse(
     JSON.parse(fs.readFileSync(manifestPath, "utf-8")),
   );
   if (!result.success) {
-    throw new Error(`manifest failed the zod validation - ${result.error.message}`);
+    throw new AppError(Errors.MANIFEST_INVALID, {
+      versionDir,
+      issues: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`),
+    });
   }
   const manifest = result.data;
   if (manifest.version !== versionFolder) {
-    throw new Error(
-      `manifest version ${manifest.version} does not match the folder ${versionFolder}`,
-    );
+    throw new AppError(Errors.MANIFEST_VERSION_MISMATCH, { versionDir, manifestVersion: manifest.version });
   }
   if (
     WORKER_EXECUTION_MODELS.has(manifest.executionModel) &&
     !fs.existsSync(path.join(versionDir, CONSTANTS.SERVER_ENTRY))
   ) {
-    throw new Error(`${CONSTANTS.SERVER_ENTRY} is missing`);
+    throw new AppError(Errors.SERVER_ENTRY_MISSING, { versionDir, expected: CONSTANTS.SERVER_ENTRY });
   }
   return manifest;
 }
 
 export function buildCatalog(gamesDir = GAMES_DIR) {
-  console.log("catlog build started");
+  log.info({ gamesDir }, "catalog build started");
   const catalog = {};
 
   for (const gameFolder of subFolders(gamesDir)) {
@@ -75,24 +80,24 @@ export function buildCatalog(gamesDir = GAMES_DIR) {
           manifest,
         };
       } catch (err) {
-        console.warn(`skipping ${gameFolder}/${versionFolder}: ${err.message}`);
+        log.fail(toAppError(err, Errors.MANIFEST_INVALID), "skipping game version", { game: `${gameFolder}/${versionFolder}` }, "warn");
       }
     }
 
     const sorted = Object.keys(versions).sort(compareVersions);
     if (!sorted.length) {
-      console.warn(`the game is disabled, no valid version found - ${gameFolder}`);
+      log.warn({ game: gameFolder }, "no valid version, game left out of the catalog");
       continue;
     }
     const latest = versions[sorted.at(-1)].manifest;
     for (const version of sorted) {
       if (versions[version].manifest.gameId !== latest.gameId) {
-        console.warn(`skipping ${gameFolder}/${version}: gameId differs from the latest version`);
+        log.fail(new AppError(Errors.MANIFEST_VERSION_MISMATCH, { game: `${gameFolder}/${version}`, reason: "gameId differs from the latest version" }), "skipping game version", {}, "warn");
         delete versions[version];
       }
     }
     if (catalog[latest.gameId]) {
-      console.warn(`skipping ${gameFolder}: gameId ${latest.gameId} already used`);
+      log.fail(new AppError(Errors.GAME_ID_DUPLICATE, { game: gameFolder, gameId: latest.gameId }), "skipping game", {}, "warn");
       continue;
     }
 
@@ -108,7 +113,7 @@ export function buildCatalog(gamesDir = GAMES_DIR) {
     };
     //we will have the db query here
 
-    console.log(`Verified & Synced: ${latest.displayName} (${latest.gameId})`);
+    log.info({ gameId: latest.gameId, displayName: latest.displayName, versions: sorted }, "game added");
   }
   return catalog;
 }
@@ -116,11 +121,12 @@ export function buildCatalog(gamesDir = GAMES_DIR) {
 export function writeCatalog(catalog, outputFile = CATALOG_FILE) {
   fs.mkdirSync(path.dirname(outputFile), { recursive: true });
   fs.writeFileSync(outputFile, JSON.stringify(catalog, null, 2));
-  console.log(`V1 Build Complete. Saved to ${outputFile}`);
+  log.info({ outputFile, games: Object.keys(catalog).length }, "catalog written");
 }
 
 // node buildCatalog.js [gamesDir] [outputFile]
 if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  initLogging({ service: "build-catalog", watch: false });
   const [gamesDir, outputFile] = process.argv.slice(2);
   writeCatalog(
     buildCatalog(gamesDir ? path.resolve(gamesDir) : GAMES_DIR),

@@ -1,3 +1,5 @@
+import { AppError, Errors } from "@game-portal/errors";
+
 export class Room {
   constructor(
     roomId,
@@ -9,13 +11,11 @@ export class Room {
     host,
   ) {
     if (!roomId || !gameId || !assignedWorkerId || !maxPlayer || !minPlayer) {
-      throw new Error(
-        "[ROOM]: Room cannot be created without the necessary details",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "new Room", roomId, gameId, assignedWorkerId, maxPlayer, minPlayer });
     }
 
     if (isPrivate && !host) {
-      throw new Error("[ROOM]: Private room cannot be made without a host");
+      throw new AppError(Errors.PRIVATE_ROOM_WITHOUT_HOST, { roomId });
     }
 
     this.roomId = roomId;
@@ -35,13 +35,13 @@ export class Room {
   // players are frozen from here on, only their connectionStatus changes
   startMatch(userId) {
     if (userId !== this.host) {
-      throw new Error("only the host can start the match");
+      throw new AppError(Errors.NOT_HOST, { roomId: this.roomId, userId, action: "START_MATCH" });
     }
     if (this.phase !== "waiting") {
-      throw new Error("the match can only be started from the waiting phase");
+      throw new AppError(Errors.WRONG_PHASE, { roomId: this.roomId, phase: this.phase, action: "START_MATCH" });
     }
     if (this.players.length < this.minPlayer) {
-      throw new Error(`at least ${this.minPlayer} players are needed to start`);
+      throw new AppError(Errors.NOT_ENOUGH_PLAYERS, { roomId: this.roomId, players: this.players.length, minPlayer: this.minPlayer });
     }
     this.phase = "PLAYING";
     this.gameStartedAt = Date.now();
@@ -67,15 +67,17 @@ export class Room {
     const existing = this.getPlayer(userId);
 
     if (!existing) {
-      if (this.players.length < this.maxPlayer && this.phase === "waiting") {
-        this.players.push(player);
-      } else {
-        throw new Error("Either the room is full or not in the waiting phase");
+      if (this.phase !== "waiting") {
+        throw new AppError(Errors.ROOM_NOT_JOINABLE, { roomId: this.roomId, userId, phase: this.phase });
       }
+      if (this.players.length >= this.maxPlayer) {
+        throw new AppError(Errors.ROOM_FULL, { roomId: this.roomId, userId, maxPlayer: this.maxPlayer });
+      }
+      this.players.push(player);
     } else {
       // a player who left keeps the seat but can never come back to the match
       if (existing.connectionStatus === "left") {
-        throw new Error("you left this match");
+        throw new AppError(Errors.PLAYER_LEFT_MATCH, { roomId: this.roomId, userId });
       }
       if (this.phase === "PLAYING") {
         existing.connectionStatus = "connected";

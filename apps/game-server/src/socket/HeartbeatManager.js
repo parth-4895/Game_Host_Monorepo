@@ -1,4 +1,7 @@
 import { TIMINGS } from "../session/connectionTimings.js";
+import { getLogger } from "@game-portal/observability";
+
+const log = getLogger("heartbeat");
 
 // pings every socket each round; a socket that did not answer the previous ping:
 // - running match: handed to the ReconnectionManager (soft ghost, it probes from there)
@@ -15,7 +18,7 @@ export class HeartbeatManager {
 
   start() {
     this.#timer = setInterval(() => {
-      this.#round().catch((err) => console.error("[HeartbeatManager]: round failed", err.message));
+      this.#round().catch((err) => log.fail(err, "heartbeat round failed"));
     }, this.intervalMs);
   }
 
@@ -27,6 +30,7 @@ export class HeartbeatManager {
     for (const ws of this.connectionRegistry.getAllSocketConnections()) {
       if (ws.ghost) continue; // already probed by the reconnection manager
       if (ws.isAlive === false) {
+        log.debug({ userId: ws.userId, roomId: ws.roomId }, "missed pong");
         const room = await this.roomManager.getRoomData(ws.roomId).catch(() => null);
         if (room?.phase === "PLAYING") {
           await this.reconnectionManager.onSocketLost(ws, "heartbeat");

@@ -1,0 +1,11 @@
+{
+  "_help": "Saved changes apply to running processes within ~1s. level: trace | debug | info | warn | error | fatal | silent. modules: a level per module (overrides level). pretty: false = one json line per log.",
+  "_modules": [
+    "game-server", "upgrade", "connection", "messages", "dispatcher", "rooms", "match",
+    "reconnect", "heartbeat", "bus", "worker", "worker-health", "commands",
+    "catalog", "plugins", "redis", "api-commands", "api-rooms", "logging"
+  ],
+  "level": "info",
+  "pretty": true,
+  "modules": {}
+}

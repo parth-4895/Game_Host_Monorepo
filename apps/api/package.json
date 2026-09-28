@@ -20,6 +20,8 @@
     "express": "^5.2.1",
     "ioredis": "^6.0.0",
     "nodemon": "^3.1.14",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*"
   }
 }

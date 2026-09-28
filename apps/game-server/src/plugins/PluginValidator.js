@@ -1,3 +1,4 @@
+import { AppError, Errors } from "@game-portal/errors";
 const REQUIRED_METHODS = [
   "getInitialState",
   "applyAction",
@@ -36,7 +37,7 @@ export class PluginValidator {
     }
 
     if (errors.length) {
-      throw new Error(`[PluginValidator]: ${manifest.gameId} - ${errors.join("; ")}`);
+      throw new AppError(Errors.PLUGIN_CONTRACT_INVALID, { gameId: manifest.gameId, problems: errors });
     }
   }
 }

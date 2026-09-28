@@ -1,50 +1,35 @@
+import { AppError, Errors } from "@game-portal/errors";
+
+//getRoomData fucntion used in inviteService.createRoomInvite function.
+//If name change required, change it there as well
 export class ReddisWsTokenVerifierRepo {
   constructor(reddisclient) {
     this.redis = reddisclient;
   }
+
   async saveToken(userId, roomId, token, ttl = 20) {
-    try {
-      if (!userId || !roomId || !token) {
-        throw new Error(
-          "[ReddisWsTokenVerifierRepo ]: userId roomId and token cannot be empty",
-        );
-      }
-      const key = `wsAuthToken:${token}`;
-      const packet = { userId, roomId };
-      const result = await this.redis.set(
-        key,
-        JSON.stringify(packet),
-        "EX",
-        ttl,
-      );
-      if (result != "OK" || !result) {
-        throw Error(
-          "[ReddisWsTokenVerifierRepo]: token has not been save to the db",
-        );
-      }
-    } catch (error) {
-      throw new Error(
-        `"[ReddisWsTokenVerifierRepo ]: some error occured"${error}`,
-      );
+    if (!userId || !roomId || !token) {
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "saveToken", userId, roomId });
+    }
+    const key = `wsAuthToken:${token}`;
+    const result = await this.redis.set(key, JSON.stringify({ userId, roomId }), "EX", ttl);
+    if (result !== "OK") {
+      throw new AppError(Errors.REDIS_WRITE_FAILED, { key: "wsAuthToken:*", result });
     }
   }
 
+  // single use: the ticket is deleted as it is read
   async consumeToken(token) {
     if (!token) {
-      throw new Error("[ReddisWsTokenVerifierRepo ]:token cannot be empty");
+      throw new AppError(Errors.WS_TOKEN_MISSING);
     }
-    const key = `wsAuthToken:${token}`;
-    const result = await this.redis.getdel(key);
+    const result = await this.redis.getdel(`wsAuthToken:${token}`);
     if (!result) {
-      throw new Error(
-        "[ReddisWsTokenVerifierRepo]:either the token is expired or not valid",
-      );
+      throw new AppError(Errors.WS_TICKET_INVALID);
     }
     const output = JSON.parse(result);
     if (!output.userId || !output.roomId) {
-      throw new Error(
-        "[ReddisWsTokenVerifierRepo]: the output data from the db is invlaid ",
-      );
+      throw new AppError(Errors.WS_TOKEN_DATA_INVALID, { kind: "ticket" });
     }
     return output;
   }

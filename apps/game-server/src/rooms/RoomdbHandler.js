@@ -1,4 +1,5 @@
 import { Room } from "./RoomState.js";
+import { AppError, Errors } from "@game-portal/errors";
 
 export class RoomdbHandler {
   constructor() {
@@ -27,7 +28,7 @@ export class RoomdbHandler {
       }
       i++;
     }
-    throw new Error("[RoomdbHandler]: unable to generate the unique code");
+    throw new AppError(Errors.ROOM_CODE_EXHAUSTED, { tries: iterationEL + 1, activeRooms: this.activeRooms.size });
   }
 
   async addRoom(
@@ -38,74 +39,62 @@ export class RoomdbHandler {
     isPrivate,
     host,
   ) {
-    try {
-      if (
-        gameId === undefined ||
-        assignedWorkerId === undefined ||
-        maxPlayer === undefined ||
-        minPlayer === undefined ||
-        isPrivate === undefined ||
-        host === undefined
-      ) {
-        throw new Error(
-          "[RoomdbHandler]: missing credentials for creating the room",
-        );
-      }
-      const roomId = await this.GameCodeGen();
-
-      const room = new Room(
-        roomId,
-        gameId,
-        assignedWorkerId,
-        maxPlayer,
-        minPlayer,
-        isPrivate,
-        host,
-      );
-
-      this.activeRooms.set(roomId, room);
-      return roomId;
-    } catch (err) {
-      throw new Error(
-        `[RoomdbHandler]: unable to create room - ${err.message}`,
-      );
+    if (
+      gameId === undefined ||
+      assignedWorkerId === undefined ||
+      maxPlayer === undefined ||
+      minPlayer === undefined ||
+      isPrivate === undefined ||
+      host === undefined
+    ) {
+      throw new AppError(Errors.ROOM_ARGS_MISSING, {
+        method: "RoomdbHandler.addRoom", gameId, assignedWorkerId, maxPlayer, minPlayer, isPrivate, host,
+      });
     }
+    const roomId = await this.GameCodeGen();
+
+    const room = new Room(
+      roomId,
+      gameId,
+      assignedWorkerId,
+      maxPlayer,
+      minPlayer,
+      isPrivate,
+      host,
+    );
+
+    this.activeRooms.set(roomId, room);
+    return roomId;
   }
 
   async updateRoom(roomId, room) {
     if (!roomId || !room) {
-      throw new Error(
-        "[RoomdbHandler]: roomId and room is required for getting the game",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "RoomdbHandler.updateRoom", roomId });
     }
     if (!this.activeRooms.has(roomId)) {
-      throw Error("[RoomdbHandler]: this room does not exists");
+      throw new AppError(Errors.ROOM_NOT_FOUND, { roomId });
     }
     this.activeRooms.set(roomId, room);
   }
 
   async getRoom(roomId) {
     if (!roomId) {
-      throw new Error(
-        "[RoomdbHandler]: roomId is required for getting the room",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "RoomdbHandler.getRoom" });
     }
     const room = await this.activeRooms.get(roomId);
 
     if (!room) {
-      throw new Error("[RoomdbHandler]: Room not found");
+      throw new AppError(Errors.ROOM_NOT_FOUND, { roomId });
     }
     return room;
   }
   async delRoom(roomId, hostId) {
     if (!roomId || !hostId) {
-      throw new Error(
-        "[RoomdbHandler]: roomId and hostId are required for deleting the room",
-      );
+      throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "RoomdbHandler.delRoom", roomId, hostId });
     }
     const room = await this.getRoom(roomId);
     if (hostId !== room.host) {
-      throw new Error("[RoomdbHandler]: only host can delete the room");
+      throw new AppError(Errors.NOT_HOST, { roomId, userId: hostId, action: "delete room" });
     }
     this.activeRooms.delete(roomId);
   }
