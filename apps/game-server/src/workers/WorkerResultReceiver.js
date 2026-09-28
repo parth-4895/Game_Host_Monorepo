@@ -7,7 +7,6 @@ export class WorkerResultReceiver {
     this.reconnectionManager = reconnectionManager;
     this.dispatcher = dispatcher;
     this.roomManager = roomManager;
-    this.workers = new Map(); // workerId -> { lastSeen, rooms, rssMb } (health check comes later)
   }
 
   register() {
@@ -23,25 +22,20 @@ export class WorkerResultReceiver {
     });
 
     this.bus.on(BusKind.MATCH_ENDED, (msg) => this.#matchEnded(msg));
-
-    this.bus.on(BusKind.WORKER_READY, (msg) => {
-      // TODO: re-assign this worker's rooms (worker restart recovery)
-      console.log(`[WorkerResultReceiver]: ${msg.payload.workerId} is ready`);
-      this.#markSeen(msg.payload);
-    });
-
-    this.bus.on(BusKind.HEARTBEAT, (msg) => this.#markSeen(msg.payload));
+    // WORKER_READY and HEARTBEAT are handled by the WorkerHealthMonitor
   }
 
   // one MATCH_STATE_UPDATE per player with their own filtered view
   // sequence is the room's stateVersion: clients drop anything older than what they have
-  sendState(roomId, stateVersion, views, events = []) {
+  // extra: eg. { snapshot: true } when the client must replace its state
+  sendState(roomId, stateVersion, views, events = [], extra = {}) {
     for (const [userId, gameState] of Object.entries(views)) {
       this.dispatcher.sendTo(userId, "MATCH_STATE_UPDATE", {
         matchId: roomId,
         sequence: stateVersion,
         gameState,
         events,
+        ...extra,
         timestamp: Date.now(),
       });
     }
@@ -61,9 +55,5 @@ export class WorkerResultReceiver {
       },
     );
     // TODO: publish match.completed to redis streams for the api / analytics
-  }
-
-  #markSeen({ workerId, rooms, rssMb }) {
-    this.workers.set(workerId, { lastSeen: Date.now(), rooms, rssMb });
   }
 }

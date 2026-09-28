@@ -13,8 +13,9 @@ export class WorkerRouter {
     return channels.workerIn(this.machineId, room.assignedWorkerId);
   }
 
-  // -> { stateVersion, views } once the worker has the game running
-  assignRoom(room) {
+  // -> { stateVersion, views, playerStatus } once the worker has the game running
+  // restore: continue from the worker's saved snapshot (worker restart)
+  assignRoom(room, { restore = false } = {}) {
     return this.bus.request(this.#channel(room), BusKind.ASSIGN_ROOM, {
       roomId: room.roomId,
       payload: {
@@ -22,6 +23,7 @@ export class WorkerRouter {
         version: room.gameVersion ?? undefined,
         playerIds: room.players.map((p) => p.playerId),
         settings: room.settings ?? {},
+        restore,
       },
     });
   }

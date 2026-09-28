@@ -64,7 +64,7 @@ export class ConnectionManager {
           .catch((e) => console.error("[ConnectionManager]: rollback failed", e));
       }
       if (ws.readyState === WebSocket.OPEN) {
-        this.#send(ws, "ERROR", { message: "Failed to connect to room" });
+        this.#send(ws, "ERROR", { code: "JOIN_FAILED", message: "Failed to connect to room" });
         ws.close(1011, "Initialization Failed");
       }
     }
