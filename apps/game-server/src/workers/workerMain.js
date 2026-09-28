@@ -1,6 +1,7 @@
 // entry point of a game worker process, started by pm2 (see ecosystem.config.cjs)
 import { env } from "@game-portal/config";
 import { createRedisClient } from "@game-portal/data/dbAcessScripts/redisClient.js";
+import { RedisGameStateRepo } from "@game-portal/data/redis/RedisGameStateRepo.js";
 import { BusClient } from "../bus/BusClient.js";
 import { channels } from "../bus/channels.js";
 import { CatalogUtils, GAMES_DIR, loadCatalog } from "../gameCatalogScripts/catalogUtils.js";
@@ -19,6 +20,8 @@ if (!WORKER_ID) {
 
 const pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
 const sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
+// room snapshots live in the shared redis
+const data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
 
 const gameLoader = new GameLoader(
   new CatalogUtils(loadCatalog()),
@@ -36,6 +39,7 @@ const worker = new GameWorker({
   workerId: WORKER_ID,
   mainChannel: channels.mainIn(MACHINE_ID),
   gameLoader,
+  snapshotRepo: new RedisGameStateRepo(data),
 });
 
 async function shutdown(signal) {
@@ -45,6 +49,7 @@ async function shutdown(signal) {
   } finally {
     pub.disconnect();
     sub.disconnect();
+    data.disconnect();
     process.exit(0);
   }
 }

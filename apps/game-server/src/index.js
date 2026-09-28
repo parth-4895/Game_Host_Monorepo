@@ -19,7 +19,7 @@ const deps = await bootstrap({
 const httpServer = http.createServer((req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", machineId: MACHINE_ID }));
+    res.end(JSON.stringify({ status: "ok", machineId: MACHINE_ID, workers: deps.workerHealth.getWorkers() }));
     return;
   }
   res.writeHead(404);
@@ -35,6 +35,7 @@ async function shutdown(signal) {
   console.log(`[game-server]: received ${signal}, shutting down`);
   httpServer.close();
   deps.heartbeat.stop();
+  deps.workerHealth.stop();
   try {
     await deps.commandConsumer.stop();
     await deps.bus.stop();

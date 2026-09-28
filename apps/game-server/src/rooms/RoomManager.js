@@ -29,6 +29,10 @@ export class RoomManager {
     await this.redisRoomManager.addRoom(room.roomId, room);
   }
 
+  async listRooms() {
+    return [...this.RoomdbHandler.activeRooms.values()];
+  }
+
   async getRoomData(roomId) {
     return this.RoomdbHandler.getRoom(roomId);
   }

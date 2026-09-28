@@ -13,13 +13,14 @@ const MAX_MESSAGE_BYTES = 10 * 1024;
 //    validated in the worker with the game's own schema
 // the ws pipeline never touches a db, everything else goes through the api server
 export class HandleMessage {
-  constructor(roomManager, workerRouter, matchService, reconnectionManager) {
+  constructor(roomManager, workerRouter, matchService, reconnectionManager, workerHealth) {
     this.roomManager = roomManager;
+    this.workerHealth = workerHealth;
     this.workerRouter = workerRouter;
     this.matchService = matchService;
     this.reconnectionManager = reconnectionManager;
     this.handlers = {
-      SEND_ACTION: (ws, data, room) => this.workerRouter.forwardAction(room, ws.userId, data),
+      SEND_ACTION: (ws, data, room) => this.#sendAction(ws, data, room),
       START_MATCH: (ws) => this.#startMatch(ws),
       LEAVE_MATCH: (ws) => this.reconnectionManager.markLeft(ws.roomId, ws.userId, "voluntary"),
       GET_MATCH: (ws, data, room) => this.reconnectionManager.sendSnapshot(ws, room),
@@ -75,6 +76,14 @@ export class HandleMessage {
     }
 
     await this.handlers[type](ws, data, room);
+  }
+
+  // while the room's worker restarts the action would be lost, the sdk retries it later
+  async #sendAction(ws, data, room) {
+    if (this.workerHealth && !this.workerHealth.isAvailable(room.assignedWorkerId)) {
+      return this.#reject(ws, "SEND_ACTION", data, "WORKER_UNAVAILABLE", "the game server is recovering, retry shortly");
+    }
+    await this.workerRouter.forwardAction(room, ws.userId, data);
   }
 
   async #startMatch(ws) {

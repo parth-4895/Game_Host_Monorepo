@@ -18,10 +18,11 @@ import { ReconnectionManager } from "./session/ReconnectionManager.js";
 import { HeartbeatManager } from "./socket/HeartbeatManager.js";
 import { MessageDispatcher } from "./socket/MessageDispatcher.js";
 import { HandleMessage } from "./socket/messageHandlers/HandleMessage.js";
+import { WorkerHealthMonitor } from "./workers/WorkerHealthMonitor.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
 
-// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings? }
+// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings?, workerTimings? }
 export async function bootstrap(config) {
   const redis = createRedisClient(config.REDIS_URL, "main:data");
   const busPub = createRedisClient(config.BUS_REDIS_URL, "main:bus-pub");
@@ -62,7 +63,22 @@ export async function bootstrap(config) {
   });
   const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager, reconnectionManager);
   const matchService = new MatchService(roomManager, workerRouter, dispatcher, resultReceiver);
-  const messageHandler = new HandleMessage(roomManager, workerRouter, matchService, reconnectionManager);
+  const workerHealth = new WorkerHealthMonitor({
+    bus,
+    roomManager,
+    dispatcher,
+    workerRouter,
+    resultReceiver,
+    reconnectionManager,
+    timings: config.workerTimings,
+  });
+  const messageHandler = new HandleMessage(
+    roomManager,
+    workerRouter,
+    matchService,
+    reconnectionManager,
+    workerHealth,
+  );
   const connectionManager = new ConnectionManager(
     connectionRegistry,
     reconnectionManager,
@@ -84,9 +100,11 @@ export async function bootstrap(config) {
   });
 
   resultReceiver.register();
+  workerHealth.register();
   await bus.start();
   await commandConsumer.start();
   heartbeat.start();
+  workerHealth.start();
 
   return {
     redis,
@@ -95,6 +113,7 @@ export async function bootstrap(config) {
     bus,
     commandConsumer,
     heartbeat,
+    workerHealth,
     reconnectionManager,
     reconnectTokenRepo,
     roomManager,

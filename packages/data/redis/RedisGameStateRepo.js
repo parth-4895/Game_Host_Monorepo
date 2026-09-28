@@ -29,7 +29,7 @@ export class RedisGameStateRepo {
       throw Error("[RedisGameStateRepo]: roomCode is not given");
     }
     const key = `GameRooms:${roomCode}`;
-    const gamestate = await this.redis.get(roomCode);
+    const gamestate = await this.redis.get(key);
     if (!gamestate) {
       return null;
     }
@@ -47,5 +47,13 @@ export class RedisGameStateRepo {
     if (result != "OK" || !result) {
       throw Error("[RedisGameStateRepo]: Some Error occured in Saving Data");
     }
+  }
+
+  // removes the state right away (match over, nothing to restore any more)
+  async clearGameState(roomCode) {
+    if (!roomCode) {
+      throw Error("[RedisGameStateRepo]: roomCode is not given");
+    }
+    await this.redis.del(`GameRooms:${roomCode}`);
   }
 }

@@ -25,6 +25,7 @@ export const AssignRoomPayload = z.object({
   version: z.string().optional(), // latest version when missing
   playerIds: z.array(z.string().min(1)).min(1),
   settings: z.record(z.string(), z.unknown()).optional(),
+  restore: z.boolean().optional(), // rebuild from the saved snapshot (worker restart)
 });
 
 // payload of ACTION (main -> worker), the already validated SEND_ACTION data
