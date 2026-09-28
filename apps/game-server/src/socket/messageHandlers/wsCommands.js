@@ -1,0 +1,12 @@
+// the only commands a client may send over the websocket, everything else is rejected
+// and belongs to the api server (room creation reaches the game-server through the redis stream)
+//
+// to enable a command: add it here + add its handler in HandleMessage.js
+// (it also needs a schema in CommandSchemas of @console/sdk-shared, checked at startup)
+//
+//   phases   - room phases in which the command is accepted ("waiting" | "PLAYING" | "ENDED")
+//   hostOnly - only the room host may send it
+export const WS_COMMANDS = {
+  SEND_ACTION: { phases: ["PLAYING"], hostOnly: false },
+  START_MATCH: { phases: ["waiting"], hostOnly: true },
+};
