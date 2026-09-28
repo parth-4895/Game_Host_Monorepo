@@ -24,9 +24,9 @@ export const STREAM_COMMANDS = {
     }),
   },
   LEAVE_ROOM: {
-    // leaving a running match (forfeit) comes with the reconnect / ghost work
+    // in a running match the seat is marked left (no reconnect), the game decides the rest
     scope: "room",
-    phases: ["waiting", "ENDED"],
+    phases: ["waiting", "PLAYING", "ENDED"],
     hostOnly: false,
     schema: z.object({}),
   },

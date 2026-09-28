@@ -25,7 +25,7 @@ const httpServer = http.createServer((req, res) => {
   res.writeHead(404);
   res.end();
 });
-new WssServer(httpServer, deps.wsTokenVerifier, deps.connectionManager);
+new WssServer(httpServer, deps.wsTokenVerifier, deps.connectionManager, deps.reconnectTokenRepo);
 
 httpServer.listen(PORT, () => {
   console.log(`[game-server]: ws server on port ${PORT} (machine ${MACHINE_ID})`);
@@ -34,6 +34,7 @@ httpServer.listen(PORT, () => {
 async function shutdown(signal) {
   console.log(`[game-server]: received ${signal}, shutting down`);
   httpServer.close();
+  deps.heartbeat.stop();
   try {
     await deps.commandConsumer.stop();
     await deps.bus.stop();

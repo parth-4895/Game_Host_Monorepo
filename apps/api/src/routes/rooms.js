@@ -15,6 +15,7 @@ const ERROR_STATUS = {
   NOT_HOST:            403,
   ROOM_NOT_FOUND:      404,
   NOT_IN_ROOM:         404,
+  ALREADY_LEFT:        409,
   WRONG_PHASE:         409,
   ROOM_NOT_JOINABLE:   409,
   CREATE_ROOM_FAILED:  422,
@@ -98,10 +99,11 @@ export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo,
       } catch {
         return res.status(404).json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
       }
-      const inRoom = room.players.some((p) => p.playerId === userId);
+      const player = room.players.find((p) => p.playerId === userId);
+      // a player who left a running match never gets back in
       const joinable =
-        (room.phase === "waiting" && (inRoom || room.players.length < room.maxPlayer)) ||
-        (room.phase === "PLAYING" && inRoom);
+        (room.phase === "waiting" && (player || room.players.length < room.maxPlayer)) ||
+        (room.phase === "PLAYING" && player && player.connectionStatus !== "left");
       if (!joinable) {
         return res.status(409).json({ error: "Room is not joinable", code: "ROOM_NOT_JOINABLE" });
       }

@@ -1,12 +1,15 @@
 const WS_PATH = "/ws";
 
 export class UpgradeHandler {
-  constructor(wss, redisWsTokenVerifer) {
+  constructor(wss, redisWsTokenVerifer, reconnectTokenRepo) {
     this.wss = wss;
     this.redisWsTokenVerifer = redisWsTokenVerifer;
+    this.reconnectTokenRepo = reconnectTokenRepo;
   }
 
-  // verifies and consumes the one time ws ticket issued by the api server,
+  // two ways in, both single use:
+  //   ?token=<ticket>   one time ws ticket issued by the api server
+  //   ?resume=<token>   reassumption token from HANDSHAKE_COMPLETE (reconnect without the api)
   // attaches the userId and roomId to the socket and hands it to the connection event
   async handleUpgrade(request, socket, head) {
     let userData;
@@ -15,12 +18,16 @@ export class UpgradeHandler {
       if (url.pathname !== WS_PATH) {
         throw new Error(`[UpgradeHandler]: invalid ws path ${url.pathname}`);
       }
-      const token = url.searchParams.get("token");
-      if (!token) {
+      const ticket = url.searchParams.get("token");
+      const resume = url.searchParams.get("resume");
+
+      if (ticket) {
+        userData = await this.redisWsTokenVerifer.consumeToken(ticket);
+      } else if (resume && this.reconnectTokenRepo) {
+        userData = await this.reconnectTokenRepo.consumeToken(resume);
+      } else {
         throw new Error("[UpgradeHandler]: token is not present");
       }
-
-      userData = await this.redisWsTokenVerifer.consumeToken(token);
       if (!userData?.userId || !userData?.roomId) {
         throw new Error("[UpgradeHandler]: the user data is invalid ");
       }

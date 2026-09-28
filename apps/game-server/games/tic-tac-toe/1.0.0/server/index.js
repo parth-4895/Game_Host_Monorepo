@@ -46,7 +46,20 @@ export default class TicTacToe extends GamePluginContract {
     };
   }
 
+  // leaving the match (or not coming back in time) is a forfeit
+  onPlayerConnectionChange(state, playerId, status) {
+    if (status !== "left") return null;
+    return {
+      newState: { ...state, forfeitedBy: playerId },
+      events: [{ type: "PLAYER_FORFEITED", data: { by: playerId } }],
+    };
+  }
+
   checkWinCondition(state) {
+    if (state.forfeitedBy) {
+      const winnerId = state.forfeitedBy === state.players.X ? state.players.O : state.players.X;
+      return { ended: true, result: { winnerId, reason: "forfeit", scores: {} } };
+    }
     for (const [a, b, c] of LINES) {
       const mark = state.board[a];
       if (mark && mark === state.board[b] && mark === state.board[c]) {

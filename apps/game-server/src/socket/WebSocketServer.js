@@ -3,10 +3,10 @@ import { UpgradeHandler } from "../utils/upgradeHandler.js";
 
 // makes and initialises the ws server, every ws related object is linked here
 export class WssServer {
-  constructor(httpServer, redisWsTokenVerifer, connectionManager) {
+  constructor(httpServer, redisWsTokenVerifer, connectionManager, reconnectTokenRepo) {
     this.httpServer = httpServer;
     this.wss = new WebSocketServer({ noServer: true });
-    this.upgradeHandler = new UpgradeHandler(this.wss, redisWsTokenVerifer);
+    this.upgradeHandler = new UpgradeHandler(this.wss, redisWsTokenVerifer, reconnectTokenRepo);
     this.connectionManager = connectionManager;
 
     this.initialize();

@@ -2,8 +2,9 @@ import { BusKind } from "../bus/busSchema.js";
 
 // main process side: takes what the workers publish and hands it to the dispatcher
 export class WorkerResultReceiver {
-  constructor(bus, dispatcher, roomManager) {
+  constructor(bus, dispatcher, roomManager, reconnectionManager) {
     this.bus = bus;
+    this.reconnectionManager = reconnectionManager;
     this.dispatcher = dispatcher;
     this.roomManager = roomManager;
     this.workers = new Map(); // workerId -> { lastSeen, rooms, rssMb } (health check comes later)
@@ -47,6 +48,7 @@ export class WorkerResultReceiver {
   }
 
   async #matchEnded(msg) {
+    this.reconnectionManager?.forgetRoom(msg.roomId);
     const room = await this.roomManager.endMatch(msg.roomId);
     this.dispatcher.broadcast(
       room.players.map((p) => p.playerId),

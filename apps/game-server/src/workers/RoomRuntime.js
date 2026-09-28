@@ -9,6 +9,7 @@ export class RoomRuntime {
     this.state = game.plugin.getInitialState(this.playerIds, settings);
     this.stateVersion = 0; // increases on every applied action or tick
     this.lastSeqByPlayer = {}; // for dropping replayed / duplicate actions
+    this.playerStatus = Object.fromEntries(this.playerIds.map((id) => [id, "connected"]));
     this.lastTickAt = Date.now();
     this.tickTimer = null;
   }
@@ -22,6 +23,9 @@ export class RoomRuntime {
 
     if (!this.playerIds.includes(userId)) {
       return reject("NOT_IN_MATCH", "player is not part of this match");
+    }
+    if (this.playerStatus[userId] === "left") {
+      return reject("PLAYER_LEFT", "player left this match");
     }
     if (sequence <= (this.lastSeqByPlayer[userId] ?? -1)) {
       return reject("DUPLICATE", "action with this sequence was already processed");
@@ -55,6 +59,21 @@ export class RoomRuntime {
     const deltaMs = now - this.lastTickAt;
     this.lastTickAt = now;
     return this.#commit(this.game.plugin.onTick(this.state, deltaMs));
+  }
+
+  // status: "hard_ghost" | "reconnected" | "left" -> { stateVersion, views, events, win } or null
+  connectionChange(userId, status) {
+    if (!this.playerIds.includes(userId)) return null;
+    this.playerStatus[userId] = status === "reconnected" ? "connected" : status;
+    const outcome = this.game.plugin.onPlayerConnectionChange?.(this.state, userId, status);
+    return outcome ? this.#commit(outcome) : null;
+  }
+
+  snapshot(userId) {
+    return {
+      stateVersion: this.stateVersion,
+      view: this.game.plugin.getPlayerView(this.state, userId),
+    };
   }
 
   views() {
