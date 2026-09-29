@@ -42,11 +42,11 @@ test("the guest joins: its ROOM_JOINED lists both players, the room is then full
   closeAll(a, b);
 });
 
-// the shell expects it (socketDispatcher ShellScopedEvents), the game-server does not send it yet
-test("the host is told when a guest joins (ROOM_PLAYER_JOINED)", { todo: "not implemented in the game-server" }, async () => {
+test("the host is told when a guest joins (ROOM_PLAYER_JOINED, with the room)", async () => {
   const { a, b, guest } = await twoPlayers();
   try {
-    await a.expect("ROOM_PLAYER_JOINED", (d) => d.userId === guest.id || d.playerId === guest.id, 1500);
+    const joined = await a.expect("ROOM_PLAYER_JOINED", (d) => d.userId === guest.id, 1500);
+    assert.equal(joined.room.players.length, 2);
   } finally {
     closeAll(a, b);
   }
