@@ -3,7 +3,8 @@
   "_modules": [
     "game-server", "upgrade", "connection", "messages", "dispatcher", "rooms", "match",
     "reconnect", "heartbeat", "bus", "worker", "worker-health", "commands",
-    "catalog", "plugins", "redis", "api-commands", "api-rooms", "logging"
+    "catalog", "plugins", "redis", "api-commands", "api-rooms", "logging",
+    "transport", "rtc"
   ],
   "level": "info",
   "pretty": true,

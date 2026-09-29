@@ -17,6 +17,7 @@
 //           E5xxx room commands (api -> redis stream -> game-server)
 //           E6xxx games, plugins & the catalog
 //           E7xxx redis / data layer
+//           E8xxx webrtc transport (apps/game-server/src/transports/webrtc)
 //           E9xxx anything unexpected
 //
 //  adding one: pick the next free code of its range, never reuse or renumber a code
@@ -362,6 +363,48 @@ export const Errors = Object.freeze({
   REDIS_DATA_INVALID: {
     code: "E7005", status: 500,
     message: "A value read from redis could not be parsed / has the wrong shape.",
+  },
+
+  // ── E8xxx webrtc transport ────────────────────────────────────────────────
+  RTC_DISABLED: {
+    code: "E8001", status: 409,
+    message: "WebRTC signaling arrived but the transport mode is websocket (packages/config/transport.json `mode` / TRANSPORT_MODE). The client should simply stay on the websocket.",
+  },
+  RTC_LIB_MISSING: {
+    code: "E8002", status: 503,
+    message: "The native WebRTC library (node-datachannel, an optional dependency of apps/game-server) could not be loaded: not installed or no prebuilt binary for this platform. Run `pnpm install` in apps/game-server. The websocket keeps working.",
+  },
+  RTC_SIGNAL_INVALID: {
+    code: "E8003", status: 400,
+    message: "An RTC_OFFER / RTC_ICE_CANDIDATE / RTC_CLOSE message failed its schema (transports/webrtc/rtcCommands.js). details.issues has the zod issues.",
+  },
+  RTC_NEGOTIATION_FAILED: {
+    code: "E8004", status: 400,
+    message: "The client's offer SDP or an ICE candidate was rejected by the WebRTC library (malformed SDP / candidate). The connection stays on the websocket.",
+  },
+  RTC_CONNECT_TIMEOUT: {
+    code: "E8005", status: 504,
+    message: "The DataChannel did not open within webrtc.connectTimeoutMs. ICE found no network path (typical behind strict NAT / mobile carriers: add a TURN server to webrtc.iceServers). The connection stays on the websocket.",
+  },
+  RTC_CONNECTION_FAILED: {
+    code: "E8006", status: 503,
+    message: "The peer connection went to failed / disconnected. Fast data falls back to the websocket; the client may send a new RTC_OFFER.",
+  },
+  RTC_CHANNEL_CLOSED: {
+    code: "E8007", status: 503,
+    message: "The DataChannel closed or reported an error. Fast data falls back to the websocket; the client may send a new RTC_OFFER.",
+  },
+  RTC_SEND_FAILED: {
+    code: "E8008", status: 500,
+    message: "Sending over the DataChannel failed or its buffer was over webrtc.maxBufferedBytes (congested). That message went over the websocket instead.",
+  },
+  RTC_INBOUND_NOT_ALLOWED: {
+    code: "E8009", status: 400,
+    message: "A message type that is not in webrtc.inboundMessages arrived over the DataChannel and was dropped. Send it over the websocket.",
+  },
+  RTC_NO_OFFER: {
+    code: "E8010", status: 409,
+    message: "An ICE candidate arrived before any RTC_OFFER on this socket (or after the peer was closed). Send RTC_OFFER first.",
   },
 
   // ── E9xxx anything unexpected ─────────────────────────────────────────────

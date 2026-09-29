@@ -8,7 +8,9 @@ const log = getLogger("connection");
 // joins the room, issues the reassumption token, registers the socket and its events
 // a socket of a running match (rejoin / reconnect) is handed to the ReconnectionManager
 export class ConnectionManager {
-  constructor(connectionRegistry, reconnectionManager, roomManager, messageHandler) {
+  // hooks (optional): { onSocketClosed(ws) } eg. the webrtc transport closing the socket's peer
+  constructor(connectionRegistry, reconnectionManager, roomManager, messageHandler, hooks = {}) {
+    this.hooks = hooks;
     this.connectionRegistry = connectionRegistry;
     this.reconnectionManager = reconnectionManager;
     this.roomManager = roomManager;
@@ -78,6 +80,11 @@ export class ConnectionManager {
     });
 
     ws.on("close", () => {
+      try {
+        this.hooks.onSocketClosed?.(ws);
+      } catch (err) {
+        log.fail(err, "socket close hook failed", { userId: ws.userId });
+      }
       this.#handleClose(ws).catch((err) =>
         log.fail(err, "close handling failed", { userId: ws.userId, roomId: ws.roomId }),
       );

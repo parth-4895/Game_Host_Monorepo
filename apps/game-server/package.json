@@ -14,17 +14,20 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@console/sdk-shared": "workspace:*",
     "@game-portal/config": "workspace:*",
     "@game-portal/data": "workspace:*",
-    "@console/sdk-shared": "workspace:*",
-    "game-plugin-sdk": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1",
     "express": "^5.2.1",
+    "game-plugin-sdk": "workspace:*",
     "jsonwebtoken": "^9.0.3",
     "ws": "^8.21.0",
-    "zod": "^4.4.3",
-    "@game-portal/errors": "workspace:*",
-    "@game-portal/observability": "workspace:*"
+    "zod": "^4.4.3"
+  },
+  "optionalDependencies": {
+    "node-datachannel": "^0.33.4"
   }
 }

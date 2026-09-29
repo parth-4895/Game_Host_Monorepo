@@ -12,6 +12,7 @@ const RANGES = {
   E5: "room commands (api -> stream -> game-server)",
   E6: "games, plugins & catalog",
   E7: "redis / data layer",
+  E8: "webrtc transport",
   E9: "unexpected",
 };
 

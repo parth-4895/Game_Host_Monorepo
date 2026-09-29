@@ -16,13 +16,15 @@ import { ConnectionManager } from "./session/connectionManager.js";
 import { ConnectionRegistry } from "./session/ConnectionRegistry.js";
 import { ReconnectionManager } from "./session/ReconnectionManager.js";
 import { HeartbeatManager } from "./socket/HeartbeatManager.js";
+import { createRealtimeTransport } from "./transports/index.js";
 import { MessageDispatcher } from "./socket/MessageDispatcher.js";
 import { HandleMessage } from "./socket/messageHandlers/HandleMessage.js";
 import { WorkerHealthMonitor } from "./workers/WorkerHealthMonitor.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
 
-// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings?, workerTimings? }
+// config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings?, workerTimings?,
+//          transportConfigFile?, watchTransportConfig? }
 export async function bootstrap(config) {
   const redis = createRedisClient(config.REDIS_URL, "main:data");
   const busPub = createRedisClient(config.BUS_REDIS_URL, "main:bus-pub");
@@ -42,8 +44,14 @@ export async function bootstrap(config) {
     { machineId: config.MACHINE_ID, wsUrl: config.PUBLIC_WS_URL },
   );
 
+  // websocket / webrtc switch: packages/config/transport.json
+  const transport = createRealtimeTransport({
+    configFile: config.transportConfigFile,
+    watch: config.watchTransportConfig ?? true,
+  });
+
   const connectionRegistry = new ConnectionRegistry();
-  const dispatcher = new MessageDispatcher(connectionRegistry);
+  const dispatcher = new MessageDispatcher(connectionRegistry, transport.fastPath);
 
   const bus = new BusClient({
     pub: busPub,
@@ -78,12 +86,15 @@ export async function bootstrap(config) {
     matchService,
     reconnectionManager,
     workerHealth,
+    transport.commands(),
   );
+  transport.setMessageHandler(messageHandler);
   const connectionManager = new ConnectionManager(
     connectionRegistry,
     reconnectionManager,
     roomManager,
     messageHandler,
+    { onSocketClosed: transport.onSocketClosed },
   );
   const heartbeat = new HeartbeatManager({
     connectionRegistry,
@@ -114,6 +125,7 @@ export async function bootstrap(config) {
     commandConsumer,
     heartbeat,
     workerHealth,
+    transport,
     reconnectionManager,
     reconnectTokenRepo,
     roomManager,
