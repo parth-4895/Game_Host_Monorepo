@@ -53,6 +53,16 @@ export class ConnectionManager {
         timestamp: Date.now(),
       });
 
+      // the players already waiting in the room learn who joined (the lobby shows them, the host can start)
+      if (room.phase === "waiting") {
+        const joined = JSON.stringify({ type: "ROOM_PLAYER_JOINED", data: { roomId, userId, room, timestamp: Date.now() } });
+        for (const player of room.players) {
+          if (player.playerId === userId) continue;
+          const other = this.connectionRegistry.getSocketConnection(player.playerId);
+          if (other?.roomId === roomId && other.readyState === WebSocket.OPEN) other.send(joined);
+        }
+      }
+
       log.info({ userId, roomId, phase: room.phase, replaced: Boolean(previous && previous !== ws) }, "connected");
       if (room.phase === "PLAYING") {
         await this.reconnectionManager.onReconnected(ws, room);

@@ -16,10 +16,12 @@ const CONSTANTS = {
 // only these run in the game worker and need the server side code
 const WORKER_EXECUTION_MODELS = new Set(["sync_state", "sync_tick"]);
 
+// symlinked folders count too: a game can live in its own app folder and be linked into games/
+// (eg. games/flappy-duel -> ../../flappy-duel/backend)
 const subFolders = (dir) =>
   fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((dirent) => dirent.isDirectory())
+    .filter((dirent) => dirent.isDirectory() || (dirent.isSymbolicLink() && fs.statSync(path.join(dir, dirent.name), { throwIfNoEntry: false })?.isDirectory()))
     .map((dirent) => dirent.name);
 
 function compareVersions(a, b) {

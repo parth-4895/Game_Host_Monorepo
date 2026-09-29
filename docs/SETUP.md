@@ -334,7 +334,7 @@ games/my-game/1.0.0/
 └── server/index.js      export default <plugin class>, export const actionSchema (zod)
 ```
 
-`games/tic-tac-toe/1.0.0/` is the reference. Plugin methods must be pure: same input gives the same output, no side effects, no async.
+`games/tic-tac-toe/1.0.0/` is the reference turn-based game. **`apps/flappy-duel/`** is a complete real-time game with its own frontend: a two-player Flappy Bird. Its backend is registered through the symlink `games/flappy-duel -> ../../flappy-duel/backend`, because the catalog follows symlinked folders. See its README. Plugin methods must be pure: same input gives the same output, no side effects, no async.
 
 ### 10a. A turn-based game (`sync_state`)
 
@@ -437,6 +437,7 @@ The pipeline's test suite is described in `test/README.md`.
 pnpm test          # unit tests + webrtc transport test, no infrastructure needed (run before every commit)
 pnpm test:stack    # the whole pipeline against the running stack (sections 3-7), about 25 s
 pnpm demo:rtc      # http://localhost:4100: two clients, WebSocket/WebRTC switch, packet loss slider, kill-channel button
+pnpm flappy        # http://localhost:4200: Flappy Duel, the example game (needs the stack, see apps/flappy-duel/README.md)
 ```
 
 `pnpm test:stack` needs `SUPABASE_URL` and `SERVICE_ROLE_KEY` in the environment (section 5) so it can create its test users. Tests reported as **todo** are known gaps: they run, but do not fail the suite (section 13).
@@ -476,7 +477,6 @@ pnpm demo:rtc      # http://localhost:4100: two clients, WebSocket/WebRTC switch
 - The API port is hardcoded to 3000.
 - Rooms, ghost timers and reconnect tokens live in the game-server main process, so restarting main loses them.
 - `supabase/config.toml`: `[inbucket]` is deprecated (use `[local_smtp]`), which is only a warning.
-- The game-server never tells the players already in a room that someone joined (`ROOM_PLAYER_JOINED`), although the shell expects it. This is a todo test in `test/stack/2-join.test.mjs`.
 - Messages are routed by user id only. A user who still has a seat in room A and connects to room B gets room A's events (`PLAYER_LEFT`, `MATCH_STATE_UPDATE`, `MATCH_ENDED`) on the room B socket. This is a todo test in `test/stack/4-reconnect-leave.test.mjs`. Until it is fixed, clients should ignore messages whose `roomId`/`matchId` is not their room.
 
 ## 14. Production notes

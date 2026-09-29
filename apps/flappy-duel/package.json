@@ -1,0 +1,15 @@
+{
+  "name": "flappy-duel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-player Flappy Bird on the game platform: backend = game plugin run by the game-server worker, frontend = browser client + its small server",
+  "type": "module",
+  "scripts": {
+    "start": "node frontend/server.mjs",
+    "test": "LOG_LEVEL=silent node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "game-plugin-sdk": "workspace:*",
+    "zod": "^4.4.3"
+  }
+}

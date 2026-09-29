@@ -7,9 +7,9 @@ Everything uses Node's built-in test runner; there are no extra dependencies.
 | Command | What | Needs |
 |---|---|---|
 | `pnpm test` | `test:unit` + `test:rtc`: run before every commit | Node 24, `pnpm install` |
-| `pnpm test:unit` | `unit/`: the pipeline's rules without any infrastructure (40 tests, about 1 s) | nothing |
+| `pnpm test:unit` | `unit/` + `apps/flappy-duel/test/`: the pipeline's and the example game's rules without any infrastructure (50 tests, about 1 s) | nothing |
 | `pnpm test:rtc` | `rtc-e2e.mjs`: the webrtc transport end to end (real DataChannels, both modes) | nothing |
-| `pnpm test:stack` | `stack/`: the whole pipeline through the real services (33 tests, about 25 s) | the running stack (`docs/SETUP.md` 3-7) |
+| `pnpm test:stack` | `stack/`: the whole pipeline through the real services (34 tests, about 25 s) | the running stack (`docs/SETUP.md` 3-7) |
 | `node test/fullstack-smoke.mjs` | one match on the full stack, printed step by step | the running stack |
 | `pnpm demo:rtc` | `demo/`: browser demo, two clients, transport switch | nothing |
 
@@ -36,7 +36,7 @@ Start the stack first (`docs/SETUP.md` 3-7), with `SUPABASE_URL` + `SERVICE_ROLE
 | File | Checks |
 |---|---|
 | `1-api.test.mjs` | `/health`; 401 without login; create room (201, one-time ticket); 400 E5008 / 422 E6001; Idempotency-Key; 404 E2001 / E5006 |
-| `2-join.test.mjs` | handshake order; a ticket works once (E1003); bad upgrades (E1001/E1002/E1003); full room (E2002); rejoin before the match. **todo:** the host is told when a guest joins (`ROOM_PLAYER_JOINED`) |
+| `2-join.test.mjs` | handshake order; a ticket works once (E1003); bad upgrades (E1001/E1002/E1003); full room (E2002); the host is told when a guest joins (`ROOM_PLAYER_JOINED`); rejoin before the match |
 | `3-match.test.mjs` | start rules (E2005/E2007); MATCH_JOINED + initial state; a move; every refused action over the real pipeline; GET_MATCH snapshot; win, draw, no moves after the end (E2006); two matches at once stay apart |
 | `4-reconnect-leave.test.mjs` | resume with the reassumption token (snapshot, play on); token single use (E1004); short drop invisible (soft ghost); long drop → PLAYER_CONNECTION_LOST / RESTORED (takes ~10 s); LEAVE_MATCH and api leave → forfeit, no way back (E2004). **todo:** a socket only gets its own room's events |
 | `5-room-commands.test.mjs` | leave (guest 4002, host closes the room 4004); kick (host only, not self, 4003); no kick/delete during a match; delete → ROOM_CLOSED, room not joinable |
