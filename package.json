@@ -4,10 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "pnpm test:unit && pnpm test:rtc",
+    "test:unit": "LOG_LEVEL=silent node --test \"test/unit/*.test.mjs\"",
+    "test:rtc": "LOG_LEVEL=silent node test/rtc-e2e.mjs && LOG_LEVEL=silent node test/rtc-e2e.mjs websocket",
+    "test:stack": "LOG_LEVEL=silent node --test --test-concurrency=1 \"test/stack/*.test.mjs\"",
     "error": "node packages/errors/explain.js",
-    "demo:rtc": "node test/demo/server.mjs",
-    "test:rtc": "node test/rtc-e2e.mjs && node test/rtc-e2e.mjs websocket"
+    "demo:rtc": "node test/demo/server.mjs"
   },
   "keywords": [],
   "author": "",

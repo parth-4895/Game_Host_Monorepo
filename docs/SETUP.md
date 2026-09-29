@@ -429,14 +429,17 @@ What the SDK does for you on WebRTC:
 
 Still missing in the shell: nothing creates a `SocketManager` yet, the send-action handlers are empty, and `socketDispatcher.js` has bugs (`SHELL_SCOPED_EVENTS` is undefined, and the `@console/sdk-Shared` import is wrongly cased).
 
-## 12. Demo and tests without the full stack
+## 12. Tests and the demo
 
-No Redis or Supabase needed. See `test/README.md`.
+The pipeline's test suite is described in `test/README.md`.
 
 ```bash
+pnpm test          # unit tests + webrtc transport test, no infrastructure needed (run before every commit)
+pnpm test:stack    # the whole pipeline against the running stack (sections 3-7), about 25 s
 pnpm demo:rtc      # http://localhost:4100: two clients, WebSocket/WebRTC switch, packet loss slider, kill-channel button
-pnpm test:rtc      # headless end-to-end transport test, both modes
 ```
+
+`pnpm test:stack` needs `SUPABASE_URL` and `SERVICE_ROLE_KEY` in the environment (section 5) so it can create its test users. Tests reported as **todo** are known gaps: they run, but do not fail the suite (section 13).
 
 ## 13. Stopping, cleaning up, troubleshooting
 
@@ -473,6 +476,8 @@ pnpm test:rtc      # headless end-to-end transport test, both modes
 - The API port is hardcoded to 3000.
 - Rooms, ghost timers and reconnect tokens live in the game-server main process, so restarting main loses them.
 - `supabase/config.toml`: `[inbucket]` is deprecated (use `[local_smtp]`), which is only a warning.
+- The game-server never tells the players already in a room that someone joined (`ROOM_PLAYER_JOINED`), although the shell expects it. This is a todo test in `test/stack/2-join.test.mjs`.
+- Messages are routed by user id only. A user who still has a seat in room A and connects to room B gets room A's events (`PLAYER_LEFT`, `MATCH_STATE_UPDATE`, `MATCH_ENDED`) on the room B socket. This is a todo test in `test/stack/4-reconnect-leave.test.mjs`. Until it is fixed, clients should ignore messages whose `roomId`/`matchId` is not their room.
 
 ## 14. Production notes
 

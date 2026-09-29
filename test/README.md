@@ -1,15 +1,48 @@
 # test/
 
-Tools for trying and checking the game-server's realtime transports (WebSocket and WebRTC DataChannel).
-They use the client SDK from the shell: `apps/shell/src/socket/socketManager.js` + `rtcTransport.js`.
+Tests for the game pipeline, plus a demo of the realtime transports (WebSocket and WebRTC DataChannel).
+The clients use the SDK from the shell: `apps/shell/src/socket/socketManager.js` + `rtcTransport.js`.
+Everything uses Node's built-in test runner; there are no extra dependencies.
 
-| | What | Run |
+| Command | What | Needs |
 |---|---|---|
-| `demo/` | Browser demo: two clients play tic-tac-toe; switch between WebSocket and WebRTC | `pnpm demo:rtc` |
-| `rtc-e2e.mjs` | Headless end-to-end test of the transport, no browser needed | `pnpm test:rtc` |
-| `fullstack-smoke.mjs` | One real match through the **whole stack** (local Supabase login → API → game-server → worker), two players on the shell SDK | `node test/fullstack-smoke.mjs` |
+| `pnpm test` | `test:unit` + `test:rtc`: run before every commit | Node 24, `pnpm install` |
+| `pnpm test:unit` | `unit/`: the pipeline's rules without any infrastructure (40 tests, about 1 s) | nothing |
+| `pnpm test:rtc` | `rtc-e2e.mjs`: the webrtc transport end to end (real DataChannels, both modes) | nothing |
+| `pnpm test:stack` | `stack/`: the whole pipeline through the real services (33 tests, about 25 s) | the running stack (`docs/SETUP.md` 3-7) |
+| `node test/fullstack-smoke.mjs` | one match on the full stack, printed step by step | the running stack |
+| `pnpm demo:rtc` | `demo/`: browser demo, two clients, transport switch | nothing |
 
-The demo and `rtc-e2e.mjs` need only Node 24 and `pnpm install`: no Redis, Supabase, API or worker process. `fullstack-smoke.mjs` needs the stack running; see `docs/SETUP.md` sections 7 and 8.
+## The test suite
+
+Tests marked **todo** describe behaviour the pipeline should have but does not yet. They run and are reported as `todo`, but do not fail the run. Remove the `todo` option when the feature lands.
+
+### `unit/`: no Redis, no Supabase, no processes
+
+| File | Checks |
+|---|---|
+| `errors.test.mjs` | every error code unique (`E####`), with a status and a message; clients only ever get `{code}` |
+| `catalog.test.mjs` | manifest rules (turnConfig for `sync_state`, tickConfig for `sync_tick`, player limits, uuid); broken versions skipped without breaking the catalog; latest version by semver; duplicate gameIds; plugin contract (E6005); the loader loads both example games and validates payloads |
+| `game-runtime.test.mjs` | tic-tac-toe in a `RoomRuntime`, as the worker runs it: initial state, a move, every refusal (E3007 out of turn / taken, E3006 payload, E3005 old sequence, E3003 not a player, E3004 after leaving), win, draw, forfeit, snapshot → restore; the tick fixture game (onTick, versions, actions) |
+| `handle-message.test.mjs` | the gate for client messages: >10KB E1009, bad json E1010, unknown command E1011, bad envelope E1012, host/phase rules E2005/E2006, refused actions answered as ACTION_RESULT, worker down E3002, strict per-socket order, RTC signaling refused in websocket mode (E8001/E8003/E8010) |
+| `transport.test.mjs` | `transport.json` is committed as websocket; defaults, merge, bad mode, `TRANSPORT_MODE`; the SDK's stale-update drop, snapshot, hold until MATCH_JOINED, rematch, E3005 swallowing, no signaling leaking to the game |
+
+`fixtures/games/tick-counter/` is a minimal real-time (`sync_tick`) game used by these tests. It has no imports, so it can live outside the workspace.
+
+### `stack/`: the real services
+
+Start the stack first (`docs/SETUP.md` 3-7), with `SUPABASE_URL` + `SERVICE_ROLE_KEY` set so the test users (alice, bob, carol, dave `@test.local`) are created. The files run one after another.
+
+| File | Checks |
+|---|---|
+| `1-api.test.mjs` | `/health`; 401 without login; create room (201, one-time ticket); 400 E5008 / 422 E6001; Idempotency-Key; 404 E2001 / E5006 |
+| `2-join.test.mjs` | handshake order; a ticket works once (E1003); bad upgrades (E1001/E1002/E1003); full room (E2002); rejoin before the match. **todo:** the host is told when a guest joins (`ROOM_PLAYER_JOINED`) |
+| `3-match.test.mjs` | start rules (E2005/E2007); MATCH_JOINED + initial state; a move; every refused action over the real pipeline; GET_MATCH snapshot; win, draw, no moves after the end (E2006); two matches at once stay apart |
+| `4-reconnect-leave.test.mjs` | resume with the reassumption token (snapshot, play on); token single use (E1004); short drop invisible (soft ghost); long drop → PLAYER_CONNECTION_LOST / RESTORED (takes ~10 s); LEAVE_MATCH and api leave → forfeit, no way back (E2004). **todo:** a socket only gets its own room's events |
+| `5-room-commands.test.mjs` | leave (guest 4002, host closes the room 4004); kick (host only, not self, 4003); no kick/delete during a match; delete → ROOM_CLOSED, room not joinable |
+| `6-transport.test.mjs` | a whole match with the shell SDK in **websocket** mode and in **webrtc** mode (switches `packages/config/transport.json` live and restores it): who carried what, channels opened, no fallbacks |
+
+Not covered yet (need process control): worker crash recovery, main process restart, multiple workers.
 
 ## The demo
 
