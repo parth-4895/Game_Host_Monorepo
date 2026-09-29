@@ -14,10 +14,18 @@ export class MessageDispatcher {
   }
 
   // returns false when the player has no open socket (message is dropped)
+  // a message of a room (data.roomId / data.matchId) only goes to a socket of that room: a user
+  // who still has a seat in room A (ghost, up to the afk window) but already plays in room B must
+  // not get A's events on B's socket. messages without a room (eg. ERROR) go to the user's socket
   sendTo(userId, type, data) {
     const ws = this.connectionRegistry.getSocketConnection(userId);
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       log.trace({ userId, type }, "not connected, message dropped");
+      return false;
+    }
+    const roomId = data?.roomId ?? data?.matchId;
+    if (roomId && ws.roomId !== roomId) {
+      log.debug({ userId, type, roomId, socketRoomId: ws.roomId }, "socket belongs to another room, message dropped");
       return false;
     }
     const message = JSON.stringify({ type, data });

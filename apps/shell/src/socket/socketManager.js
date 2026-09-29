@@ -48,6 +48,7 @@ class SocketManager {
     this.intentionalClose = false;
     this.pendingHandshakePayload = null;
     this._reconnectTimeoutId = null;
+    this.handshakeComplete = false; // HANDSHAKE_COMPLETE on the current socket (webrtc may start)
     this.rtc = webrtc
       ? new RtcTransport({ ...rtcOptions, sendWs: (msg) => this.#sendOverWs(msg), onMessage: (msg) => this.onMessage(msg, "rtc") })
       : null;
@@ -81,6 +82,18 @@ class SocketManager {
     this.reconnectionAttempt = 0;
     this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
+  // the player's transport choice, any time (also mid-match): true = add the webrtc channel
+  // (the server's transport mode must allow it), false = websocket only
+  setWebrtc(on) {
+    if (!this.rtc) return;
+    if (!on) {
+      this.rtc.disable();
+      return;
+    }
+    this.rtc.enable();
+    if (this.handshakeComplete) this.rtc.start();
+  }
+
   // sends a command envelope { type, sequence, timestamp, data }, queued while the socket is not open
   // SEND_ACTION uses the webrtc channel when it is up
   send(message) {
@@ -143,6 +156,7 @@ class SocketManager {
     // second argument: the transport it arrived on ("ws" | "rtc")
     this.onMessage(parsed, "ws");
     if (parsed?.type === "HANDSHAKE_COMPLETE") {
+      this.handshakeComplete = true;
       this.rtc?.start();
     }
   }
@@ -153,6 +167,7 @@ class SocketManager {
 
   #onClose(event) {
     this.ws = null;
+    this.handshakeComplete = false;
     // actions the channel had not settled go out again on the next socket (the server drops duplicates)
     const pending = this.rtc?.close() ?? [];
     this.sendQueue.unshift(...pending);

@@ -31,7 +31,11 @@ apps/game-server/games/flappy-duel -> ../../flappy-duel/backend     (symlink: re
 
 - **The server is authoritative.** The worker calls `onTick()` 30 times a second, and every player gets the new state (`MATCH_STATE_UPDATE`). A flap is a `SEND_ACTION { flap: true }`, and the plugin decides what it does. The browser only sends flaps and draws.
 - **Rendering:** states arrive about 30 times a second. `render.js` draws at 60 fps, 60 ms in the past, blending the two states around that moment so the birds and pipes move smoothly.
-- **Transport:** the client uses the platform SDK (`apps/shell/src/socket/socketManager.js`). It always uses the WebSocket, and adds the WebRTC DataChannel by itself when the game-server runs in webrtc mode (`packages/config/transport.json`). This is a real-time game, so **webrtc is the recommended mode** (`docs/SETUP.md` 9). The badge above the canvas shows which one is in use, plus the flap round trip.
+- **Transport, switchable per player:** the client uses the platform SDK (`apps/shell/src/socket/socketManager.js`). The **WebSocket | WebRTC** switch above the canvas picks how *your* flaps and states travel. It's remembered in the browser and can be flipped at any time, even mid-match (`socket.setWebrtc(on)`).
+  - WebSocket: everything over the WebSocket.
+  - WebRTC: flaps and states over a DataChannel; the WebSocket still carries the rest.
+
+  The badge next to it shows what is really in use: `on WebRTC`, `connecting WebRTC…`, `on WebSocket`, or `server: websocket only`. The last one means the game-server does not allow WebRTC; set `"mode": "webrtc"` in `packages/config/transport.json`, or start it with `TRANSPORT_MODE=webrtc`. This is a real-time game, so **WebRTC is recommended**.
 - **Sessions:** the frontend server gives each tab its own API session (kept in `sessionStorage`). Two tabs of one browser can therefore play as two different users.
 - **Reconnect:** after a dropped connection the SDK reconnects with the reassumption token from `HANDSHAKE_COMPLETE` and gets a snapshot. A dropped player's bird keeps flying (and crashes); leaving is a forfeit.
 
@@ -64,7 +68,7 @@ Open **http://localhost:4200** in two tabs (or two browsers or devices):
 2. Tab 2: **Bob**, then enter the code and **Join**. Tab 1 now says "Rival is here".
 3. Tab 1: **Start match**. Flap with Space, ↑, a click or a tap.
 
-For WebRTC, set `"mode": "webrtc"` in `packages/config/transport.json` (it applies to new rooms within a second). The badge turns green: **WebRTC**.
+To offer WebRTC, the game-server must allow it: `"mode": "webrtc"` in `packages/config/transport.json` (applies within a second), or start the game-server main with `TRANSPORT_MODE=webrtc`. Then each player picks **WebSocket** or **WebRTC** above the game. The badge shows `on WebRTC` in green once the channel is open.
 
 Options: `PORT` (4200), `HOST` (`0.0.0.0` for phones on the LAN; the game-server's `PUBLIC_WS_URL` must then be reachable from them too), `API_URL`.
 
@@ -78,6 +82,7 @@ pnpm test                           # includes them
 Verified end to end: two headless Chrome tabs log in as alice and bob, create and join a room, and play a full match through the real stack.
 - WebSocket mode: flap round trip 5–7 ms.
 - WebRTC mode: both channels open, all 604 state updates and 23 flaps over the DataChannel, 0 fallbacks.
+- Switching mid-match: alice flipped to WebSocket (channel closed, her states over the WebSocket) and back to WebRTC (a new channel) while bob stayed on WebRTC. The match went on uninterrupted, with no fallbacks counted.
 
 ## Making your own game like this
 

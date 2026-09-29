@@ -294,7 +294,14 @@ Three ways to switch:
 2. **`TRANSPORT_MODE=webrtc node src/index.js`**: an environment override until the next restart.
 3. **`TRANSPORT_CONFIG=/path/other.json`**: a different file per machine or environment.
 
-`/health` → `transport.mode` shows the active mode. A client can also opt out: `new SocketManager({ ..., webrtc: false })` never offers and stays on the WebSocket.
+`/health` → `transport.mode` shows the active mode.
+
+The server's mode is what is **allowed**. Each player can still choose, even mid-match:
+- `socket.setWebrtc(false)` closes the channel (the server is told) and uses only the WebSocket.
+- `socket.setWebrtc(true)` negotiates a channel again.
+- `rtcOptions: { enabled: false }` starts with WebRTC off; `webrtc: false` removes it completely.
+
+Flappy Duel has this as a WebSocket | WebRTC switch above the game.
 
 ### Which mode for which game
 
@@ -412,9 +419,10 @@ const socket = new SocketManager({
   onMessage: (message, via) => { /* via: "ws" | "rtc" */ },
   onStateChange: (state) => {},             // websocket: connecting | open | reconnecting | disconnected | idle
   webrtc: true,                             // default; the server's mode decides
-  rtcOptions: { onStateChange: (s) => {} }, // off | negotiating | ready | waiting-retry | disabled
+  rtcOptions: { enabled: true, onStateChange: (s) => {} }, // off | negotiating | ready | waiting-retry | disabled
 });
 socket.connect(null);
+socket.setWebrtc(false);                    // the player's switch, any time: websocket only / true: webrtc again
 socket.send({ type: "SEND_ACTION", sequence, timestamp: Date.now(),
               data: { actionId, sequence, payload } });   // over the channel when it is up
 ```
@@ -477,7 +485,6 @@ pnpm flappy        # http://localhost:4200: Flappy Duel, the example game (needs
 - The API port is hardcoded to 3000.
 - Rooms, ghost timers and reconnect tokens live in the game-server main process, so restarting main loses them.
 - `supabase/config.toml`: `[inbucket]` is deprecated (use `[local_smtp]`), which is only a warning.
-- Messages are routed by user id only. A user who still has a seat in room A and connects to room B gets room A's events (`PLAYER_LEFT`, `MATCH_STATE_UPDATE`, `MATCH_ENDED`) on the room B socket. This is a todo test in `test/stack/4-reconnect-leave.test.mjs`. Until it is fixed, clients should ignore messages whose `roomId`/`matchId` is not their room.
 
 ## 14. Production notes
 

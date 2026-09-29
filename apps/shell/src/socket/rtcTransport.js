@@ -58,6 +58,7 @@ class RtcTransport {
     retryDelaysMs = DefaultRetryDelaysMs,
     maxBufferedBytes = DefaultMaxBufferedBytes,
     joinHoldMs = DefaultJoinHoldMs,
+    enabled = true, // false: never offer until enable() (the player chose the websocket)
   }) {
     if (typeof sendWs !== "function" || typeof onMessage !== "function") {
       throw new Error("[rtcTransport]: sendWs and onMessage should be callback functions");
@@ -74,6 +75,7 @@ class RtcTransport {
     this.maxBufferedBytes = maxBufferedBytes;
     this.joinHoldMs = joinHoldMs;
 
+    this.enabled = enabled;
     this.state = PeerConnection ? rtcStateConstants.OFF : rtcStateConstants.DISABLED;
     this.pc = null;
     this.dc = null;
@@ -98,7 +100,7 @@ class RtcTransport {
 
   // call once the websocket handshake is complete (HANDSHAKE_COMPLETE)
   async start() {
-    if (this.state === rtcStateConstants.DISABLED) return;
+    if (!this.enabled || this.state === rtcStateConstants.DISABLED) return;
     if (this.state === rtcStateConstants.NEGOTIATING || this.state === rtcStateConstants.READY) return;
     this.#clearRetry();
     this.#setState(rtcStateConstants.NEGOTIATING);
@@ -190,6 +192,29 @@ class RtcTransport {
     return pending;
   }
 
+  // the player switches webrtc on: the caller starts it once the websocket handshake is done
+  enable() {
+    this.enabled = true;
+    this.retryAttempt = 0;
+    // refused before (server in websocket mode)? its mode may have changed: offer again
+    if (this.state === rtcStateConstants.DISABLED && this.PeerConnection) this.#setState(rtcStateConstants.OFF);
+  }
+
+  // the player switches to the websocket only: channel closed (the server is told),
+  // unsettled actions go over the websocket, no renegotiation until enable()
+  disable() {
+    this.enabled = false;
+    this.#clearRetry();
+    this.retryAttempt = 0;
+    if (this.pc) {
+      // tell the server first, so it does not count the closing channel as a failure (fallback)
+      this.sendWs(envelope("RTC_CLOSE", {}));
+      this.#teardown();
+    }
+    this.#flushActionsToWs();
+    if (this.state !== rtcStateConstants.DISABLED) this.#setState(rtcStateConstants.OFF);
+  }
+
   // the page came back to the foreground (mobile): the channel usually died in the background
   resume() {
     if (this.state === rtcStateConstants.WAITING_RETRY || this.state === rtcStateConstants.OFF) {
@@ -262,7 +287,7 @@ class RtcTransport {
   }
 
   #scheduleRetry() {
-    if (this.retryAttempt >= this.retryDelaysMs.length) {
+    if (!this.enabled || this.retryAttempt >= this.retryDelaysMs.length) {
       this.#setState(rtcStateConstants.OFF);
       return;
     }

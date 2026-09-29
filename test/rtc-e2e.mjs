@@ -180,12 +180,16 @@ if ((process.argv[2] ?? "webrtc") === "websocket") {
   dispatcher.sendTo("u1", "MATCH_STATE_UPDATE", { matchId: "room1", sequence: 1, snapshot: true, gameState: {}, events: [], timestamp: 0 });
   await wait(200);
   check(states().length === n0 + 1, "snapshot always applied");
-  dispatcher.sendTo("u1", "MATCH_STATE_UPDATE", { matchId: "room2", sequence: 0, gameState: {}, events: [], timestamp: 0 }); // channel
+  // a rematch in the same room: the new match's first state (channel) overtakes its MATCH_JOINED (websocket)
+  dispatcher.sendTo("u1", "MATCH_ENDED", { matchId: "room1", reason: "completed" });
   await wait(100);
-  dispatcher.sendTo("u1", "MATCH_JOINED", { matchId: "room2", roomCode: "room2" }); // websocket
-  await until(() => received.some((m) => m.data?.matchId === "room2" && m.type === "MATCH_STATE_UPDATE"), 2000, "held state");
-  const i1 = received.findIndex((m) => m.type === "MATCH_JOINED" && m.data.matchId === "room2");
-  const i2 = received.findIndex((m) => m.type === "MATCH_STATE_UPDATE" && m.data.matchId === "room2");
+  const mark = received.length;
+  dispatcher.sendTo("u1", "MATCH_STATE_UPDATE", { matchId: "room1", sequence: 0, gameState: { rematch: true }, events: [], timestamp: 0 }); // channel
+  await wait(100);
+  dispatcher.sendTo("u1", "MATCH_JOINED", { matchId: "room1", roomCode: "room1" }); // websocket
+  await until(() => received.slice(mark).some((m) => m.type === "MATCH_STATE_UPDATE" && m.data.gameState.rematch), 2000, "held state");
+  const i1 = received.findIndex((m, k) => k >= mark && m.type === "MATCH_JOINED");
+  const i2 = received.findIndex((m, k) => k >= mark && m.type === "MATCH_STATE_UPDATE" && m.data.gameState.rematch);
   check(i1 !== -1 && i1 < i2, "state that overtook MATCH_JOINED is held until MATCH_JOINED");
 
   // 5. channel killed by the server -> fallback, websocket, renegotiation

@@ -94,6 +94,7 @@ The channel is unordered with no retransmits. The following keeps games correct 
 | A state update overtakes MATCH_JOINED (which uses the WebSocket) | client SDK | Held until MATCH_JOINED arrives (at most 1 s). |
 | The final state update of a turn is lost | server FastPath | Reliable tail: when no newer update follows within `reliableTailMs` (250 ms), the last one is sent again over the WebSocket. Tick games never trigger it. |
 | The socket closes with a move not yet settled | client SDK | The move is sent again on the next socket; the server drops it if it was already applied. |
+| The player switches to WebSocket mid-match (`setWebrtc(false)`) | client SDK | RTC_CLOSE first (the server does not count it as a fallback), then the channel closes; unsettled moves go over the WebSocket. `setWebrtc(true)` negotiates a new channel. |
 
 ## R6. Fallback
 
