@@ -37,6 +37,20 @@ async function main() {
   const httpServer = app.listen(config.PORT, () => {
     log.info({ port: config.PORT }, "api listening");
   });
+
+  async function shutdown(signal) {
+    log.info({ signal }, "shutting down");
+    httpServer.close();
+    try {
+      await deps.gameCommands.stop();
+      await deps.pool.end();
+    } finally {
+      deps.redis.disconnect();
+      process.exit(0);
+    }
+  }
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 main().catch((err) => {
   log.fail(err, "api could not start", {}, "fatal");
