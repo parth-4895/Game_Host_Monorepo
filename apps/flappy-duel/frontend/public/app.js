@@ -126,8 +126,20 @@ for (const b of document.querySelectorAll("#transport button")) {
 }
 let game = null; // { roomId, socket, room, match, seq, sentAt, ended, connection }
 
-function enterRoom(roomId, wsAuthUrl) {
+// STUN/TURN for the WebRTC channel, from the frontend server (TURN credentials are short-lived)
+async function iceConfig() {
+  try {
+    const res = await fetch("/ice", { headers: { "x-session": session?.session ?? "", "x-user": session?.user.id ?? "" } });
+    if (res.ok) return await res.json();
+  } catch {
+    // fall back to the sdk default (a public STUN server)
+  }
+  return null;
+}
+
+async function enterRoom(roomId, wsAuthUrl) {
   leaveGame();
+  const ice = await iceConfig();
   const wsBase = wsAuthUrl.slice(0, wsAuthUrl.indexOf("/ws?"));
   game = { roomId, wsBase, room: null, match: null, seq: 0, sentAt: new Map(), ended: null, connection: "" };
   game.socket = new SocketManager({
@@ -137,7 +149,11 @@ function enterRoom(roomId, wsAuthUrl) {
       if (!game) return;
       game.connection = state === "open" ? "" : state === "reconnecting" ? "reconnecting…" : state === "disconnected" ? "connection lost" : "";
     },
-    rtcOptions: { enabled: transportChoice === "webrtc", onStateChange: () => updateBadges() },
+    rtcOptions: {
+      enabled: transportChoice === "webrtc",
+      onStateChange: () => updateBadges(),
+      ...(ice ? { iceServers: ice.iceServers, rtcConfig: { iceTransportPolicy: ice.iceTransportPolicy } } : {}),
+    },
   });
   game.socket.connect(null);
   renderer.reset();
@@ -237,9 +253,17 @@ function onMessage(msg, via) {
     case "PLAYER_CONNECTION_RESTORED":
       game.rivalAway = false;
       break;
-    case "DISCONNECTED":
-      game.ended = { title: "Disconnected", text: "Could not reconnect to the game-server." };
+    case "DISCONNECTED": {
+      // the sdk does not reconnect after a close the server did on purpose
+      const why = {
+        replaced: ["Opened elsewhere", "This account joined a game in another tab or browser, so this one was closed."],
+        left: ["You left", "You left this match."],
+        kicked: ["Removed", "You were removed from the room."],
+        room_closed: ["Room closed", "The room was closed."],
+      }[data?.reason] ?? ["Disconnected", "Could not reconnect to the game-server."];
+      game.ended ??= { title: why[0], text: why[1] };
       break;
+    }
     case "ERROR":
       game.error = explain(data.code);
       setTimeout(() => game && (game.error = null), 2500);
@@ -325,4 +349,15 @@ requestAnimationFrame(loop);
 show(session ? "lobby" : "login");
 
 // read-only hooks for automated browser tests and debugging in the console
-window.flappyDebug = { state: () => renderer.latest(), game: () => game && { roomId: game.roomId, rtc: game.socket.rtc?.state, via: game.via, ping: game.ping, choice: transportChoice }, flap };
+window.flappyDebug = { state: () => renderer.latest(), game: () => game && { roomId: game.roomId, rtc: game.socket.rtc?.state, via: game.via, ping: game.ping, choice: transportChoice }, flap,
+  // the WebRTC path in use: local/remote candidate types of the selected pair ("relay" = through TURN)
+  path: async () => {
+    const pc = game?.socket.rtc?.pc;
+    if (!pc) return null;
+    const stats = [...(await pc.getStats()).values()];
+    const pair = stats.find((s) => s.type === "candidate-pair" && s.nominated && s.state === "succeeded") ?? stats.find((s) => s.type === "candidate-pair" && s.state === "succeeded");
+    const cand = (id) => stats.find((s) => s.id === id);
+    const config = pc.getConfiguration();
+    const locals = [...new Set(stats.filter((s) => s.type === "local-candidate").map((s) => s.candidateType))];
+    return { policy: config.iceTransportPolicy, localCandidates: locals, ...(pair ? { local: cand(pair.localCandidateId)?.candidateType, remote: cand(pair.remoteCandidateId)?.candidateType, rttMs: pair.currentRoundTripTime * 1000 } : {}) };
+  } };

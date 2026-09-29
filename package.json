@@ -7,7 +7,7 @@
     "test": "pnpm test:unit && pnpm test:rtc",
     "test:unit": "LOG_LEVEL=silent node --test \"test/unit/*.test.mjs\" \"apps/flappy-duel/test/*.test.mjs\"",
     "test:rtc": "LOG_LEVEL=silent node test/rtc-e2e.mjs && LOG_LEVEL=silent node test/rtc-e2e.mjs websocket",
-    "test:stack": "LOG_LEVEL=silent node --test --test-concurrency=1 \"test/stack/*.test.mjs\"",
+    "test:stack": "LOG_LEVEL=silent node --test --test-concurrency=1 --test-timeout=60000 \"test/stack/*.test.mjs\"",
     "error": "node packages/errors/explain.js",
     "demo:rtc": "node test/demo/server.mjs",
     "flappy": "node apps/flappy-duel/frontend/server.mjs"

@@ -9,6 +9,16 @@ const connectionStateConstants = {
   RECONNECTING: "reconnecting",
 };
 
+// the game-server closed the socket on purpose: reconnecting would be wrong
+//   4001 replaced (the same user connected somewhere else: reconnecting would kick that one,
+//        which reconnects and kicks this one, forever), 4002 left, 4003 kicked, 4004 room closed
+const FinalCloseCodes = {
+  4001: "replaced",
+  4002: "left",
+  4003: "kicked",
+  4004: "room_closed",
+};
+
 const DefaulMaxReconnectAttempt = 5;
 const DefaultBaseBackoffMs = 1000;
 const DefaulMaxBackoffMs = 30000;
@@ -176,6 +186,17 @@ class SocketManager {
       this.intentionalClose = false;
       return;
     }
+    const finalReason = FinalCloseCodes[event?.code];
+    if (finalReason) {
+      this.sendQueue = [];
+      this.#_setConnectionstate(connectionStateConstants.DISCONNECTED);
+      this.onMessage({
+        __internal: true,
+        type: "DISCONNECTED",
+        data: { canReconnect: false, reason: finalReason, code: event.code },
+      });
+      return;
+    }
     this.#_setConnectionstate(connectionStateConstants.RECONNECTING);
     this.#scheduleRestart();
   }
@@ -218,7 +239,7 @@ class SocketManager {
     this.onMessage({
       __internal: true,
       type: "DISCONNECTED",
-      data: { canReconnect: false },
+      data: { canReconnect: false, reason: "unreachable" },
     });
   }
 

@@ -10,6 +10,7 @@ Everything uses Node's built-in test runner; there are no extra dependencies.
 | `pnpm test:unit` | `unit/` + `apps/flappy-duel/test/`: the pipeline's and the example game's rules without any infrastructure (55 tests, about 1 s) | nothing |
 | `pnpm test:rtc` | `rtc-e2e.mjs`: the webrtc transport end to end (real DataChannels, both modes) | nothing |
 | `pnpm test:stack` | `stack/`: the whole pipeline through the real services (34 tests, about 25 s) | the running stack (`docs/SETUP.md` 3-7) |
+| `node test/turn-check.mjs` | a STUN/TURN server: headless Chrome relay-only through TURN to the real transport (`docs/SETUP.md` 15d) | a TURN server (`TURN_URL`, `TURN_SECRET`), Chrome |
 | `node test/fullstack-smoke.mjs` | one match on the full stack, printed step by step | the running stack |
 | `pnpm demo:rtc` | `demo/`: browser demo, two clients, transport switch | nothing |
 
