@@ -149,6 +149,7 @@ hard_ghost ──(30s AFK)──────────────────
 | `E5xxx` | room commands (api → stream → game-server) |
 | `E6xxx` | games, plugins & catalog |
 | `E7xxx` | redis / data layer |
+| `E8xxx` | webrtc transport |
 | `E9001` | anything not in the catalog |
 
 - **How errors are thrown:** code throws `new AppError(Errors.ROOM_NOT_FOUND, { roomId })`. The error's `message` is just the code (`E2001`), and `details` holds the context for the logs.
@@ -176,6 +177,25 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
   - `reconnect` — every ghost transition.
   - `commands` / `api-commands` — every stream command.
   - `dispatcher` (`trace`) — every outgoing message.
+
+---
+
+## 3.11 Transport: WebSocket or WebRTC
+
+`packages/config/transport.json` (`mode`, or the `TRANSPORT_MODE` env var) picks the protocol for game data. The full guide, with setup steps, the signaling sequence, the client code and production steps, is in **`docs/Game_Server_Setup_and_WebRTC.docx`**, Part B.
+
+- **`websocket`** (the default) sends everything over the WebSocket. RTC offers are refused with `E8001`, and the native library is never loaded.
+- **`webrtc`** keeps the WebSocket for control and reliable messages, and adds an unordered, no-retransmit DataChannel. Players negotiate it over their authenticated socket (`RTC_OFFER` → `RTC_ANSWER` / `RTC_ICE_CANDIDATE` → `RTC_READY`).
+  - `webrtc.fastMessages` (default `MATCH_STATE_UPDATE`) go out over the channel.
+  - `webrtc.inboundMessages` (default `SEND_ACTION`) are accepted over it. They run through the normal `HandleMessage` checks and share the same per-player ordering as the socket.
+- **Fallback:** a timeout, a failed ICE connection or a closed channel sends `RTC_FALLBACK {code}`, and everything continues over the WebSocket.
+- **Live switching:** the file is watched, so a change applies to new offers within about a second. Channels that are already open keep running.
+- **Code:** all of it lives in `apps/game-server/src/transports/`. The existing pipeline only has three optional hooks: `MessageDispatcher` fastPath, `HandleMessage` extraCommands, and `ConnectionManager` onSocketClosed.
+- **Library:** `node-datachannel` is an optional dependency.
+- **Debugging:**
+  - log modules `rtc` and `transport`;
+  - codes `E8001`–`E8010`;
+  - `/health` → `transport` (mode, openChannels, offers, opened, fallbacks, fastOut/fastIn/fallbackOut).
 
 ---
 
@@ -222,6 +242,11 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 | `workers/WorkerRouter.js` | N | Main → worker: `assignRoom(restore?)`, `forwardAction`, `playerStatus`, `getSnapshot`, `endRoom`. |
 | `workers/WorkerResultReceiver.js` | N | Worker → main: `ACTION_RESULT`, `ROOM_EVENTS` (per-player views), `MATCH_ENDED`. |
 | `workers/WorkerHealthMonitor.js` | R | Heartbeats and down detection, `LOADING`/`LOADED`, room restore, status resend, `server_error` endings. |
+| `transports/index.js` | N | `createRealtimeTransport`: transport config + RtcManager + FastPath. |
+| `transports/transportConfig.js` | N | Reads and watches `packages/config/transport.json` (mode, webrtc settings). |
+| `transports/webrtc/RtcManager.js` | N | One WebRTC peer per player socket: answer, ICE, DataChannel, timeout, fallback, stats. |
+| `transports/webrtc/FastPath.js` | N | Sends the listed message types over the open DataChannel, otherwise lets the WebSocket send them. |
+| `transports/webrtc/rtcCommands.js` | N | `RTC_OFFER` / `RTC_ICE_CANDIDATE` / `RTC_CLOSE` with their own Zod schemas. |
 | `workers/workerTimings.js` | N | Check 1s, down after 3s, recovery timeout 30s, max 2 restores per room. |
 | **plugins/ and catalog** | | |
 | `plugins/GameLoader.js` | N | Loads `games/<folder>/<version>/server/index.js` once per version and wraps its `actionSchema`. |
@@ -246,6 +271,7 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 | `errors/AppError.js`, `errors/index.js` | N | `AppError` (message = code), `toAppError`, `describeError`, `statusOf`. |
 | `errors/explain.js` | N | `pnpm error <code>` CLI. |
 | `observability/logger.js`, `observability/index.js` | R | Pino loggers per module, `logging.json` control with live reload, error serializer (code, or everything at debug). |
+| `config/transport.json` | N | **The protocol switch**: `websocket` or `webrtc`, plus the webrtc settings. |
 | `config/logging.json` | N | **The logging switch**: global level, per module levels, pretty/json. |
 | `data/redis/gameCommandStreams.js` | N | Stream and key names shared by the API and game-server, limits, `fieldsToObject`. |
 | `data/dbAcessScripts/redisClient.js` | N | `createRedisClient(url, name)` with error logging. |
@@ -410,4 +436,7 @@ cd apps/api && pnpm start                                       # needs Supabase
 | `ddd8e8f` | API ↔ game-server Redis Streams room commands |
 | `48ff38f` | Heartbeat, soft/hard ghost, reconnect, leaving a match |
 | `fc1e6f3` | Worker crash recovery (snapshots, restore) + this document |
-| *(pending)* | Central error catalog + Pino logging with the live switch file |
+| `49cb0a3` | Central error catalog + Pino logging with the live switch file |
+| `0c1cded` | API graceful shutdown; stop logging secrets in dev auth |
+| `bd9c5fe` | Switchable WebRTC DataChannel transport |
+| *(this)* | Setup + WebRTC guide (`docs/Game_Server_Setup_and_WebRTC.docx`) |
