@@ -7,9 +7,10 @@ Everything uses Node's built-in test runner; there are no extra dependencies.
 | Command | What | Needs |
 |---|---|---|
 | `pnpm test` | `test:unit` + `test:rtc`: run before every commit | Node 24, `pnpm install` |
-| `pnpm test:unit` | `unit/` + `apps/flappy-duel/test/`: the pipeline's and the example game's rules without any infrastructure (55 tests, about 1 s) | nothing |
+| `pnpm test:unit` | `unit/` + `apps/flappy-duel/test/`: the pipeline's and the example game's rules without any infrastructure (66 tests, about 1 s) | nothing |
 | `pnpm test:rtc` | `rtc-e2e.mjs`: the webrtc transport end to end (real DataChannels, both modes) | nothing |
 | `pnpm test:stack` | `stack/`: the whole pipeline through the real services (34 tests, about 25 s) | the running stack (`docs/SETUP.md` 3-7) |
+| `node test/shell-iframe-check.mjs` | the intended flow in real browsers: two shell tabs, Flappy Duel in their iframes, one on WebRTC and one on WebSocket, a full match (`docs/SHELL_HOST.md`) | the stack, `pnpm shell`, `pnpm flappy`, Chrome |
 | `node test/turn-check.mjs` | a STUN/TURN server: headless Chrome relay-only through TURN to the real transport (`docs/SETUP.md` 15d) | a TURN server (`TURN_URL`, `TURN_SECRET`), Chrome |
 | `node test/fullstack-smoke.mjs` | one match on the full stack, printed step by step | the running stack |
 | `pnpm demo:rtc` | `demo/`: browser demo, two clients, transport switch | nothing |
@@ -22,6 +23,7 @@ Tests marked **todo** describe behaviour the pipeline should have but does not y
 
 | File | Checks |
 |---|---|
+| `shell-host.test.mjs` | the shell host's bridge (`GameSession`): handshake binding (origin, frame token), SDK commands → api/socket → replies, server messages → SDK events, errors, room filtering; every reply and event checked against the SDK's own schemas |
 | `dispatcher.test.mjs` | messages reach the user's socket; a room's messages only a socket of that room (no cross-room leak); ERROR without a room still arrives |
 | `errors.test.mjs` | every error code unique (`E####`), with a status and a message; clients only ever get `{code}` |
 | `catalog.test.mjs` | manifest rules (turnConfig for `sync_state`, tickConfig for `sync_tick`, player limits, uuid); broken versions skipped without breaking the catalog; latest version by semver; duplicate gameIds; plugin contract (E6005); the loader loads both example games and validates payloads |

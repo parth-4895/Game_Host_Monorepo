@@ -2,18 +2,24 @@
 
 A two-player Flappy Bird built on the game platform. Both birds fly the same course of pipes; each bird is flapped by its own player. The last bird flying wins.
 
-This folder is the reference for building a real game on the platform. It shows how the pieces split:
+This folder is the reference for building a real game on the platform. The game plays inside the platform shell's iframe and talks to the platform only through **ConsoleSDK**.
 
 ```
 apps/flappy-duel/
-├── backend/1.0.0/            THE GAME (server side): run by the game-server's worker
+├── backend/1.0.0/            THE GAME'S SERVER SIDE: run by the game-server's worker
 │   ├── manifest.json         sync_tick, 30 ticks/s, 2 players
-│   └── server/index.js       physics, pipes, scoring, win rules (a pure game plugin)
-├── frontend/                 THE CLIENT: what the players open in the browser
-│   ├── server.mjs            small web server: serves the page, forwards /api to the platform api
-│   └── public/               index.html, app.js (screens, network), render.js (canvas), style.css
+│   └── server/
+│       ├── index.js          physics, pipes, scoring, win rules (a pure game plugin)
+│       └── world.js          the world's constants, shared with the client
+├── client/                   THE GAME'S CLIENT: the page the shell loads in its iframe
+│   ├── index.html
+│   └── src/
+│       ├── main.js           ConsoleSDK: rooms, match, flaps (SEND_ACTION), events
+│       ├── render.js         canvas, interpolated between server states
+│       └── style.css
+├── vite.config.js            serves / builds the client (port 4201)
 ├── test/backend.test.mjs     the game rules, loaded the way the worker loads them
-└── package.json              workspace package (zod, game-plugin-sdk for the backend)
+└── package.json              workspace app: zod + game-plugin-sdk (backend), @console/sdk + vite (client)
 
 apps/game-server/games/flappy-duel -> ../../flappy-duel/backend     (symlink: registers the game)
 ```
@@ -21,23 +27,20 @@ apps/game-server/games/flappy-duel -> ../../flappy-duel/backend     (symlink: re
 ## How it runs
 
 ```
- browser (app.js)                       frontend/server.mjs :4200              platform api :3000
-   login, create room, ticket  ───────▶  /session/*, /api/* proxy  ─────────▶  Supabase auth, Redis stream
-                                                                               └▶ game-server creates the room
- browser  ═══ websocket (+ WebRTC DataChannel in webrtc mode) ═══▶  game-server main :3001
-   SEND_ACTION {flap:true}                                            │ redis bus
-   ◀── MATCH_STATE_UPDATE ×30/s  ◀────────────────────────────────── game worker: FlappyDuel.onTick()
+ client/ (iframe) ──ConsoleSDK──▶ shell host (apps/shell) ──REST──▶ platform api :3000
+                                      │                               login, rooms, tickets
+                                      └──websocket (+ WebRTC)──▶ game-server :3001 ──bus──▶ worker: backend/
+   sdk.sendAction("flap", {flap: true}, seq)        ─▶ SEND_ACTION
+   sdk.on("MATCH_STATE_UPDATE") ×30/s               ◀─ the worker's FlappyDuel.onTick()
 ```
 
-- **The server is authoritative.** The worker calls `onTick()` 30 times a second, and every player gets the new state (`MATCH_STATE_UPDATE`). A flap is a `SEND_ACTION { flap: true }`, and the plugin decides what it does. The browser only sends flaps and draws.
-- **Rendering:** states arrive about 30 times a second. `render.js` draws at 60 fps, 60 ms in the past, blending the two states around that moment so the birds and pipes move smoothly.
-- **Transport, switchable per player:** the client uses the platform SDK (`apps/shell/src/socket/socketManager.js`). The **WebSocket | WebRTC** switch above the canvas picks how *your* flaps and states travel. It's remembered in the browser and can be flipped at any time, even mid-match (`socket.setWebrtc(on)`).
-  - WebSocket: everything over the WebSocket.
-  - WebRTC: flaps and states over a DataChannel; the WebSocket still carries the rest.
-
-  The badge next to it shows what is really in use: `on WebRTC`, `connecting WebRTC…`, `on WebSocket`, or `server: websocket only`. The last one means the game-server does not allow WebRTC; set `"mode": "webrtc"` in `packages/config/transport.json`, or start it with `TRANSPORT_MODE=webrtc`. This is a real-time game, so **WebRTC is recommended**.
-- **Sessions:** the frontend server gives each tab its own API session (kept in `sessionStorage`). Two tabs of one browser can therefore play as two different users.
-- **Reconnect:** after a dropped connection the SDK reconnects with the reassumption token from `HANDSHAKE_COMPLETE` and gets a snapshot. A dropped player's bird keeps flying (and crashes); leaving is a forfeit.
+- **The server is authoritative.** The worker calls `onTick()` 30 times a second, and every player gets the new state. A flap is a `SEND_ACTION`; the plugin decides what it does.
+- **The client only uses ConsoleSDK:**
+  - `createRoom`, `joinRoom`, `getRoomState`, `startMatch`, `sendAction`, `leaveRoom`
+  - the events `ROOM_STATE_UPDATE`, `MATCH_JOINED` (with the initial state), `MATCH_STATE_UPDATE`, `MATCH_ENDED`, `DISCONNECTED`, …
+  - no login, no API calls, no socket
+- **The shell** (see `docs/SHELL_HOST.md`) does the login, the rooms and the connection. It also has the **WebSocket | WebRTC** switch: each player picks how their flaps and states travel, any time, even mid-match. WebRTC is recommended for this real-time game; the game-server must allow it (`transport.json` `"mode": "webrtc"`, or `TRANSPORT_MODE=webrtc`).
+- **Rendering:** `render.js` draws at 60 fps, 60 ms in the past, blending the two server states around that moment so birds and pipes move smoothly. The wing flaps while a bird is rising fast.
 
 ## Rules (backend/1.0.0/server/index.js)
 
@@ -53,46 +56,42 @@ The course comes from a seeded random generator stored in the game state. The pl
 
 ## Run it
 
-The platform stack must be running (`docs/SETUP.md` sections 3-7). Then:
+With the platform stack running (`docs/SETUP.md` 3-7):
 
 ```bash
-cd apps/game-server && pnpm build:catalog      # once: adds Flappy Duel to the catalog
-# restart the game worker and main so they load the new catalog
-
-# the frontend server (SUPABASE_URL + SERVICE_ROLE_KEY enable the one-click dev logins)
-pnpm flappy                                     # = node apps/flappy-duel/frontend/server.mjs
+cd apps/game-server && pnpm build:catalog      # once: adds Flappy Duel (restart worker + main)
+. ~/gp-local.env                               # dev logins (SUPABASE_URL, SERVICE_ROLE_KEY)
+pnpm shell                                     # the platform shell -> http://localhost:5180/host.html
+pnpm flappy                                    # this game's client -> http://localhost:4201 (loaded by the shell)
 ```
 
-Open **http://localhost:4200** in two tabs (or two browsers or devices):
-1. Tab 1: **Alice**, then **Create a room**. It shows the room code.
-2. Tab 2: **Bob**, then enter the code and **Join**. Tab 1 now says "Rival is here".
-3. Tab 1: **Start match**. Flap with Space, ↑, a click or a tap.
+Open **http://localhost:5180/host.html** in two browsers (or a normal and a private window):
+1. Log in (**Alice** / **Bob**) and press **Play** on Flappy Duel.
+2. Player 1: **Create a room**. The room code shows above the game.
+3. Player 2: enter the code and **Join**. Player 1 now sees "Rival is here" and presses **Start match**.
+4. Flap with Space, ↑, a click or a tap.
 
-To offer WebRTC, the game-server must allow it: `"mode": "webrtc"` in `packages/config/transport.json` (applies within a second), or start the game-server main with `TRANSPORT_MODE=webrtc`. Then each player picks **WebSocket** or **WebRTC** above the game. The badge shows `on WebRTC` in green once the channel is open.
-
-STUN/TURN for players behind strict NATs is covered in `docs/SETUP.md` 15. The frontend server hands each logged-in tab its ICE servers and short-lived TURN credentials (`GET /ice`):
-
-```bash
-TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret pnpm flappy     # + FORCE_TURN=1: relay only
-```
-
-Options: `PORT` (4200), `HOST` (`0.0.0.0` for phones on the LAN; the game-server's `PUBLIC_WS_URL` must then be reachable from them too), `API_URL`.
+Opening `http://localhost:4201` directly shows "Open Flappy Duel from the Game Portal": the game needs the shell.
 
 ## Tests
 
 ```bash
-pnpm --filter flappy-duel test      # the rules: physics, scoring, win/draw/forfeit, determinism, restore
-pnpm test                           # includes them
+pnpm --filter flappy-duel test         # the rules: physics, scoring, win/draw/forfeit, determinism, restore
+pnpm test                              # includes them
+node test/shell-iframe-check.mjs       # the whole flow in real browsers (shell + this client + the stack)
 ```
 
-Verified end to end: two headless Chrome tabs log in as alice and bob, create and join a room, and play a full match through the real stack.
-- WebSocket mode: flap round trip 5–7 ms.
-- WebRTC mode: both channels open, all 604 state updates and 23 flaps over the DataChannel, 0 fallbacks.
-- Switching mid-match: alice flipped to WebSocket (channel closed, her states over the WebSocket) and back to WebRTC (a new channel) while bob stayed on WebRTC. The match went on uninterrupted, with no fallbacks counted.
+Verified end to end:
+- **Inside the shell:** two Chrome tabs as two players, the room created and joined from inside the iframe, a full match. Player A was on WebRTC and player B on the WebSocket in the same match, with flap round trips of 6–10 ms. The right player won, and "Back to lobby" left the room.
+- **Earlier, the transport on its own:**
+  - all 604 states and 23 flaps over the DataChannel, with 0 fallbacks
+  - switching mid-match
+  - relay-only through a TURN server
 
 ## Making your own game like this
 
-1. Copy the folder layout: `backend/<version>/manifest.json` + `server/index.js`, and a `package.json` with `zod` and `game-plugin-sdk`.
-2. Link it in: `ln -s ../../<your-game>/backend apps/game-server/games/<your-game>`, then `pnpm install` and `pnpm build:catalog`.
-3. Write the frontend against the API (`/api/rooms`, `/api/rooms/:id/ticket`) and the SDK (`SocketManager`). `frontend/public/app.js` is a complete example: screens, the 202 polling, reconnect, error codes.
-4. Test the rules like `test/backend.test.mjs`: through the catalog and a `RoomRuntime`, as the worker runs them.
+1. **Server side:** `backend/<version>/manifest.json` + `server/index.js` (a pure plugin; `docs/SETUP.md` 10), and a `package.json` with `zod` and `game-plugin-sdk`.
+2. **Register it:** `ln -s ../../<your-game>/backend apps/game-server/games/<your-game>`, then `pnpm install` and `pnpm build:catalog`.
+3. **Client:** a page using `new ConsoleSDK(<gameId>)`. Wait for `sdk.ready()`, then use the room/match commands and events as `client/src/main.js` does. Define `process.env.NODE_ENV` in its bundler (see `vite.config.js`).
+4. **Add it to the shell:** an entry in `apps/shell/src/host/games.js` (the catalog `gameId` and the client's URL).
+5. **Test the rules** like `test/backend.test.mjs`, through the catalog and a `RoomRuntime` as the worker runs them.

@@ -18,7 +18,9 @@ const OUT = process.argv[2] ?? path.join(REPO, "docs/Game_Server_Setup_and_WebRT
 const clean = (s) => s.replace(/\s?↔\s?/g, " <-> ");
 const setup = clean(fs.readFileSync(path.join(REPO, "docs/SETUP.md"), "utf8"));
 const appendix = clean(fs.readFileSync(path.join(REPO, "docs/WEBRTC_TRANSPORT.md"), "utf8"))
-  .replace(/^# .*/, "# Appendix: the WebRTC transport in detail");
+  .replace(/^# .*/, "# Appendix A: the WebRTC transport in detail");
+const shellAppendix = clean(fs.readFileSync(path.join(REPO, "docs/SHELL_HOST.md"), "utf8"))
+  .replace(/^# .*/, "# Appendix B: the shell host (games in an iframe)");
 
 const PAGE_W = 11906, MARGIN = 1000, CONTENT_W = PAGE_W - 2 * MARGIN; // A4
 const FONT = "Calibri", MONO = "Consolas";
@@ -188,8 +190,8 @@ const titlePage = [
   ...[
     "Sections 1–8 set up and verify the whole platform on one machine: Docker, Redis, local Supabase, configuration, the game catalog, the three processes, and a full-stack smoke test.",
     "Section 9 explains the two realtime transports, how to switch between them, and which one fits which kind of game. Section 10 adds a turn-based or real-time game step by step, and section 11 shows the client SDK.",
-    "Sections 12–14 cover the demo and tests, troubleshooting and known issues, and production notes. The appendix is the detailed reference for the WebRTC transport: design, message flow, reliability on a lossy channel, fallback, debugging and test results.",
-    "Every command in this guide was run on this repository while writing it. The same content is in docs/SETUP.md and docs/WEBRTC_TRANSPORT.md (the appendix); the file-by-file reference is docs/GAME_SERVER_PIPELINE.md, and the demo and tests are described in test/README.md.",
+    "Sections 12–16 cover tests, troubleshooting and known issues, production notes, STUN/TURN, and exactly how the local machine was set up. Appendix A is the detailed reference for the WebRTC transport. Appendix B is the shell host: how games run in an iframe and talk to the platform only through ConsoleSDK.",
+    "Every command in this guide was run on this repository while writing it. The same content is in docs/SETUP.md, docs/WEBRTC_TRANSPORT.md and docs/SHELL_HOST.md; the file-by-file reference is docs/GAME_SERVER_PIPELINE.md, and the demo and tests are described in test/README.md.",
   ].map((t) => new Paragraph({ spacing: { after: 140 }, children: runs(t, { size: 22 }) })),
   new Paragraph({ children: [new PageBreak()] }),
   new Paragraph({ spacing: { after: 200 }, children: [new TextRun({ text: "Contents", bold: true, size: 32, color: C.accent })] }),
@@ -202,6 +204,8 @@ const body = [
   ...render(setup, { h1: null, h2: HeadingLevel.HEADING_1, h3: HeadingLevel.HEADING_2, skipUntil: /^## 1\./ }),
   new Paragraph({ children: [new PageBreak()] }),
   ...render(appendix, { h1: HeadingLevel.HEADING_1, h2: HeadingLevel.HEADING_2, h3: HeadingLevel.HEADING_3 }),
+  new Paragraph({ children: [new PageBreak()] }),
+  ...render(shellAppendix, { h1: HeadingLevel.HEADING_1, h2: HeadingLevel.HEADING_2, h3: HeadingLevel.HEADING_3 }),
 ];
 
 const doc = new Document({
