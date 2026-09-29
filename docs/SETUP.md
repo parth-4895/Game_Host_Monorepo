@@ -409,9 +409,23 @@ games/my-game/1.0.0/
 
 Rooms are pinned to the game version they were created with. A new version is a new folder (`games/my-game/1.1.0/`) plus a catalog rebuild; running matches keep their version.
 
-## 11. The client side (shell SDK)
+## 11. The client side: shell, iframe and ConsoleSDK
 
-`apps/shell/src/socket/socketManager.js` + `rtcTransport.js`:
+Games run in the platform shell's iframe and talk only to **ConsoleSDK**. The shell host (`apps/shell`, `host.html`) does the login, the rooms and the connection, and translates between the SDK and the game-server:
+
+```
+game (iframe) --ConsoleSDK--> shell host (GameSession.js) --REST--> api      (login, rooms, tickets)
+                                                          --socket--> game-server (websocket + WebRTC)
+```
+
+```bash
+pnpm shell     # http://localhost:5180/host.html (the shell host; its dev server also proxies /api and serves /host/ice)
+pnpm flappy    # http://localhost:4201 (the Flappy Duel client, loaded by the shell in its iframe)
+```
+
+Each player picks **WebSocket** or **WebRTC** in the shell's toolbar, any time; the choice can differ between players of the same match. **`docs/SHELL_HOST.md`** has the whole protocol (command → api / socket → reply, server message → SDK event), security, tests, and notes on the existing shell code.
+
+Underneath, the shell uses the socket layer, `apps/shell/src/socket/socketManager.js` + `rtcTransport.js`:
 
 ```js
 import { SocketManager } from "./socket/socketManager.js";
@@ -438,7 +452,7 @@ What the SDK does for you on WebRTC:
 - resending unsettled actions after a reconnect
 - no reconnect when the server closed the socket on purpose: `DISCONNECTED { canReconnect: false, reason }`. The reasons are `replaced` (4001: the same account connected in another tab or browser), `left` (4002), `kicked` (4003) and `room_closed` (4004). Before this rule, two tabs of one account kept replacing each other forever. A dropped network connection still reconnects (reassumption token, 5 attempts).
 
-Still missing in the shell: nothing creates a `SocketManager` yet, the send-action handlers are empty, and `socketDispatcher.js` has bugs (`SHELL_SCOPED_EVENTS` is undefined, and the `@console/sdk-Shared` import is wrongly cased).
+The shell host (`src/host/`) creates one `SocketManager` per game session. The older files in `apps/shell/src` (bridge, command handlers, session store) are not used by it; see `docs/SHELL_HOST.md` for their open issues.
 
 ## 12. Tests and the demo
 
@@ -448,7 +462,8 @@ The pipeline's test suite is described in `test/README.md`.
 pnpm test          # unit tests + webrtc transport test, no infrastructure needed (run before every commit)
 pnpm test:stack    # the whole pipeline against the running stack (sections 3-7), about 25 s
 pnpm demo:rtc      # http://localhost:4100: two clients, WebSocket/WebRTC switch, packet loss slider, kill-channel button
-pnpm flappy        # http://localhost:4200: Flappy Duel, the example game (needs the stack, see apps/flappy-duel/README.md)
+pnpm shell         # http://localhost:5180/host.html: the platform shell (needs the stack)
+pnpm flappy        # http://localhost:4201: Flappy Duel's client, played inside the shell (apps/flappy-duel/README.md)
 ```
 
 `pnpm test:stack` needs `SUPABASE_URL` and `SERVICE_ROLE_KEY` in the environment (section 5) so it can create its test users. Tests reported as **todo** are known gaps: they run, but do not fail the suite (section 13).
@@ -565,7 +580,7 @@ const credential = crypto.createHmac("sha1", TURN_SECRET).update(username).diges
 
 coturn checks the HMAC with the same secret and refuses expired usernames. Only logged-in players should get them.
 
-**In Flappy Duel** the frontend server does this (`GET /ice`, only for logged-in tabs), configured by environment variables:
+**In the shell** its dev server does this (`GET /host/ice`, only for logged-in tabs). Each game session gets the list for its WebRTC channel. It is configured by environment variables:
 
 | Variable | Example | Meaning |
 |---|---|---|
@@ -577,8 +592,9 @@ coturn checks the HMAC with the same secret and refuses expired usernames. Only 
 | `FORCE_TURN` | `1` | relay only (`iceTransportPolicy: "relay"`): proves the TURN path works |
 
 ```bash
-TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret FORCE_TURN=1 pnpm flappy
-#  Flappy Duel on http://127.0.0.1:4200  (..., turn (short-lived credentials), relay only)
+TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret FORCE_TURN=1 pnpm shell
+curl -s -H 'x-session: x' localhost:5180/host/ice
+#  {"iceServers":[{"urls":["stun:stun.l.google.com:19302"]},{"urls":["turn:127.0.0.1:3478?transport=udp"],"username":"<expiry>:player","credential":"..."}],"iceTransportPolicy":"relay"}
 ```
 
 For the platform itself, the right place is the API: it should return the ICE servers with fresh TURN credentials together with the ws ticket (`POST /api/rooms`, `/ticket`). That is not built yet; until then each game's frontend passes them to the SDK as above.
@@ -600,7 +616,7 @@ TURN_URL=... TURN_SECRET=wrong node test/turn-check.mjs
 
 With relay-only, every local candidate comes from the TURN allocation. The `prflx` in the selected pair is the relay address as the game-server sees it: Docker Desktop's port mapping rewrites it. On a real TURN host (public IP, host networking) it shows as `relay`.
 
-**In a game:** start Flappy Duel with `FORCE_TURN=1` (15c) and play. The badge must reach **on WebRTC**; with relay-only that is only possible through TURN. In Chrome, `chrome://webrtc-internals` shows the candidate pairs. Verified here with two relay-only players and a full match:
+**In a game:** start the shell with `FORCE_TURN=1` (15c) and play Flappy Duel. The badge must reach **on WebRTC**; with relay-only that is only possible through TURN. In Chrome, `chrome://webrtc-internals` shows the candidate pairs. Verified here with two relay-only players and a full match:
 - Flap round trip was 11–12 ms, versus 5–7 ms direct (the relay hop).
 - With a wrong secret, coturn refused the credentials, the channel stayed off (`WebRTC retrying…`), and the whole match still ran over the WebSocket.
 
@@ -704,7 +720,8 @@ EOF
 | game worker | `cd apps/game-server && WORKER_ID=worker-0 node src/workers/workerMain.js` | – |
 | game-server main | `cd apps/game-server && TRANSPORT_MODE=webrtc node src/index.js` (players may then choose WebRTC; without the variable, `transport.json` decides) | 3001 |
 | API | `cd apps/api && node src/index.js` | 3000 |
-| Flappy Duel frontend | `TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret pnpm flappy` (TURN as a fallback path; add `FORCE_TURN=1` for relay only) | 4200 |
+| shell host | `TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret pnpm shell` (TURN as a fallback path; add `FORCE_TURN=1` for relay only) | 5180 |
+| Flappy Duel client (in the shell's iframe) | `pnpm flappy` | 4201 |
 | transport demo | `pnpm demo:rtc` | 4100 |
 
 **Stopping everything:** Ctrl+C in each terminal, then `pnpm dlx supabase stop`, `docker stop redis-stack` (and `gp-coturn`), and quit Docker Desktop to free its memory.

@@ -256,12 +256,22 @@ importers:
 
   apps/flappy-duel:
     dependencies:
+      '@console/sdk':
+        specifier: workspace:*
+        version: link:../../packages/console-sdk
+      '@console/sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       game-plugin-sdk:
         specifier: workspace:*
         version: link:../../packages/game-plugin-sdk
       zod:
         specifier: ^4.4.3
         version: 4.4.3
+    devDependencies:
+      vite:
+        specifier: ^8.0.12
+        version: 8.0.16(@types/node@26.1.1)(jiti@2.7.0)
 
   apps/game-server:
     dependencies:

@@ -5,6 +5,8 @@ How the game-server's WebSocket pipeline, the game workers and the API↔game-se
 Branch: `game-server-ws-pipeline` (off `main` at `1c410c7`).
 Design sources: `files/newInfra.txt` (takes priority) and `files/01–07-*.md`.
 
+**The client side:** games run in the shell's iframe and use ConsoleSDK; the shell host does the rest (`docs/SHELL_HOST.md`).
+
 **Setting it up:** `docs/SETUP.md` is the step-by-step guide:
 - Docker, Redis, local Supabase and configuration
 - starting everything and verifying it with the smoke test
@@ -389,7 +391,7 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 - Isolating game code (`isolated-vm` or per-game workers) before third-party games.
 - The rest of the api (`InviteService`, `CircleService`, `UserService`, `EnergyService`, users route, `bootStrap.js`) and the postgres repos still use their own errors / `console` - move them to the catalog and logger next.
 - Metrics (Prometheus, `observability/metrics.js`), shipping logs to Loki, rate limiting.
-- Shell (`apps/shell`) handlers for the message types in 5.2. The socket layer (`SocketManager` + `RtcTransport`) is done, but nothing creates it yet.
+- The shell host (`apps/shell/host.html`, `docs/SHELL_HOST.md`) runs games in an iframe through ConsoleSDK. The lobby, matchmaking, ads, purchases and invites commands are answered `UNKNOWN_COMMAND` (no api for them yet), and its server side still lives in the Vite dev server.
 - A per-game transport setting. The mode is per game-server process today (`docs/SETUP.md` 9).
 - Tests for worker crash recovery, main restart and multiple workers (they need process control). Everything else has a test suite: `pnpm test` (unit + transport) and `pnpm test:stack` (full stack); see `test/README.md`.
 
@@ -463,4 +465,6 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 | `f4f76a2` | `docs/SETUP.md`, `test/fullstack-smoke.mjs`, updated guide (docx) |
 | `42bce80` | Test suite: `pnpm test` (unit + transport), `pnpm test:stack` (full stack) |
 | `58cd815` | `apps/flappy-duel/`: example real-time game (backend plugin + frontend); `ROOM_PLAYER_JOINED`; the catalog follows symlinked game folders |
-| *(this)* | Room-scoped delivery in `MessageDispatcher`; per-player WebRTC switch in the SDK (`setWebrtc`) and in Flappy Duel |
+| `bd1e799` | Room-scoped delivery in `MessageDispatcher`; per-player WebRTC switch in the SDK (`setWebrtc`) and in Flappy Duel |
+| `2c9aede` | STUN/TURN guide, coturn verified, ICE config; the SDK stops reconnect loops |
+| *(this)* | Shell host: games in an iframe through ConsoleSDK (`apps/shell/src/host`), `serverSchemas.js`, Flappy Duel moved into the iframe |

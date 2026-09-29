@@ -15,7 +15,6 @@ export class Renderer {
     this.buffer = []; // { at, state }
     this.groundOffset = 0;
     this.lastFrame = performance.now();
-    this.flash = new Map(); // playerId -> time of the last flap (wing animation)
   }
 
   reset() {
@@ -25,7 +24,6 @@ export class Renderer {
   push(state) {
     this.buffer.push({ at: performance.now(), state });
     if (this.buffer.length > 30) this.buffer.shift();
-    for (const e of state.events ?? []) if (e.type === "FLAP") this.flash.set(e.data.playerId, performance.now());
   }
 
   latest() {
@@ -68,10 +66,10 @@ export class Renderer {
     if (s) {
       for (const p of s.pipes) drawPipe(ctx, W, p);
       s.order.forEach((id, i) => {
-        if (id !== s.you) drawBird(ctx, W, s.birds[id], COLORS[i % 2], 0.55, now - (this.flash.get(id) ?? 0));
+        if (id !== s.you) drawBird(ctx, W, s.birds[id], COLORS[i % 2], 0.55);
       });
       const me = s.order.indexOf(s.you);
-      if (me !== -1) drawBird(ctx, W, s.birds[s.you], COLORS[me % 2], 1, now - (this.flash.get(s.you) ?? 0));
+      if (me !== -1) drawBird(ctx, W, s.birds[s.you], COLORS[me % 2], 1);
       // both birds fly at the same x: tags keep the rival visible when they overlap
       s.order.forEach((id, i) => drawTag(ctx, W, s.birds[id], id === s.you ? "you" : "rival", COLORS[i % 2], id === s.you ? -1 : 1));
     }
@@ -135,7 +133,7 @@ function drawPipe(ctx, W, p) {
   ctx.fillRect(p.x + 8, bottom + lipH, 8, W.ground - bottom - lipH);
 }
 
-function drawBird(ctx, W, bird, color, alpha, sinceFlap) {
+function drawBird(ctx, W, bird, color, alpha) {
   const r = W.birdRadius;
   const tilt = Math.max(-0.5, Math.min(1.2, bird.vy / 600));
   ctx.save();
@@ -149,8 +147,8 @@ function drawBird(ctx, W, bird, color, alpha, sinceFlap) {
   ctx.ellipse(0, 0, r * 1.25, r, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // wing (up right after a flap)
-  const up = sinceFlap < 150;
+  // wing up right after a flap (the bird is still rising fast)
+  const up = bird.alive && bird.vy < -200;
   ctx.fillStyle = color.wing;
   ctx.beginPath();
   ctx.ellipse(-r * 0.4, up ? -r * 0.35 : r * 0.2, r * 0.6, r * 0.35, up ? -0.5 : 0.3, 0, Math.PI * 2);
