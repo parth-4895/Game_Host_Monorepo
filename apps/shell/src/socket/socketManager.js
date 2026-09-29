@@ -49,7 +49,7 @@ class SocketManager {
     this.pendingHandshakePayload = null;
     this._reconnectTimeoutId = null;
     this.rtc = webrtc
-      ? new RtcTransport({ ...rtcOptions, sendWs: (msg) => this.#sendOverWs(msg), onMessage: (msg) => this.onMessage(msg) })
+      ? new RtcTransport({ ...rtcOptions, sendWs: (msg) => this.#sendOverWs(msg), onMessage: (msg) => this.onMessage(msg, "rtc") })
       : null;
     this.#watchVisibility();
   }
@@ -140,7 +140,8 @@ class SocketManager {
     if (this.rtc?.handleWsMessage(parsed)) {
       return;
     }
-    this.onMessage(parsed);
+    // second argument: the transport it arrived on ("ws" | "rtc")
+    this.onMessage(parsed, "ws");
     if (parsed?.type === "HANDSHAKE_COMPLETE") {
       this.rtc?.start();
     }

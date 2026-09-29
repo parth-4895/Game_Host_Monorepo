@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "error": "node packages/errors/explain.js"
+    "error": "node packages/errors/explain.js",
+    "demo:rtc": "node test/demo/server.mjs",
+    "test:rtc": "node test/rtc-e2e.mjs && node test/rtc-e2e.mjs websocket"
   },
   "keywords": [],
   "author": "",

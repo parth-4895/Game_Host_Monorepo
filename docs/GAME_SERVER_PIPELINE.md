@@ -188,6 +188,7 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 - **`webrtc`** keeps the WebSocket for control and reliable messages, and adds an unordered, no-retransmit DataChannel. Players negotiate it over their authenticated socket (`RTC_OFFER` → `RTC_ANSWER` / `RTC_ICE_CANDIDATE` → `RTC_READY`).
   - `webrtc.fastMessages` (default `MATCH_STATE_UPDATE`) go out over the channel.
   - `webrtc.inboundMessages` (default `SEND_ACTION`) are accepted over it. They run through the normal `HandleMessage` checks and share the same per-player ordering as the socket.
+- **Reliable tail:** when no newer `MATCH_STATE_UPDATE` follows a channel one within `webrtc.reliableTailMs` (250 ms), the last one is sent again over the WebSocket. A lost final update of a turn game would otherwise freeze the board. Tick games always send something newer first, so it does not fire for them. Clients drop the copy by its sequence. `/health` counts these as `tailOut`.
 - **Fallback:** a timeout, a failed ICE connection or a closed channel sends `RTC_FALLBACK {code}`, and everything continues over the WebSocket.
 - **Live switching:** the file is watched, so a change applies to new offers within about a second. Channels that are already open keep running.
 - **Code:** all of it lives in `apps/game-server/src/transports/`. The existing pipeline only has three optional hooks: `MessageDispatcher` fastPath, `HandleMessage` extraCommands, and `ConnectionManager` onSocketClosed.
@@ -196,6 +197,7 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
   - Only one `SEND_ACTION` is in flight on the channel at a time, resent every 150 ms until its `ACTION_RESULT` arrives (after 5 resends it goes over the WebSocket). This is required because the worker drops any sequence ≤ the last applied one (`E3005`): on an unordered channel a later action overtaking an earlier one would make the earlier one get lost. The `E3005` answer to its own resend is swallowed.
   - `MATCH_STATE_UPDATE`s older than the last applied one are dropped (`snapshot: true` always applies). Updates of a match whose `MATCH_JOINED` (WebSocket) has not arrived yet are held until it does (max 1s).
   - Actions not settled when the socket closes are sent again on the next socket.
+- **Try it:** `pnpm demo:rtc` opens a two-client browser demo with a mode switch, simulated packet loss and a channel kill button. `pnpm test:rtc` runs the headless end-to-end test. See `test/README.md`.
 - **Debugging:**
   - log modules `rtc` and `transport`;
   - codes `E8001`–`E8010`;
