@@ -106,6 +106,24 @@ $("joinForm").addEventListener("submit", async (e) => {
 
 // ---------- the room and the match ----------
 const renderer = new Renderer($("canvas"), config.world);
+
+// the player's transport choice (remembered in this browser, switchable any time, even mid-match):
+//   websocket - everything over the websocket
+//   webrtc    - flaps and states over a WebRTC DataChannel, the rest over the websocket
+//               (the game-server must allow it: packages/config/transport.json mode "webrtc")
+const prefs = {
+  get: () => { try { return localStorage.getItem("flappy.transport") ?? "webrtc"; } catch { return "webrtc"; } },
+  set: (v) => { try { localStorage.setItem("flappy.transport", v); } catch { /* private mode */ } },
+};
+let transportChoice = prefs.get();
+for (const b of document.querySelectorAll("#transport button")) {
+  b.addEventListener("click", () => {
+    transportChoice = b.dataset.mode;
+    prefs.set(transportChoice);
+    game?.socket.setWebrtc(transportChoice === "webrtc");
+    updateBadges();
+  });
+}
 let game = null; // { roomId, socket, room, match, seq, sentAt, ended, connection }
 
 function enterRoom(roomId, wsAuthUrl) {
@@ -119,7 +137,7 @@ function enterRoom(roomId, wsAuthUrl) {
       if (!game) return;
       game.connection = state === "open" ? "" : state === "reconnecting" ? "reconnecting…" : state === "disconnected" ? "connection lost" : "";
     },
-    rtcOptions: { onStateChange: () => updateBadges() },
+    rtcOptions: { enabled: transportChoice === "webrtc", onStateChange: () => updateBadges() },
   });
   game.socket.connect(null);
   renderer.reset();
@@ -267,10 +285,19 @@ function updateOverlay() {
 }
 
 function updateBadges() {
+  for (const b of document.querySelectorAll("#transport button")) b.classList.toggle("active", b.dataset.mode === transportChoice);
   if (!game) return;
-  const rtc = game.socket.rtc?.isReady();
-  $("netBadge").textContent = rtc ? "WebRTC" : "WebSocket";
-  $("netBadge").className = `badge${rtc ? " rtc" : ""}`;
+  // what is really in use (the choice may still be negotiating, or be refused by the server)
+  const state = game.socket.rtc?.state ?? "off";
+  const [label, cls, title] =
+    state === "ready" ? ["on WebRTC", "rtc", "flaps and states use the DataChannel"]
+    : state === "negotiating" ? ["connecting WebRTC…", "", "setting up the DataChannel"]
+    : state === "waiting-retry" ? ["WebRTC retrying…", "warn", "the channel dropped, using the websocket meanwhile"]
+    : transportChoice === "webrtc" && state === "disabled" ? ["server: websocket only", "warn", "set mode webrtc in packages/config/transport.json"]
+    : ["on WebSocket", "", "everything uses the websocket"];
+  $("netBadge").textContent = label;
+  $("netBadge").className = `badge ${cls}`.trim();
+  $("netBadge").title = title;
   $("pingBadge").textContent = game.ping === undefined ? "– ms" : `${Math.round(game.ping)} ms`;
 }
 
@@ -298,4 +325,4 @@ requestAnimationFrame(loop);
 show(session ? "lobby" : "login");
 
 // read-only hooks for automated browser tests and debugging in the console
-window.flappyDebug = { state: () => renderer.latest(), game: () => game && { roomId: game.roomId, rtc: game.socket.rtc?.state, via: game.via, ping: game.ping }, flap };
+window.flappyDebug = { state: () => renderer.latest(), game: () => game && { roomId: game.roomId, rtc: game.socket.rtc?.state, via: game.via, ping: game.ping, choice: transportChoice }, flap };

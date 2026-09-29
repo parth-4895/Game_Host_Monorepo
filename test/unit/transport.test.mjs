@@ -138,3 +138,35 @@ test("sdk: signaling and E8xxx errors never reach the game, other errors do", ()
   fromWs("ERROR", { code: "E2005" });
   assert.deepEqual(delivered, [{ type: "ERROR", data: { code: "E2005" } }]);
 });
+
+test("sdk: the player's switch - disabled never offers, enable() allows it again, disable() stays off", async () => {
+  class FakePC {
+    constructor() { this.localDescription = { sdp: "v=0" }; }
+    createDataChannel() { return { readyState: "connecting", close() {} }; }
+    async createOffer() { return {}; }
+    async setLocalDescription() {}
+    close() {}
+  }
+  const sent = [];
+  const rtc = new RtcTransport({ PeerConnection: FakePC, sendWs: (m) => sent.push(m.type), onMessage() {}, enabled: false });
+  await rtc.start();
+  assert.deepEqual(sent, [], "no offer while switched off");
+  rtc.enable();
+  await rtc.start();
+  assert.deepEqual(sent, ["RTC_OFFER"]);
+  assert.equal(rtc.state, "negotiating");
+  rtc.disable();
+  assert.deepEqual(sent, ["RTC_OFFER", "RTC_CLOSE"], "the server is told");
+  assert.equal(rtc.state, "off");
+  await rtc.start();
+  assert.equal(sent.length, 2, "stays off");
+  rtc.handleWsMessage({ type: "ERROR", data: { code: "E8001" } }); // (no peer: ignored)
+  rtc.enable();
+  await rtc.start();
+  assert.equal(sent.at(-1), "RTC_OFFER");
+  rtc.handleWsMessage({ type: "ERROR", data: { code: "E8001" } }); // server in websocket mode
+  assert.equal(rtc.state, "disabled");
+  rtc.enable(); // the player tries again later
+  assert.equal(rtc.state, "off");
+  rtc.disable();
+});

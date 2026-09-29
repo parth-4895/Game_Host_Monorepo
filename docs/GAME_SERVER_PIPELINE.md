@@ -392,7 +392,6 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 - Shell (`apps/shell`) handlers for the message types in 5.2. The socket layer (`SocketManager` + `RtcTransport`) is done, but nothing creates it yet.
 - A per-game transport setting. The mode is per game-server process today (`docs/SETUP.md` 9).
 - Tests for worker crash recovery, main restart and multiple workers (they need process control). Everything else has a test suite: `pnpm test` (unit + transport) and `pnpm test:stack` (full stack); see `test/README.md`.
-- Room-scoped delivery: `MessageDispatcher.sendTo` routes by user id only, so events of a room the user still has a seat in reach their socket in another room (todo test in `test/stack/4-reconnect-leave.test.mjs`).
 
 ---
 
@@ -463,4 +462,5 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 | `253f9de` | `test/`: two-client browser demo, headless transport test |
 | `f4f76a2` | `docs/SETUP.md`, `test/fullstack-smoke.mjs`, updated guide (docx) |
 | `42bce80` | Test suite: `pnpm test` (unit + transport), `pnpm test:stack` (full stack) |
-| *(this)* | `apps/flappy-duel/`: example real-time game (backend plugin + frontend); `ROOM_PLAYER_JOINED`; the catalog follows symlinked game folders |
+| `58cd815` | `apps/flappy-duel/`: example real-time game (backend plugin + frontend); `ROOM_PLAYER_JOINED`; the catalog follows symlinked game folders |
+| *(this)* | Room-scoped delivery in `MessageDispatcher`; per-player WebRTC switch in the SDK (`setWebrtc`) and in Flappy Duel |

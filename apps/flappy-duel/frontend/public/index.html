@@ -51,6 +51,10 @@
         <div class="bar">
           <div>Room <b id="roomCode"></b> <button class="link" id="copyCode">copy</button></div>
           <div class="badges">
+            <div class="segmented" id="transport" title="how your game data travels (switch any time)">
+              <button data-mode="websocket">WebSocket</button>
+              <button data-mode="webrtc">WebRTC</button>
+            </div>
             <span class="badge" id="netBadge">WS</span>
             <span class="badge" id="pingBadge">– ms</span>
           </div>

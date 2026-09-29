@@ -50,7 +50,7 @@ test("gone longer than the soft-ghost window: the other player is told, and told
   const { a, b, guest, roomId } = await startedMatch();
   const token = tokenOf(b);
   b.terminate();
-  const ours = (d) => d.roomId === roomId; // see the cross-room test below
+  const ours = (d) => d.roomId === roomId;
   const lost = await a.expect("PLAYER_CONNECTION_LOST", ours, 15000); // SOFT_GHOST_MS 9s
   assert.equal(lost.userId, guest.id);
   const b2 = await connect(`${wsBase}/ws?resume=${token}`);
@@ -82,9 +82,9 @@ test("leaving through the api (POST /api/rooms/:id/leave) during a match works t
   closeAll(a);
 });
 
-// the dispatcher sends by user id: events of a room the user is still part of reach whatever
-// socket the user has now, even one of another room (the client would have to filter by roomId)
-test("a socket only gets the events of its own room", { todo: "MessageDispatcher routes by userId only" }, async () => {
+// a user who still has a seat in room A (ghost until the afk window runs out) and already plays
+// in room B must not get room A's events on the room B socket (MessageDispatcher routes by room)
+test("a socket only gets the events of its own room", async () => {
   const m = await startedMatch("alice", "bob");
   await m.a.close(); // alice walks away from room A (soft ghost there)
   const roomB = await createRoom(await user("alice"));
