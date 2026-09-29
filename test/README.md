@@ -7,8 +7,9 @@ They use the client SDK from the shell: `apps/shell/src/socket/socketManager.js`
 |---|---|---|
 | `demo/` | Browser demo: two clients play tic-tac-toe; switch between WebSocket and WebRTC | `pnpm demo:rtc` |
 | `rtc-e2e.mjs` | Headless end-to-end test of the transport, no browser needed | `pnpm test:rtc` |
+| `fullstack-smoke.mjs` | One real match through the **whole stack** (local Supabase login → API → game-server → worker), two players on the shell SDK | `node test/fullstack-smoke.mjs` |
 
-Only Node 24 and `pnpm install` are needed. No Redis, Supabase, API or worker process.
+The demo and `rtc-e2e.mjs` need only Node 24 and `pnpm install`: no Redis, Supabase, API or worker process. `fullstack-smoke.mjs` needs the stack running; see `docs/SETUP.md` sections 7 and 8.
 
 ## The demo
 

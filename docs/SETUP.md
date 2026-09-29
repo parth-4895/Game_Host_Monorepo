@@ -1,0 +1,485 @@
+# Setup: running the game platform locally, choosing WebSocket or WebRTC, adding games
+
+A step-by-step guide. Every command here was run on this repo (branch `game-server-ws-pipeline`, 29 Sep 2026).
+
+Related docs:
+- `docs/GAME_SERVER_PIPELINE.md`: the reference (every file, workflow, message and error code).
+- `docs/WEBRTC_TRANSPORT.md`: the WebRTC transport in detail (design, message flow, reliability, fallback, debugging, test results).
+- `docs/Game_Server_Setup_and_WebRTC.docx`: this guide plus that reference as one Word document, built by `docs/tools/build-guide-docx.cjs`. Edit the markdown files, not the docx.
+- `test/README.md`: the demo and the tests.
+
+**Contents**
+1. What runs where
+2. Prerequisites and Docker
+3. Redis for development and tests
+4. Local Supabase
+5. Configuration
+6. Build the game catalog
+7. Start everything
+8. Verify: the full-stack smoke test
+9. Choose the transport: WebSocket or WebRTC
+10. Add a game, step by step (turn-based and real-time)
+11. The client side (shell SDK)
+12. Demo and tests without the full stack
+13. Stopping, cleaning up, troubleshooting
+14. Production notes
+
+---
+
+## 1. What runs where
+
+```
+  browser / game client (shell SDK: SocketManager + RtcTransport)
+     │ REST: login, create room, ws ticket          │ WebSocket  (+ optional WebRTC DataChannel)
+     ▼                                              ▼
+ ┌─────────────┐  Redis Stream (commands)  ┌───────────────────────┐  Redis pub/sub  ┌──────────────┐
+ │ API  :3000  │ ────────────────────────▶ │ game-server main 3001 │ ◀─────────────▶ │ game workers │
+ └──────┬──────┘ ◀──── reply stream ────── └───────────┬───────────┘                 └──────────────┘
+        │ verify login tokens                          │ rooms, tickets, tokens, snapshots
+        ▼                                              ▼
+ ┌─────────────────────────┐                   ┌──────────────┐
+ │ local Supabase  :54321  │                   │ Redis  :6379 │
+ │ Auth + Postgres :54322  │                   └──────────────┘
+ └─────────────────────────┘
+```
+
+| Process | Start | Port | Needs |
+|---|---|---|---|
+| Redis | Docker container | 6379 | Docker |
+| Local Supabase (Auth, Postgres, gateway) | `pnpm dlx supabase start` | 54321 (API), 54322 (DB) | Docker |
+| Game worker | `apps/game-server/src/workers/workerMain.js` | – | Redis, game catalog, `WORKER_ID` |
+| Game-server main | `apps/game-server/src/index.js` | 3001 (`GAME_SERVER_PORT`) | Redis, game catalog |
+| API | `apps/api/src/index.js` | 3000 (hardcoded) | Redis, Supabase |
+
+## 2. Prerequisites and Docker
+
+| Tool | Version used | Check |
+|---|---|---|
+| Node.js | 24.x | `node -v` |
+| pnpm | 11.x (the repo refuses npm) | `pnpm -v` |
+| Docker (Docker Desktop on this machine) | any recent | `docker ps` |
+
+`npx` does not work inside this repo: the root `package.json` pins pnpm, so npm stops with `EBADDEVENGINES`. Use `pnpm dlx <tool>` instead.
+
+One-time setup, from the repo root:
+
+```bash
+pnpm install          # also installs node-datachannel (the native WebRTC library) when a prebuilt binary exists
+```
+
+**Docker Desktop.** Docker Desktop is not started with the machine, and the CLI's `default` context points to `/var/run/docker.sock`, which does not exist here. Start it and point the CLI and the Supabase CLI at it:
+
+```bash
+systemctl --user start docker-desktop            # or start Docker Desktop from the app menu
+docker context use desktop-linux                 # once; or per shell:
+export DOCKER_HOST=unix://$HOME/.docker/desktop/docker.sock
+docker ps                                        # must list containers, not "failed to connect"
+```
+
+Optional: `systemctl --user enable docker-desktop` starts it at login.
+
+## 3. Redis for development and tests
+
+The game-server, the workers and the API all need Redis. The data is short-lived (rooms, tickets, snapshots, command streams), so a throwaway container is fine.
+
+**Recommended: a dedicated container, reachable only from this machine.**
+
+```bash
+docker run -d --name gp-redis --restart unless-stopped -p 127.0.0.1:6379:6379 redis:7
+docker exec gp-redis redis-cli ping              # -> PONG
+```
+
+- `127.0.0.1:` keeps it off the network. Without it Redis listens on every interface with no password.
+- `--restart unless-stopped` brings it back whenever Docker Desktop starts.
+
+**If port 6379 is already taken** (for example by an existing `redis-stack` container), either stop that one (`docker stop redis-stack`) or run the game Redis on another port and point everything at it:
+
+```bash
+docker run -d --name gp-redis --restart unless-stopped -p 127.0.0.1:6380:6379 redis:7
+export REDIS_URL=redis://localhost:6380
+```
+
+An existing `redis-stack` container on 6379 also works as is. It has no restart policy, so start it by hand after Docker restarts (`docker start redis-stack`).
+
+Keys the platform uses:
+- `RoomManager:*`, `GameRooms:*`, `wsAuthToken:*`, `Gamesession:*`
+- `gs:commands*`, `gs:replies:*`, `gs:result:*`
+- the main↔worker pub/sub channels
+
+All have TTLs except the command streams. For a clean slate in a Redis used **only** for this project: `docker exec gp-redis redis-cli flushdb`.
+
+## 4. Local Supabase
+
+Only **Supabase Auth** is needed by the game pipeline (login and token checks in the API). The database tables are only used by invites, circles and friends (section 13, known issues).
+
+Start it from the repo root. The repo already has `supabase/config.toml`. Services the pipeline does not use are skipped, which saves memory and download time; the first start pulls several images:
+
+```bash
+pnpm dlx supabase start \
+  -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
+pnpm dlx supabase status -o env      # API_URL, PUBLISHABLE_KEY, SECRET_KEY, SERVICE_ROLE_KEY, DB_URL
+```
+
+- The containers are named `supabase_*_Game_Host_Monorepo` and restart with Docker Desktop.
+- The keys printed by `supabase status` are the local demo keys, the same on every machine. They never touch the hosted project.
+- Remove `studio` from the `-x` list to get the dashboard at http://127.0.0.1:54323.
+
+**Test users.** The local Auth starts empty. The dev signup route of the API is broken, so create users with the admin API:
+
+```bash
+eval "$(pnpm dlx supabase status -o env | sed 's/^/export /')"      # API_URL, SERVICE_ROLE_KEY, ...
+for u in alice bob; do
+  curl -s -X POST "$API_URL/auth/v1/admin/users" \
+    -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+    -H "content-type: application/json" \
+    -d "{\"email\":\"$u@test.local\",\"password\":\"$u-password-1\",\"email_confirm\":true}"
+done
+```
+
+The smoke test in section 8 creates the same two users by itself when `SERVICE_ROLE_KEY` is set.
+
+Stop it with `pnpm dlx supabase stop`. The data stays in Docker volumes; add `--no-backup` to wipe it.
+
+## 5. Configuration
+
+All services read `packages/config/.env`, but **a variable already set in the environment wins over the file**. Point everything at the local services without editing `.env`:
+
+```bash
+eval "$(pnpm dlx supabase status -o env | sed 's/^/export SB_/')"
+export SUPABASE_URL=$SB_API_URL
+export SUPABASE_PUBLISHABLE_KEY=$SB_PUBLISHABLE_KEY
+export SUPABASE_SECRET_KEY=$SB_SECRET_KEY
+export SERVICE_ROLE_KEY=$SB_SERVICE_ROLE_KEY          # only for creating test users
+export DATABASE_URL=$SB_DB_URL
+export REDIS_URL=redis://localhost:6379
+```
+
+Put these lines in a local, untracked file (for example `~/gp-local.env`) and `source` it in every terminal.
+
+> `packages/config/.env` is committed to git and holds the **hosted** Supabase project's credentials, including its secret key. Rotate that key in the Supabase dashboard and move the file out of git (an untracked `.env` plus a committed `.env.example`).
+
+| Variable | Used by | Local value |
+|---|---|---|
+| `REDIS_URL` | all | `redis://localhost:6379` |
+| `BUS_REDIS_URL` | game-server (main ↔ worker pub/sub) | falls back to `REDIS_URL` |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | API | from `supabase status` |
+| `DATABASE_URL` | API (invites, circles, friends only) | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
+| `MACHINE_ID` | game-server main and workers (must match) | `local` |
+| `WORKER_ID` | worker (required) | `worker-0` |
+| `GAME_SERVER_PORT` | game-server main | `3001` |
+| `PUBLIC_WS_URL` | game-server main (goes into ws tickets) | `ws://localhost:<port>` |
+| `TRANSPORT_MODE` | game-server main | overrides `packages/config/transport.json` (section 9) |
+| `TRANSPORT_CONFIG` | game-server main | another transport file |
+| `LOG_CONFIG`, `LOG_LEVEL`, `LOG_PRETTY` | all | `packages/config/logging.json` |
+| `GAMES_DIR`, `CATALOG_FILE` | catalog, worker | `apps/game-server/games`, `src/generated/catalog.json` |
+
+## 6. Build the game catalog
+
+The catalog lists every game the workers can run. It validates each `games/<game>/<version>/manifest.json` and writes `apps/game-server/src/generated/catalog.json` (git-ignored):
+
+```bash
+cd apps/game-server && pnpm build:catalog
+# INFO ... [catalog] game added {"gameId":"a81557c4-a456-447e-902f-a417a7a34242","displayName":"Tic Tac Toe","versions":["1.0.0"]}
+```
+
+Run it again after adding or changing a game, then restart the workers and main. Both refuse to start without a catalog (`E6006`).
+
+## 7. Start everything
+
+Three terminals, each with the variables from section 5:
+
+```bash
+# terminal 1: game worker
+cd apps/game-server && WORKER_ID=worker-0 node src/workers/workerMain.js
+#   INFO ... [worker] worker ready
+
+# terminal 2: game-server main (WebSocket on :3001)
+cd apps/game-server && node src/index.js
+#   INFO ... [transport] realtime transport {"mode":"websocket",...}
+#   INFO ... [game-server] ws server listening {"port":3001,...}
+
+# terminal 3: API on :3000
+cd apps/api && node src/index.js
+#   INFO ... [api] api listening {"port":3000}
+```
+
+The start order does not matter much: main learns about a worker from its first heartbeat, within a second. Check:
+
+```bash
+curl -s localhost:3001/health
+# {"status":"ok","machineId":"local","workers":{"worker-0":{"status":"up",...}},
+#  "transport":{"mode":"websocket","libLoaded":false,"openChannels":0,...}}
+```
+
+PM2 alternative (not verified): `cd apps/game-server && pnpm pm2:start` starts main and the workers (`GAME_WORKERS=N`). Always use fork mode, never cluster: rooms are stateful.
+
+## 8. Verify: the full-stack smoke test
+
+`test/fullstack-smoke.mjs` does the whole flow a real client does:
+1. creates `alice@test.local` and `bob@test.local` in local Auth (if `SERVICE_ROLE_KEY` is set)
+2. logs both in through the API
+3. creates a tic-tac-toe room and gets a ticket for bob
+4. connects both with the **shell SDK**
+5. plays a match to the end
+6. prints which transport carried which messages
+
+```bash
+node test/fullstack-smoke.mjs
+```
+
+WebSocket mode (the default):
+
+```
+game-server: transport mode websocket, workers worker-0
+channels: alice disabled, bob disabled
+match ended: completed, winner alice (X)
+alice  via RTC: -
+       via WS : HANDSHAKE_COMPLETE×1 ROOM_JOINED×1 MATCH_JOINED×1 MATCH_STATE_UPDATE×6 ACTION_RESULT×3 MATCH_ENDED×1
+SMOKE TEST PASSED
+```
+
+WebRTC mode (after switching, section 9):
+
+```
+game-server: transport mode webrtc, workers worker-0
+channels: alice ready, bob ready
+alice  via RTC: MATCH_STATE_UPDATE×6
+       via WS : HANDSHAKE_COMPLETE×1 ROOM_JOINED×1 MATCH_JOINED×1 ACTION_RESULT×3 MATCH_ENDED×1
+game-server transport: {"mode":"webrtc","libLoaded":true,"openChannels":2,"offers":2,"opened":2,"fallbacks":0,"fastOut":12,"fastIn":5,...}
+SMOKE TEST PASSED
+```
+
+Options: `API_URL`, `GAME_SERVER_URL`, `GAME_ID`. The moves are tic-tac-toe's, so another game needs its own moves in the script.
+
+## 9. Choose the transport: WebSocket or WebRTC
+
+### How the two differ
+
+| | WebSocket | WebRTC DataChannel (as configured) |
+|---|---|---|
+| Runs over | TCP | UDP (SCTP over DTLS) |
+| Delivery | ordered, reliable | unordered, no retransmits |
+| A lost packet | holds back everything after it until resent | is gone; later data is not delayed |
+| Setup | one HTTP upgrade | signaling over the WebSocket + ICE (STUN/TURN) |
+| Through NAT / firewalls | works everywhere | some mobile networks need a TURN server |
+
+In **webrtc** mode the WebSocket stays. It still carries the handshake, commands, room events, `ACTION_RESULT`, `MATCH_JOINED`, `MATCH_ENDED`, errors and the reconnect logic. Only the listed "fast" messages move to the channel:
+- `MATCH_STATE_UPDATE`: server → client
+- `SEND_ACTION`: client → server
+
+If the channel cannot open or dies, everything continues over the WebSocket automatically.
+
+### The switch
+
+One file decides for the whole game-server process, `packages/config/transport.json`:
+
+```json
+{
+  "mode": "websocket",
+  "webrtc": {
+    "fastMessages": ["MATCH_STATE_UPDATE"],
+    "inboundMessages": ["SEND_ACTION"],
+    "iceServers": ["stun:stun.l.google.com:19302"],
+    "portRangeBegin": 50000, "portRangeEnd": 50100,
+    "connectTimeoutMs": 5000,
+    "maxFastMessageBytes": 8192,
+    "maxBufferedBytes": 65536,
+    "reliableTailMs": 250
+  }
+}
+```
+
+Three ways to switch:
+1. **Edit and save the file.** The running game-server reloads it within about a second (log: `transport config reloaded {"mode":"webrtc",...}`). New connections follow the new mode; channels that are already open keep running.
+2. **`TRANSPORT_MODE=webrtc node src/index.js`**: an environment override until the next restart.
+3. **`TRANSPORT_CONFIG=/path/other.json`**: a different file per machine or environment.
+
+`/health` → `transport.mode` shows the active mode. A client can also opt out: `new SocketManager({ ..., webrtc: false })` never offers and stays on the WebSocket.
+
+### Which mode for which game
+
+The mode applies to every game on a game-server. There is no per-game setting yet.
+
+| Game type (`executionModel`) | Traffic | Recommended | Why |
+|---|---|---|---|
+| Turn-based (`sync_state`): tic-tac-toe, cards, board games | a few updates per move | **websocket** | Latency is dominated by thinking time. Over WebRTC every update is sent twice: fast, then the reliable tail 250 ms later, because a lost final update would otherwise freeze the board. It works (tested with 40% loss) but gains nothing. |
+| Real-time (`sync_tick`): racing, shooters, anything with `tickRateHz` | 10–60 state updates per second per player | **webrtc** | A lost packet on TCP delays every later update (stutter). On the channel it is just skipped, and the next tick replaces it. The reliable tail never fires because a newer update always follows. |
+| Mixed server (both kinds of games) | – | **webrtc** is safe | Turn games still work correctly, at twice the state traffic. Alternatively run separate game-servers with different `TRANSPORT_CONFIG` files. |
+
+Things to know for real-time games on WebRTC:
+- **Inputs:** the SDK keeps only one `SEND_ACTION` in flight on the channel and sends the next one when its `ACTION_RESULT` arrives. The worker drops any sequence at or below the last one it applied, so reordering would lose inputs. That caps input at about one action per round trip (roughly 30/s at 30 ms RTT). Batch inputs per tick if you need more.
+- Keep state updates small (under ~1200 bytes to avoid fragmentation, hard limit `maxFastMessageBytes`). Larger ones go over the WebSocket.
+- Real networks need a TURN server (section 14).
+
+### Step by step: run in WebRTC mode
+
+1. Check that the native library loads: `cd apps/game-server && node -e "import('node-datachannel').then(()=>console.log('ok'))"`. If it doesn't, `pnpm install` again; without it offers are refused with `E8002`.
+2. Set `"mode": "webrtc"` in `packages/config/transport.json` (or start main with `TRANSPORT_MODE=webrtc`).
+3. Local machine or LAN: the default STUN server is fine, or use `"iceServers": []`. Otherwise open UDP `portRangeBegin`–`portRangeEnd` on the game-server machine.
+4. Start or keep running the stack (section 7). The clients (shell SDK) offer on their own after `HANDSHAKE_COMPLETE`.
+5. Verify:
+   - `node test/fullstack-smoke.mjs` shows `channels: alice ready, bob ready` and `MATCH_STATE_UPDATE` via RTC
+   - `/health` shows `openChannels` > 0 and `opened` ≈ `offers`
+6. Debug with `"rtc": "debug"` in `packages/config/logging.json` (live, no restart), and look up codes with `pnpm error E8005`.
+
+To go back: `"mode": "websocket"`. New connections stay on the WebSocket (offers answered `E8001`); open channels finish normally.
+
+## 10. Add a game, step by step
+
+A game is a folder `apps/game-server/games/<name>/<version>/`:
+
+```
+games/my-game/1.0.0/
+├── manifest.json        validated by src/gameCatalogScripts/ManifestSchema.js
+└── server/index.js      export default <plugin class>, export const actionSchema (zod)
+```
+
+`games/tic-tac-toe/1.0.0/` is the reference. Plugin methods must be pure: same input gives the same output, no side effects, no async.
+
+### 10a. A turn-based game (`sync_state`)
+
+1. **Manifest.** `turnConfig` is required for `sync_state`. Use a new uuid for `gameId` (`node -e "console.log(crypto.randomUUID())"`):
+
+   ```json
+   {
+     "gameId": "<new uuid>",
+     "displayName": "Connect Four",
+     "version": "1.0.0",
+     "executionModel": "sync_state",
+     "playerConfig": { "minPlayers": 2, "maxPlayers": 2 },
+     "leaderboardTypes": ["wins"],
+     "turnConfig": { "turnTimeOutSeconds": 30, "turnTimeOutAction": "skip" },
+     "capabilities": {},
+     "sandboxPermissions": {}
+   }
+   ```
+
+2. **Plugin** (`server/index.js`):
+
+   ```js
+   import { z } from "zod";
+   import { GamePluginContract } from "game-plugin-sdk/GamePluginContract.js";
+   import { InvalidActionError } from "game-plugin-sdk/PluginErrors.js";
+
+   export const actionSchema = z.object({ column: z.number().int().min(0).max(6) }); // SEND_ACTION payload
+
+   export default class ConnectFour extends GamePluginContract {
+     getExecutionModel() { return "sync_state"; }
+     getInitialState(playerIds, settings) { return { /* JSON only */ turn: playerIds[0] }; }
+     applyAction(state, action, playerId) {
+       if (state.turn !== playerId) throw new InvalidActionError("Not your turn", action.actionId);
+       return { newState: { ...state /* ... */ }, events: [{ type: "DISC_DROPPED", data: {} }] };
+     }
+     checkWinCondition(state) { return { ended: false }; } // or { ended: true, result: { winnerId, reason, scores } }
+     getPlayerView(state, playerId) { return state; }     // hide what this player must not see
+     onPlayerConnectionChange(state, playerId, status) { return null; } // "hard_ghost" | "reconnected" | "left"
+   }
+   ```
+
+3. **Catalog:** `cd apps/game-server && pnpm build:catalog`. It must log `game added`.
+4. **Restart** the worker(s) and main.
+5. **Transport:** websocket is recommended (section 9); webrtc works too.
+6. **Play:** `POST /api/rooms {"gameId":"<uuid>"}` (the API answers `E6001` for an unknown id), then connect the players with the tickets. Clients send `SEND_ACTION` with `payload` matching `actionSchema`. Invalid payloads come back as `ACTION_RESULT accepted:false E3006`, illegal moves as `E3007` with your message.
+
+### 10b. A real-time game (`sync_tick`)
+
+1. **Manifest:** `"executionModel": "sync_tick"` plus `tickConfig` instead of `turnConfig`:
+
+   ```json
+   "tickConfig": { "tickRateHz": 20, "tickBudgetMs": 10, "cpuCost": 1 }
+   ```
+
+   - `tickRateHz`: 1–60. The worker calls `onTick` that often and sends every player a `MATCH_STATE_UPDATE` after each tick.
+   - `tickBudgetMs`: a warning (`E4013`) is logged when a tick takes longer.
+2. **Plugin:** like 10a, plus `onTick(state, deltaMs)` returning `{ newState, events }`. `getExecutionModel()` returns `"sync_tick"`. `applyAction` usually just records the input; the movement happens in `onTick`.
+3. **Catalog and restart**, as in 10a.
+4. **Transport:** set `"mode": "webrtc"` (section 9). Keep the per-player view small, and plan a TURN server for real networks.
+5. **Check:** with `"rtc": "debug"` logs and `/health` during a match, `fastOut` grows by about `tickRateHz` per second per player, `fallbackOut` stays near 0 and `tailOut` stays near 0.
+
+### 10c. Versions
+
+Rooms are pinned to the game version they were created with. A new version is a new folder (`games/my-game/1.1.0/`) plus a catalog rebuild; running matches keep their version.
+
+## 11. The client side (shell SDK)
+
+`apps/shell/src/socket/socketManager.js` + `rtcTransport.js`:
+
+```js
+import { SocketManager } from "./socket/socketManager.js";
+
+const socket = new SocketManager({
+  wsUrl: wsAuthUrl,                         // from POST /api/rooms or /api/rooms/:id/ticket
+  onMessage: (message, via) => { /* via: "ws" | "rtc" */ },
+  onStateChange: (state) => {},             // websocket: connecting | open | reconnecting | disconnected | idle
+  webrtc: true,                             // default; the server's mode decides
+  rtcOptions: { onStateChange: (s) => {} }, // off | negotiating | ready | waiting-retry | disabled
+});
+socket.connect(null);
+socket.send({ type: "SEND_ACTION", sequence, timestamp: Date.now(),
+              data: { actionId, sequence, payload } });   // over the channel when it is up
+```
+
+What the SDK does for you on WebRTC:
+- negotiation after `HANDSHAKE_COMPLETE`
+- fallback, then renegotiation after 1 s, 5 s and 15 s, and again when the page becomes visible
+- one action in flight with resend every 150 ms, and swallowing the `E3005` answer to its own resend
+- dropping stale state updates (a `snapshot: true` update always applies)
+- holding updates that overtake `MATCH_JOINED`
+- resending unsettled actions after a reconnect
+
+Still missing in the shell: nothing creates a `SocketManager` yet, the send-action handlers are empty, and `socketDispatcher.js` has bugs (`SHELL_SCOPED_EVENTS` is undefined, and the `@console/sdk-Shared` import is wrongly cased).
+
+## 12. Demo and tests without the full stack
+
+No Redis or Supabase needed. See `test/README.md`.
+
+```bash
+pnpm demo:rtc      # http://localhost:4100: two clients, WebSocket/WebRTC switch, packet loss slider, kill-channel button
+pnpm test:rtc      # headless end-to-end transport test, both modes
+```
+
+## 13. Stopping, cleaning up, troubleshooting
+
+- **Stop** the worker, main and API with Ctrl+C. They shut down cleanly; a stopped worker keeps its match snapshots.
+- `pnpm dlx supabase stop` stops Supabase, and `docker stop gp-redis` stops Redis.
+
+| Symptom | Code | Fix |
+|---|---|---|
+| `failed to connect to the docker API at unix:///var/run/docker.sock` | – | Docker Desktop not running, or wrong context (section 2). |
+| `supabase start` hangs or fails on Docker | – | `export DOCKER_HOST=unix://$HOME/.docker/desktop/docker.sock` |
+| `docker run ... 6379` fails: port already allocated | – | Another Redis (e.g. `redis-stack`) holds 6379: stop it or use port 6380 (section 3). |
+| Worker or main exits right away | E6006 | `pnpm build:catalog` in `apps/game-server`. |
+| Worker exits right away | E4008 | Set `WORKER_ID`. |
+| Login returns 401 | – | The user does not exist in *local* Auth (it starts empty): create it (section 4). |
+| `/api/rooms` returns 401 | – | No or expired `access_token` cookie (5 min): log in again. |
+| `/api/rooms` returns 202 every time | – | The game-server is not reading the stream: not running, or on a different Redis. |
+| Create room 422 | E6001 | Wrong `gameId`, or the catalog was not rebuilt. |
+| WebSocket upgrade 401 (`X-Error-Code`) | E1003 / E1004 | Ticket used or older than 20 s / reassumption token used: get a new ticket. |
+| START_MATCH fails | E3001 (+E4004) | No worker answers: worker not running, or `MACHINE_ID` differs. |
+| Actions answered E3002 | E3002 | The worker is restarting: wait for `LOADED`, then resend. |
+| E7004 in the logs | E7004 | Redis down or unreachable. |
+| RTC badge `disabled` / offer refused | E8001 / E8002 | `mode` is websocket / node-datachannel not installed. |
+| Channel never opens | E8005 | No ICE path: STUN/TURN, UDP port range, firewall. |
+| Board freezes on a lossy network | – | Fixed by the reliable tail (`reliableTailMs`, default 250). Check it is not 0. |
+
+**Known issues** (outside the transport work):
+- The database migrations (`packages/data/migrations`) are not usable:
+  - `000_createUsers.sql` and `000b_createGames.sql` are empty
+  - `001` references circles before `005` creates it
+  - they are not in `supabase/migrations`, so `supabase start` never applies them
+
+  Invites, circles and friends cannot run on local Supabase until this is fixed. Rooms and matches do not need the database.
+- The dev signup route (`/api/auth/devs/signup`) is broken: create users with the admin API.
+- The API port is hardcoded to 3000.
+- Rooms, ghost timers and reconnect tokens live in the game-server main process, so restarting main loses them.
+- `supabase/config.toml`: `[inbucket]` is deprecated (use `[local_smtp]`), which is only a warning.
+
+## 14. Production notes
+
+- **TURN server.** Many mobile carriers use carrier-grade NAT where direct UDP fails.
+  - Run coturn and add `turn:` urls to `iceServers`.
+  - Have the API issue short-lived TURN credentials along with the ws ticket.
+- **Network.** Open UDP `portRangeBegin`–`portRangeEnd` on every game-server machine. If the machine is itself behind NAT, configure its public address.
+- **Redis:** a password, TLS, and no public port.
+- **Supabase:** the hosted project with rotated keys, kept out of git.
+- **Metrics:** channel setup time, fallback rate by code, `fastOut`/`fallbackOut`/`tailOut` per game.

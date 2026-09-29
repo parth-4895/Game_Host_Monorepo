@@ -5,6 +5,14 @@ How the game-server's WebSocket pipeline, the game workers and the API↔game-se
 Branch: `game-server-ws-pipeline` (off `main` at `1c410c7`).
 Design sources: `files/newInfra.txt` (takes priority) and `files/01–07-*.md`.
 
+**Setting it up:** `docs/SETUP.md` is the step-by-step guide:
+- Docker, Redis, local Supabase and configuration
+- starting everything and verifying it with the smoke test
+- choosing WebSocket or WebRTC per kind of game
+- adding a turn-based or real-time game
+
+`docs/WEBRTC_TRANSPORT.md` covers the WebRTC transport in detail. `docs/Game_Server_Setup_and_WebRTC.docx` is both as one Word document (built from them by `docs/tools/build-guide-docx.cjs`).
+
 ---
 
 ## 1. The big picture
@@ -182,7 +190,7 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 
 ## 3.11 Transport: WebSocket or WebRTC
 
-`packages/config/transport.json` (`mode`, or the `TRANSPORT_MODE` env var) picks the protocol for game data. The full guide, with setup steps, the signaling sequence, the client code and production steps, is in **`docs/Game_Server_Setup_and_WebRTC.docx`**, Part B.
+`packages/config/transport.json` (`mode`, or the `TRANSPORT_MODE` env var) picks the protocol for game data. The full guide, with setup steps, the signaling sequence, the client code and production steps, is in **`docs/WEBRTC_TRANSPORT.md`** (also the appendix of `docs/Game_Server_Setup_and_WebRTC.docx`). Choosing a mode per kind of game: `docs/SETUP.md` 9.
 
 - **`websocket`** (the default) sends everything over the WebSocket. RTC offers are refused with `E8001`, and the native library is never loaded.
 - **`webrtc`** keeps the WebSocket for control and reliable messages, and adds an unordered, no-retransmit DataChannel. Players negotiate it over their authenticated socket (`RTC_OFFER` → `RTC_ANSWER` / `RTC_ICE_CANDIDATE` → `RTC_READY`).
@@ -352,14 +360,16 @@ All codes live in `packages/errors/errorCatalog.js` (`pnpm error` lists them). T
 Timings live in `session/connectionTimings.js` and `workers/workerTimings.js`. The API's 5s wait is `DEFAULT_REPLY_WAIT_MS` in `GameServerCommandClient.js`.
 
 ### 5.7 Running it locally
+Full steps in `docs/SETUP.md`. Short version:
 ```bash
-docker run -d --name gp-redis -p 127.0.0.1:6379:6379 redis:7   # or your redis-stack container
+docker run -d --name gp-redis --restart unless-stopped -p 127.0.0.1:6379:6379 redis:7   # or your redis-stack container
+pnpm dlx supabase start -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
 pnpm install
 cd apps/game-server && pnpm build:catalog
 WORKER_ID=worker-0 node src/workers/workerMain.js               # terminal 1
 node src/index.js                                               # terminal 2 (ws on :3001)
-# or: npm i -g pm2 && pnpm pm2:start
-cd apps/api && pnpm start                                       # needs Supabase/Postgres values in packages/config/.env
+cd apps/api && node src/index.js                                # terminal 3, with the local Supabase env vars (SETUP.md 5)
+node test/fullstack-smoke.mjs                                   # verify: one match with two players on the shell SDK
 ```
 
 ---
@@ -379,8 +389,9 @@ cd apps/api && pnpm start                                       # needs Supabase
 - Isolating game code (`isolated-vm` or per-game workers) before third-party games.
 - The rest of the api (`InviteService`, `CircleService`, `UserService`, `EnergyService`, users route, `bootStrap.js`) and the postgres repos still use their own errors / `console` - move them to the catalog and logger next.
 - Metrics (Prometheus, `observability/metrics.js`), shipping logs to Loki, rate limiting.
-- Shell (`apps/shell`) handlers for the message types in 5.2.
-- Automated tests in the repo. Every check so far ran as scratch scripts (see 8).
+- Shell (`apps/shell`) handlers for the message types in 5.2. The socket layer (`SocketManager` + `RtcTransport`) is done, but nothing creates it yet.
+- A per-game transport setting. The mode is per game-server process today (`docs/SETUP.md` 9).
+- Automated tests for the rest of the pipeline. The transport has `pnpm test:rtc`, and the full stack has `test/fullstack-smoke.mjs`; everything else ran as scratch scripts (see 8).
 
 ---
 
@@ -445,4 +456,8 @@ cd apps/api && pnpm start                                       # needs Supabase
 | `49cb0a3` | Central error catalog + Pino logging with the live switch file |
 | `0c1cded` | API graceful shutdown; stop logging secrets in dev auth |
 | `bd9c5fe` | Switchable WebRTC DataChannel transport |
-| *(this)* | Setup + WebRTC guide (`docs/Game_Server_Setup_and_WebRTC.docx`) |
+| `6bdb9f7` | Setup + WebRTC guide (`docs/Game_Server_Setup_and_WebRTC.docx`) |
+| `4774438` | Shell client side of the WebRTC transport (`apps/shell/src/socket/rtcTransport.js`) |
+| `4297ea3` | Reliable tail: a lost final state update is sent again over the WebSocket |
+| `253f9de` | `test/`: two-client browser demo, headless transport test |
+| *(this)* | `docs/SETUP.md`, `test/fullstack-smoke.mjs`, updated guide (docx) |
