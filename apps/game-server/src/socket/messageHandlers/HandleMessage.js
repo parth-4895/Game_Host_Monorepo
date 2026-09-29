@@ -17,8 +17,11 @@ const MAX_MESSAGE_BYTES = 10 * 1024;
 // the ws pipeline never touches a db, everything else goes through the api server
 // the client only ever gets error codes (packages/errors/errorCatalog.js)
 export class HandleMessage {
-  constructor(roomManager, workerRouter, matchService, reconnectionManager, workerHealth) {
+  // extraCommands (optional): { TYPE: { phases, hostOnly, schema, handler(ws, data, room), invalidError } }
+  // commands brought by a transport module (webrtc signaling), validated with their own zod schema
+  constructor(roomManager, workerRouter, matchService, reconnectionManager, workerHealth, extraCommands = {}) {
     this.roomManager = roomManager;
+    this.extraCommands = extraCommands;
     this.workerHealth = workerHealth;
     this.workerRouter = workerRouter;
     this.matchService = matchService;
@@ -35,12 +38,19 @@ export class HandleMessage {
         throw new AppError(Errors.WS_COMMAND_NOT_WIRED, { command: type });
       }
     }
+    for (const [type, extra] of Object.entries(extraCommands)) {
+      if (Object.hasOwn(WS_COMMANDS, type) || typeof extra.handler !== "function" || !extra.schema) {
+        throw new AppError(Errors.WS_COMMAND_NOT_WIRED, { command: type, extra: true });
+      }
+    }
   }
 
   // messages of one socket are handled one after another, so actions keep the order they were sent in
-  handleMsg(ws, rawData) {
+  // (also across transports: messages from the player's DataChannel use the same queue)
+  // source: "ws" | "rtc", for the logs
+  handleMsg(ws, rawData, source = "ws") {
     ws.messageQueue = (ws.messageQueue ?? Promise.resolve())
-      .then(() => this.#handle(ws, rawData))
+      .then(() => this.#handle(ws, rawData, source))
       .catch((err) => {
         const error = toAppError(err);
         log.fail(error, "message handling failed", { userId: ws.userId, roomId: ws.roomId });
@@ -48,8 +58,8 @@ export class HandleMessage {
       });
   }
 
-  async #handle(ws, rawData) {
-    const ctx = { userId: ws.userId, roomId: ws.roomId };
+  async #handle(ws, rawData, source) {
+    const ctx = { userId: ws.userId, roomId: ws.roomId, via: source };
     if (rawData.length > MAX_MESSAGE_BYTES) {
       return this.#refuse(ws, null, null, new AppError(Errors.WS_MESSAGE_TOO_LARGE, { ...ctx, bytes: rawData.length }));
     }
@@ -63,16 +73,27 @@ export class HandleMessage {
 
     const type = raw?.type;
     log.debug({ ...ctx, type, bytes: rawData.length }, "message in");
-    const rule = Object.hasOwn(WS_COMMANDS, type) ? WS_COMMANDS[type] : null;
+    const extra = Object.hasOwn(this.extraCommands, type) ? this.extraCommands[type] : null;
+    const rule = Object.hasOwn(WS_COMMANDS, type) ? WS_COMMANDS[type] : extra;
     if (!rule) {
       return this.#refuse(ws, null, null, new AppError(Errors.WS_UNSUPPORTED_COMMAND, { ...ctx, type }));
     }
 
-    const validation = validateMessage(type, "command", raw);
-    if (!validation.valid) {
-      return this.#refuse(ws, type, raw?.data, new AppError(Errors.WS_INVALID_MESSAGE, { ...ctx, type, issues: validation.error }));
+    let data;
+    if (extra) {
+      const parsed = extra.schema.safeParse(raw?.data ?? {});
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+        return this.#refuse(ws, type, null, new AppError(extra.invalidError ?? Errors.WS_INVALID_MESSAGE, { ...ctx, type, issues }));
+      }
+      data = parsed.data;
+    } else {
+      const validation = validateMessage(type, "command", raw);
+      if (!validation.valid) {
+        return this.#refuse(ws, type, raw?.data, new AppError(Errors.WS_INVALID_MESSAGE, { ...ctx, type, issues: validation.error }));
+      }
+      data = validation.data;
     }
-    const data = validation.data;
 
     const room = await this.roomManager.getRoomData(ws.roomId);
     if (!rule.phases.includes(room.phase)) {
@@ -83,7 +104,7 @@ export class HandleMessage {
     }
 
     try {
-      await this.handlers[type](ws, data, room);
+      await (extra ? extra.handler : this.handlers[type])(ws, data, room);
     } catch (err) {
       return this.#refuse(ws, type, data, toAppError(err));
     }

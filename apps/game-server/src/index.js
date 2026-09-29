@@ -26,7 +26,14 @@ const deps = await bootstrap({
 const httpServer = http.createServer((req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", machineId: MACHINE_ID, workers: deps.workerHealth.getWorkers() }));
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        machineId: MACHINE_ID,
+        workers: deps.workerHealth.getWorkers(),
+        transport: deps.transport.getStats(),
+      }),
+    );
     return;
   }
   res.writeHead(404);
@@ -44,6 +51,7 @@ async function shutdown(signal) {
   deps.heartbeat.stop();
   deps.workerHealth.stop();
   try {
+    await deps.transport.shutdown();
     await deps.commandConsumer.stop();
     await deps.bus.stop();
   } finally {
