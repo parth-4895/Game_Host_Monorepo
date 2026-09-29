@@ -2,8 +2,6 @@ import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
 
 export function authController({ supabasePublic, supabaseAdmin }) {
-  console.log("supabasePublic:", supabasePublic);
-  console.log("supabaseAdmin:", supabaseAdmin);
   async function login(req, res) {
     const { email, password } = req.body;
     const { data, error } = await supabasePublic.auth.signInWithPassword({
@@ -44,7 +42,6 @@ export function authController({ supabasePublic, supabaseAdmin }) {
 
   async function verify(req, res) {
     let token = req.cookies.access_token;
-    console.log(token);
     const {
       data: { user },
       error,
