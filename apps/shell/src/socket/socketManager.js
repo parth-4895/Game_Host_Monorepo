@@ -1,3 +1,5 @@
+import { RtcTransport } from "./rtcTransport.js";
+
 //constants
 const connectionStateConstants = {
   OPEN: "open",
@@ -17,8 +19,12 @@ class SocketManager {
     onMessage,
     onStateChange,
     maxReconnectAttempts = DefaulMaxReconnectAttempt,
-    baseBackoffMs = baseBackoffMs,
-    maxBackoffMs = maxBackoffMs,
+    baseBackoffMs = DefaultBaseBackoffMs,
+    maxBackoffMs = DefaulMaxBackoffMs,
+    // webrtc DataChannel next to the websocket (./rtcTransport.js); the game-server's
+    // packages/config/transport.json decides, in websocket mode the offer is simply refused
+    webrtc = true,
+    rtcOptions = {},
   }) {
     if (wsUrl == null || wsUrl == "") {
       throw Error(
@@ -32,16 +38,20 @@ class SocketManager {
     this.wsUrl = wsUrl;
     this.onMessage = onMessage;
     this.onStateChange = onStateChange;
-    this.baseBackoffMs = DefaultBaseBackoffMs;
-    this.maxBackoffMs = DefaulMaxBackoffMs;
+    this.baseBackoffMs = baseBackoffMs;
+    this.maxBackoffMs = maxBackoffMs;
     this.ws = null;
     this.connectionState = connectionStateConstants.IDLE;
-    this.maxReconnectAttempts = DefaulMaxReconnectAttempt;
+    this.maxReconnectAttempts = maxReconnectAttempts;
     this.reconnectionAttempt = 0;
     this.sendQueue = [];
     this.intentionalClose = false;
     this.pendingHandshakePayload = null;
     this._reconnectTimeoutId = null;
+    this.rtc = webrtc
+      ? new RtcTransport({ ...rtcOptions, sendWs: (msg) => this.#sendOverWs(msg), onMessage: (msg) => this.onMessage(msg) })
+      : null;
+    this.#watchVisibility();
   }
   //fucntions
   connect(handShakePayload) {
@@ -66,11 +76,38 @@ class SocketManager {
       this.ws.close();
     }
     this.ws = null;
+    this.rtc?.close();
     this.sendQueue = [];
     this.reconnectionAttempt = 0;
     this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
+  // sends a command envelope { type, sequence, timestamp, data }, queued while the socket is not open
+  // SEND_ACTION uses the webrtc channel when it is up
+  send(message) {
+    if (this.rtc?.trySendAction(message)) {
+      return;
+    }
+    this.#sendOverWs(message);
+  }
   //internal functions
+
+  #sendOverWs(message) {
+    if (this.ws && this.connectionState == connectionStateConstants.OPEN) {
+      this.#_rawSend(message);
+    } else {
+      this.sendQueue.push(message);
+    }
+  }
+
+  // mobile: the channel dies in the background, renegotiate when the page is visible again
+  #watchVisibility() {
+    if (!this.rtc || typeof document === "undefined") return;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && this.connectionState == connectionStateConstants.OPEN) {
+        this.rtc.resume();
+      }
+    });
+  }
 
   //defines the opensocket
   #openSocket() {
@@ -97,8 +134,16 @@ class SocketManager {
       parsed = JSON.parse(event.data);
     } catch (error) {
       console.error("[socketManager]: failed to parse the incoming messsage");
+      return;
+    }
+    // webrtc signaling, stale state updates and swallowed duplicate results stop here
+    if (this.rtc?.handleWsMessage(parsed)) {
+      return;
     }
     this.onMessage(parsed);
+    if (parsed?.type === "HANDSHAKE_COMPLETE") {
+      this.rtc?.start();
+    }
   }
   //handle the errors from the ws
   #onError(error) {
@@ -107,6 +152,9 @@ class SocketManager {
 
   #onClose(event) {
     this.ws = null;
+    // actions the channel had not settled go out again on the next socket (the server drops duplicates)
+    const pending = this.rtc?.close() ?? [];
+    this.sendQueue.unshift(...pending);
     if (this.intentionalClose) {
       this.#_setConnectionstate(connectionStateConstants.IDLE);
       this.intentionalClose = false;

@@ -192,6 +192,10 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 - **Live switching:** the file is watched, so a change applies to new offers within about a second. Channels that are already open keep running.
 - **Code:** all of it lives in `apps/game-server/src/transports/`. The existing pipeline only has three optional hooks: `MessageDispatcher` fastPath, `HandleMessage` extraCommands, and `ConnectionManager` onSocketClosed.
 - **Library:** `node-datachannel` is an optional dependency.
+- **Client:** `apps/shell/src/socket/rtcTransport.js`, used by `SocketManager` (`webrtc: true` by default, so the server's `mode` decides). It offers after `HANDSHAKE_COMPLETE`, stays off for the socket on `E8001`/`E8002`, and renegotiates after a fallback (1s, 5s, 15s) or when the page becomes visible again. `SocketManager.send(msg)` routes `SEND_ACTION` over the channel when it is up.
+  - Only one `SEND_ACTION` is in flight on the channel at a time, resent every 150 ms until its `ACTION_RESULT` arrives (after 5 resends it goes over the WebSocket). This is required because the worker drops any sequence ≤ the last applied one (`E3005`): on an unordered channel a later action overtaking an earlier one would make the earlier one get lost. The `E3005` answer to its own resend is swallowed.
+  - `MATCH_STATE_UPDATE`s older than the last applied one are dropped (`snapshot: true` always applies). Updates of a match whose `MATCH_JOINED` (WebSocket) has not arrived yet are held until it does (max 1s).
+  - Actions not settled when the socket closes are sent again on the next socket.
 - **Debugging:**
   - log modules `rtc` and `transport`;
   - codes `E8001`–`E8010`;
@@ -360,7 +364,7 @@ cd apps/api && pnpm start                                       # needs Supabase
 
 ## 6. Built vs planned
 
-**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file.
+**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client).
 
 **Planned / not built yet**
 - `match.completed`, `session.started` and similar events on Redis Streams for the API and analytics (`EventEmitter.js` is still empty). Nothing records match results yet.
