@@ -8,10 +8,17 @@
 //   node apps/flappy-duel/frontend/server.mjs    (or: pnpm --filter flappy-duel start)
 //   env: PORT (4200), HOST (127.0.0.1), API_URL (http://localhost:3000)
 //        SUPABASE_URL + SERVICE_ROLE_KEY: enables the one-click dev login (creates <name>@test.local)
+//        ICE (the browser's STUN/TURN servers for WebRTC, docs/SETUP.md 15):
+//          STUN_URLS    comma list, default stun:stun.l.google.com:19302 ("" = none)
+//          TURN_URLS    comma list, eg. turn:turn.example.com:3478?transport=udp,turns:turn.example.com:5349
+//          TURN_SECRET  coturn static-auth-secret: short-lived credentials per user (TURN REST scheme)
+//          TURN_USERNAME + TURN_PASSWORD  static credentials instead (local tests only)
+//          TURN_TTL_SEC credential lifetime (3600), FORCE_TURN=1 relay only (to test the TURN path)
 //
 // sessions: the api keeps its login in cookies. Two players often test in two tabs of one
 // browser, which would share those cookies, so this server hands the api session to the page
 // (kept per tab in sessionStorage) and turns it back into the cookie on every /api call.
+import crypto from "crypto";
 import fs from "fs";
 import http from "http";
 import path from "path";
@@ -36,6 +43,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/config") {
       return json(res, 200, { gameId: manifest.gameId, displayName: manifest.displayName, tickRateHz: manifest.tickConfig.tickRateHz, world: WORLD, devLogin: DEV_LOGIN });
     }
+    if (url.pathname === "/ice") {
+      // only for logged-in tabs: TURN credentials cost relay bandwidth
+      if (!req.headers["x-session"]) return json(res, 401, { error: "log in first" });
+      return json(res, 200, iceConfig(req.headers["x-user"] ?? "player"));
+    }
     if (url.pathname === "/session/login" && req.method === "POST") {
       const { email, password } = await readJson(req);
       return login(res, email, password);
@@ -56,6 +68,28 @@ const server = http.createServer(async (req, res) => {
     json(res, 502, { error: String(err?.message ?? err) });
   }
 });
+
+// the browser's RTCConfiguration: STUN, and TURN with credentials
+//   TURN_SECRET: the TURN REST scheme coturn understands with use-auth-secret:
+//   username = "<expiry unix seconds>:<user>", credential = base64(HMAC-SHA1(secret, username))
+const list = (v) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function iceConfig(user) {
+  const iceServers = [];
+  const stun = list(process.env.STUN_URLS ?? "stun:stun.l.google.com:19302");
+  if (stun.length) iceServers.push({ urls: stun });
+  const turn = list(process.env.TURN_URLS);
+  if (turn.length) {
+    if (process.env.TURN_SECRET) {
+      const expiry = Math.floor(Date.now() / 1000) + Number(process.env.TURN_TTL_SEC ?? 3600);
+      const username = `${expiry}:${String(user).replace(/[^\w.@-]/g, "").slice(0, 64) || "player"}`;
+      const credential = crypto.createHmac("sha1", process.env.TURN_SECRET).update(username).digest("base64");
+      iceServers.push({ urls: turn, username, credential });
+    } else if (process.env.TURN_USERNAME) {
+      iceServers.push({ urls: turn, username: process.env.TURN_USERNAME, credential: process.env.TURN_PASSWORD ?? "" });
+    }
+  }
+  return { iceServers, iceTransportPolicy: process.env.FORCE_TURN === "1" ? "relay" : "all" };
+}
 
 // api login -> { user: {id, email}, session } (the session goes back in X-Session)
 async function login(res, email, password) {
@@ -128,6 +162,8 @@ async function readJson(req) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`Flappy Duel on http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}  (api ${API_URL}, dev login ${DEV_LOGIN ? "on" : "off"})`);
+  const ice = iceConfig("x");
+  const turn = ice.iceServers.find((s) => s.username) ? `turn ${process.env.TURN_SECRET ? "(short-lived credentials)" : "(static credentials)"}` : "no turn";
+  console.log(`Flappy Duel on http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}  (api ${API_URL}, dev login ${DEV_LOGIN ? "on" : "off"}, ${turn}${ice.iceTransportPolicy === "relay" ? ", relay only" : ""})`);
 });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));

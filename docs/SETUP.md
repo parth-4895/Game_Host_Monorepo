@@ -20,9 +20,11 @@ Related docs:
 9. Choose the transport: WebSocket or WebRTC
 10. Add a game, step by step (turn-based and real-time)
 11. The client side (shell SDK)
-12. Demo and tests without the full stack
+12. Tests and the demo
 13. Stopping, cleaning up, troubleshooting
 14. Production notes
+15. STUN and TURN servers (WebRTC through NATs and firewalls)
+16. How this machine was set up (Docker, Redis, Supabase, processes)
 
 ---
 
@@ -316,7 +318,7 @@ The mode applies to every game on a game-server. There is no per-game setting ye
 Things to know for real-time games on WebRTC:
 - **Inputs:** the SDK keeps only one `SEND_ACTION` in flight on the channel and sends the next one when its `ACTION_RESULT` arrives. The worker drops any sequence at or below the last one it applied, so reordering would lose inputs. That caps input at about one action per round trip (roughly 30/s at 30 ms RTT). Batch inputs per tick if you need more.
 - Keep state updates small (under ~1200 bytes to avoid fragmentation, hard limit `maxFastMessageBytes`). Larger ones go over the WebSocket.
-- Real networks need a TURN server (section 14).
+- Real networks need a TURN server (section 15).
 
 ### Step by step: run in WebRTC mode
 
@@ -434,6 +436,7 @@ What the SDK does for you on WebRTC:
 - dropping stale state updates (a `snapshot: true` update always applies)
 - holding updates that overtake `MATCH_JOINED`
 - resending unsettled actions after a reconnect
+- no reconnect when the server closed the socket on purpose: `DISCONNECTED { canReconnect: false, reason }`. The reasons are `replaced` (4001: the same account connected in another tab or browser), `left` (4002), `kicked` (4003) and `room_closed` (4004). Before this rule, two tabs of one account kept replacing each other forever. A dropped network connection still reconnects (reassumption token, 5 attempts).
 
 Still missing in the shell: nothing creates a `SocketManager` yet, the send-action handlers are empty, and `socketDispatcher.js` has bugs (`SHELL_SCOPED_EVENTS` is undefined, and the `@console/sdk-Shared` import is wrongly cased).
 
@@ -488,10 +491,220 @@ pnpm flappy        # http://localhost:4200: Flappy Duel, the example game (needs
 
 ## 14. Production notes
 
-- **TURN server.** Many mobile carriers use carrier-grade NAT where direct UDP fails.
-  - Run coturn and add `turn:` urls to `iceServers`.
-  - Have the API issue short-lived TURN credentials along with the ws ticket.
+- **TURN server.** Many mobile carriers use carrier-grade NAT where direct UDP fails. See section 15.
 - **Network.** Open UDP `portRangeBegin`–`portRangeEnd` on every game-server machine. If the machine is itself behind NAT, configure its public address.
 - **Redis:** a password, TLS, and no public port.
 - **Supabase:** the hosted project with rotated keys, kept out of git.
 - **Metrics:** channel setup time, fallback rate by code, `fastOut`/`fallbackOut`/`tailOut` per game.
+
+## 15. STUN and TURN servers (WebRTC through NATs and firewalls)
+
+A WebRTC channel needs a network path between the player and the game-server. **ICE** finds one by trying candidate addresses. Two kinds of helper servers supply those candidates:
+
+| | What it does | Cost | When it is needed |
+|---|---|---|---|
+| **STUN** | Tells a peer its public address ("you are 203.0.113.7:51234 from outside") | tiny, one small request | almost always: players are behind home or mobile NAT |
+| **TURN** | **Relays** the traffic when no direct path works | all relayed traffic passes through it (bandwidth) | symmetric or carrier-grade NAT, UDP-blocking firewalls (many mobile carriers, office and school networks) |
+
+The game-server usually has a public address, so most players connect directly with STUN only. The few who can't need TURN. Without it, those players simply stay on the WebSocket: the SDK falls back by itself (`E8005`, then retries).
+
+Both sides take a list of ICE servers, in different formats:
+
+| Side | Where | Format |
+|---|---|---|
+| Game-server (node-datachannel) | `packages/config/transport.json` → `webrtc.iceServers` | strings: `"stun:host:3478"`, `"turn:user:password@host:3478?transport=udp"`, or `{ hostname, port, username, password, relayType: "TurnUdp" }` |
+| Browser (shell SDK) | `rtcOptions.iceServers` (+ `rtcOptions.rtcConfig`) | the standard `RTCIceServer`: `[{ urls: ["turn:host:3478?transport=udp"], username, credential }]` |
+
+The game-server only needs TURN if it sits behind NAT itself. Normally it gets a public address (or `bindAddress` plus an open UDP `portRangeBegin`–`portRangeEnd`), and its `iceServers` holds just STUN.
+
+### 15a. STUN only (the default)
+
+Both sides already use Google's public STUN server (`stun:stun.l.google.com:19302`), so nothing needs setting up. On one machine or a LAN, even `"iceServers": []` works, because the local addresses are enough. To use your own STUN, the coturn server below also answers STUN on the same port (`stun:your-host:3478`).
+
+### 15b. A local TURN server with coturn (Docker)
+
+coturn is the standard open-source STUN/TURN server. For local testing, run it as a container next to Redis and Supabase:
+
+```bash
+docker run -d --name gp-coturn --restart unless-stopped \
+  -p 3478:3478 -p 3478:3478/udp -p 49160-49200:49160-49200/udp \
+  coturn/coturn \
+  -n --log-file=stdout \
+  --listening-port=3478 --min-port=49160 --max-port=49200 \
+  --realm=gameportal.local --fingerprint \
+  --use-auth-secret --static-auth-secret=dev-turn-secret \
+  --external-ip=127.0.0.1
+docker ps --filter name=gp-coturn        # "Up ..." (not "Restarting": then read docker logs gp-coturn)
+docker logs gp-coturn | grep -E "Version|realm|Relay ports"
+#   INFO Coturn Version Coturn-4.18.0 'Gorst'
+#   INFO Default realm: gameportal.local
+#   INFO Relay ports initialization done
+```
+
+This was run on coturn 4.18. It no longer accepts `--no-cli` and `--no-dtls`: the container keeps restarting with `unrecognized option`. Without certificates it starts no TLS listeners anyway (a warning, fine locally). The `ERROR CONFIG: Unknown argument:` line with an empty argument comes from the image and can be ignored. Add `-v` to log every session and allocation.
+
+| Option | Meaning |
+|---|---|
+| `-p 3478:3478/udp` (+ tcp) | STUN/TURN port |
+| `-p 49160-49200:49160-49200/udp`, `--min-port/--max-port` | the relay ports, one per relayed connection; publish exactly this range |
+| `--use-auth-secret --static-auth-secret` | no user list: credentials are computed from this shared secret (TURN REST scheme, below) and expire by themselves |
+| `--realm` | any name, part of the authentication |
+| `--external-ip` | the address players use to reach the relay ports. Locally, `127.0.0.1` (published through Docker Desktop's port mapping). For phones on the LAN, this machine's LAN IP. In production, the server's public IP |
+| (no `cert`/`pkey`) | no TLS listeners, fine locally; production adds TLS on 5349 (15e) |
+
+### 15c. Credentials: short-lived, per user (TURN REST scheme)
+
+Never ship a fixed TURN password in a web page: anyone could use your relay. With `use-auth-secret`, a trusted server computes credentials that expire:
+
+```js
+import crypto from "crypto";
+const username = `${Math.floor(Date.now() / 1000) + 3600}:${userId}`;   // valid for 1 hour
+const credential = crypto.createHmac("sha1", TURN_SECRET).update(username).digest("base64");
+// -> { urls: ["turn:turn.example.com:3478?transport=udp", "turns:turn.example.com:5349"], username, credential }
+```
+
+coturn checks the HMAC with the same secret and refuses expired usernames. Only logged-in players should get them.
+
+**In Flappy Duel** the frontend server does this (`GET /ice`, only for logged-in tabs), configured by environment variables:
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `STUN_URLS` | `stun:stun.l.google.com:19302` (default) | comma list, `""` for none |
+| `TURN_URLS` | `turn:127.0.0.1:3478?transport=udp` | comma list |
+| `TURN_SECRET` | `dev-turn-secret` | coturn's `static-auth-secret`: short-lived credentials (recommended) |
+| `TURN_USERNAME`, `TURN_PASSWORD` | – | fixed credentials instead (coturn `--user`), local tests only |
+| `TURN_TTL_SEC` | `3600` | credential lifetime |
+| `FORCE_TURN` | `1` | relay only (`iceTransportPolicy: "relay"`): proves the TURN path works |
+
+```bash
+TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret FORCE_TURN=1 pnpm flappy
+#  Flappy Duel on http://127.0.0.1:4200  (..., turn (short-lived credentials), relay only)
+```
+
+For the platform itself, the right place is the API: it should return the ICE servers with fresh TURN credentials together with the ws ticket (`POST /api/rooms`, `/ticket`). That is not built yet; until then each game's frontend passes them to the SDK as above.
+
+### 15d. Checking it
+
+**`test/turn-check.mjs`** runs headless Chrome with the shell SDK, **relay only**, against the real game-server transport, and sends actions and state both ways:
+
+```bash
+TURN_URL="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret node test/turn-check.mjs
+#   browser            relay only; local candidates: prflx, relay
+#   channel            open through TURN after ~412 ms (pair prflx -> host, rtt 4 ms)
+#   over the relay     5 actions in, 5 state updates out
+#   TURN CHECK PASSED
+TURN_URL=... TURN_SECRET=wrong node test/turn-check.mjs
+#   browser            relay only; local candidates: none
+#   TURN CHECK FAILED                 (and docker logs gp-coturn: "credentials of user <...> are wrong")
+```
+
+With relay-only, every local candidate comes from the TURN allocation. The `prflx` in the selected pair is the relay address as the game-server sees it: Docker Desktop's port mapping rewrites it. On a real TURN host (public IP, host networking) it shows as `relay`.
+
+**In a game:** start Flappy Duel with `FORCE_TURN=1` (15c) and play. The badge must reach **on WebRTC**; with relay-only that is only possible through TURN. In Chrome, `chrome://webrtc-internals` shows the candidate pairs. Verified here with two relay-only players and a full match:
+- Flap round trip was 11–12 ms, versus 5–7 ms direct (the relay hop).
+- With a wrong secret, coturn refused the credentials, the channel stayed off (`WebRTC retrying…`), and the whole match still ran over the WebSocket.
+
+**Not for node-datachannel clients:** the Node `RTCPeerConnection` polyfill writes TURN credentials into the URL (`turn:user:pass@host`). A TURN REST username (`<expiry>:<user>`) contains a `:`, so it does not parse, and the polyfill does not enforce relay-only either. That is why the check uses Chrome. For the same reason, a game-server behind NAT needs a static coturn user (`--user=gameserver:<password>`, no `:` in the name) in `transport.json`: `"turn:gameserver:<password>@turn.example.com:3478?transport=udp"`.
+
+### 15e. Production TURN
+
+- **Where:** a small VM with a public IP. Run coturn with host networking (`--network host`) rather than Docker port mapping, which is slow for thousands of UDP ports.
+- **Config** (`/etc/turnserver.conf`):
+  ```
+  listening-port=3478
+  tls-listening-port=5349
+  realm=turn.yourgame.com
+  external-ip=<public ip>              # or <public ip>/<private ip> behind cloud NAT
+  min-port=49152
+  max-port=65535
+  use-auth-secret
+  static-auth-secret=<long random secret, also in the api>
+  fingerprint
+  cert=/etc/letsencrypt/live/turn.yourgame.com/fullchain.pem
+  pkey=/etc/letsencrypt/live/turn.yourgame.com/privkey.pem
+  no-cli
+  total-quota=1000                     # max simultaneous relayed sessions
+  user-quota=4
+  stale-nonce=600
+  # never relay into private networks (protects the servers next to it)
+  denied-peer-ip=10.0.0.0-10.255.255.255
+  denied-peer-ip=172.16.0.0-172.31.255.255
+  denied-peer-ip=192.168.0.0-192.168.255.255
+  denied-peer-ip=127.0.0.0-127.255.255.255
+  ```
+- **Firewall:** 3478 udp+tcp, 5349 tcp (TURN over TLS, which gets through networks that only allow HTTPS), and the relay range udp.
+- **URLs for clients:** `turn:turn.yourgame.com:3478?transport=udp`, `turn:turn.yourgame.com:3478?transport=tcp`, `turns:turn.yourgame.com:5349?transport=tcp`.
+- **Cost:** every relayed player's traffic crosses the TURN server. Watch its bandwidth. Real-time games relay roughly (state size × tick rate) per player.
+- **Game-server machines:** a public address, UDP `portRangeBegin`–`portRangeEnd` open, `iceServers` with your own STUN. They only need TURN if they are behind NAT, and then with their own long-lived credentials (a separate coturn `--user`).
+
+## 16. How this machine was set up (Docker, Redis, Supabase, processes)
+
+This is the exact setup that was running while this guide and the tests were written (29 Sep 2026).
+
+**Docker.** Docker Desktop for Linux (context `desktop-linux`) was installed but not running. Its CLI `default` context points to `/var/run/docker.sock`, which does not exist on this machine.
+
+```bash
+systemctl --user start docker-desktop
+export DOCKER_HOST=unix://$HOME/.docker/desktop/docker.sock      # for docker and the supabase cli
+docker ps
+```
+
+**Redis.** An existing container was used as is:
+
+| | |
+|---|---|
+| name | `redis-stack` |
+| image | `redis/redis-stack:latest` (Redis + RedisInsight UI on 8001) |
+| ports | `0.0.0.0:6379->6379`, `0.0.0.0:8001->8001`: open on every interface, no password |
+| restart policy | none: after a Docker restart, run `docker start redis-stack` |
+| data | also holds keys of other experiments (the platform's keys are listed in section 3) |
+
+The recommended dedicated container (section 3, `gp-redis` on `127.0.0.1` with `--restart unless-stopped`) was tested on port 6390 and removed again, so the `redis:7` image is present.
+
+**Supabase.** The local project comes from `supabase/config.toml` in the repo. It was started with the reduced service list from section 4. Four containers run and restart with Docker Desktop:
+
+| Container | Port | Purpose |
+|---|---|---|
+| `supabase_kong_Game_Host_Monorepo` | `0.0.0.0:54321` | API gateway (`SUPABASE_URL`) |
+| `supabase_auth_Game_Host_Monorepo` | – | GoTrue: login, users |
+| `supabase_db_Game_Host_Monorepo` | `0.0.0.0:54322` | Postgres (`postgres:postgres`) |
+| `supabase_rest_Game_Host_Monorepo` | – | PostgREST |
+
+The database has no app tables (section 13, known issues). The auth users were created by the tests and the demo through the admin API:
+
+| User | Password |
+|---|---|
+| `alice@test.local`, `bob@test.local`, `carol@test.local`, `dave@test.local` | `<name>-password-1` (e.g. `alice-password-1`) |
+
+**TURN.** `gp-coturn` is the coturn container from section 15b (image `coturn/coturn`, 4.18), with restart policy `unless-stopped`. It publishes `3478` (udp+tcp) and relay ports `49160-49200/udp`, uses the shared secret `dev-turn-secret`, and has `external-ip` `127.0.0.1`.
+
+**One account, one connection.** The tests and the demos log in as the dev users (`alice`, `bob`, …). If you are playing as `alice` in your own browser while a test logs in as `alice`, the game-server keeps only the newest connection. Your tab then shows "Opened elsewhere", because the SDK does not reconnect after a `replaced` close. The TURN checks use their own users (`turntest1`, `turntest2`) for this reason.
+
+**Environment.** One file with the local values, sourced before starting anything. It was written like this; the keys come from `supabase status` and are the same on every machine:
+
+```bash
+eval "$(DOCKER_HOST=unix://$HOME/.docker/desktop/docker.sock pnpm dlx supabase status -o env | sed 's/^/export SB_/')"
+cat > ~/gp-local.env <<EOF
+export SUPABASE_URL=$SB_API_URL
+export SUPABASE_PUBLISHABLE_KEY=$SB_PUBLISHABLE_KEY
+export SUPABASE_SECRET_KEY=$SB_SECRET_KEY
+export SERVICE_ROLE_KEY=$SB_SERVICE_ROLE_KEY
+export DATABASE_URL=$SB_DB_URL
+export REDIS_URL=redis://localhost:6379
+export LOG_LEVEL=info
+EOF
+. ~/gp-local.env
+```
+
+**Processes** (each in its own terminal, after `. ~/gp-local.env`):
+
+| Process | Command | Port |
+|---|---|---|
+| catalog (once, and after adding a game) | `cd apps/game-server && pnpm build:catalog` | – |
+| game worker | `cd apps/game-server && WORKER_ID=worker-0 node src/workers/workerMain.js` | – |
+| game-server main | `cd apps/game-server && TRANSPORT_MODE=webrtc node src/index.js` (players may then choose WebRTC; without the variable, `transport.json` decides) | 3001 |
+| API | `cd apps/api && node src/index.js` | 3000 |
+| Flappy Duel frontend | `TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret pnpm flappy` (TURN as a fallback path; add `FORCE_TURN=1` for relay only) | 4200 |
+| transport demo | `pnpm demo:rtc` | 4100 |
+
+**Stopping everything:** Ctrl+C in each terminal, then `pnpm dlx supabase stop`, `docker stop redis-stack` (and `gp-coturn`), and quit Docker Desktop to free its memory.

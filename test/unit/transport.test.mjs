@@ -170,3 +170,43 @@ test("sdk: the player's switch - disabled never offers, enable() allows it again
   assert.equal(rtc.state, "off");
   rtc.disable();
 });
+
+// ---------- SocketManager reconnect rules ----------
+test("sdk: closes the server does on purpose (4001-4004) are final, a network drop reconnects", async () => {
+  const { SocketManager } = await imp("apps/shell/src/socket/socketManager.js");
+  const sockets = [];
+  const RealWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    constructor(url) {
+      this.url = url;
+      sockets.push(this);
+      setImmediate(() => this.onopen?.());
+    }
+    send() {}
+    close() {}
+  };
+  try {
+    for (const [code, reason] of [[4001, "replaced"], [4002, "left"], [4003, "kicked"], [4004, "room_closed"]]) {
+      sockets.length = 0;
+      const messages = [];
+      const sm = new SocketManager({ wsUrl: "ws://x/ws?token=t", onMessage: (m) => messages.push(m), webrtc: false, baseBackoffMs: 10 });
+      sm.connect(null);
+      await new Promise((r) => setImmediate(r));
+      sockets[0].onclose({ code });
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(sockets.length, 1, `${code}: no reconnect`);
+      assert.equal(sm.connectionState, "disconnected");
+      assert.deepEqual(messages.at(-1).data, { canReconnect: false, reason, code });
+    }
+    sockets.length = 0;
+    const sm = new SocketManager({ wsUrl: "ws://x/ws?token=t", onMessage() {}, webrtc: false, baseBackoffMs: 10 });
+    sm.connect(null);
+    await new Promise((r) => setImmediate(r));
+    sockets[0].onclose({ code: 1006 }); // network drop
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(sockets.length, 2, "a dropped connection reconnects");
+    sm.disconnect();
+  } finally {
+    globalThis.WebSocket = RealWebSocket;
+  }
+});

@@ -70,6 +70,12 @@ Open **http://localhost:4200** in two tabs (or two browsers or devices):
 
 To offer WebRTC, the game-server must allow it: `"mode": "webrtc"` in `packages/config/transport.json` (applies within a second), or start the game-server main with `TRANSPORT_MODE=webrtc`. Then each player picks **WebSocket** or **WebRTC** above the game. The badge shows `on WebRTC` in green once the channel is open.
 
+STUN/TURN for players behind strict NATs is covered in `docs/SETUP.md` 15. The frontend server hands each logged-in tab its ICE servers and short-lived TURN credentials (`GET /ice`):
+
+```bash
+TURN_URLS="turn:127.0.0.1:3478?transport=udp" TURN_SECRET=dev-turn-secret pnpm flappy     # + FORCE_TURN=1: relay only
+```
+
 Options: `PORT` (4200), `HOST` (`0.0.0.0` for phones on the LAN; the game-server's `PUBLIC_WS_URL` must then be reachable from them too), `API_URL`.
 
 ## Tests

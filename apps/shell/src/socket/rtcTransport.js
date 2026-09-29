@@ -50,7 +50,8 @@ class RtcTransport {
     sendWs,
     onMessage,
     onStateChange,
-    iceServers = DefaultIceServers,
+    iceServers = DefaultIceServers, // browser format: [{ urls, username?, credential? }]
+    rtcConfig = {}, // extra RTCConfiguration, eg. { iceTransportPolicy: "relay" } to force TURN
     PeerConnection = globalThis.RTCPeerConnection,
     resendMs = DefaultResendMs,
     maxResends = DefaultMaxResends,
@@ -67,6 +68,7 @@ class RtcTransport {
     this.onMessage = onMessage; // same handler as for websocket messages
     this.onStateChange = onStateChange;
     this.iceServers = iceServers;
+    this.rtcConfig = rtcConfig;
     this.PeerConnection = PeerConnection;
     this.resendMs = resendMs;
     this.maxResends = maxResends;
@@ -106,7 +108,7 @@ class RtcTransport {
     this.#setState(rtcStateConstants.NEGOTIATING);
     this.stats.offers++;
 
-    const pc = new this.PeerConnection({ iceServers: this.iceServers });
+    const pc = new this.PeerConnection({ ...this.rtcConfig, iceServers: this.iceServers });
     const dc = pc.createDataChannel(ChannelLabel, { ordered: false, maxRetransmits: 0 });
     this.pc = pc;
     this.dc = dc;
