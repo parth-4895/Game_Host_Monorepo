@@ -27,6 +27,7 @@ const WEBRTC_DEFAULTS = {
   connectTimeoutMs: 5000,
   maxFastMessageBytes: 8192,
   maxBufferedBytes: 65536,
+  reliableTailMs: 250,
 };
 
 export class TransportConfig {

@@ -15,7 +15,7 @@ const log = getLogger("transport");
 export function createRealtimeTransport({ configFile, watch = true } = {}) {
   const config = new TransportConfig(configFile);
   if (watch) config.watch();
-  const stats = { offers: 0, opened: 0, fallbacks: 0, fastOut: 0, fastIn: 0, fallbackOut: 0 };
+  const stats = { offers: 0, opened: 0, fallbacks: 0, fastOut: 0, fastIn: 0, fallbackOut: 0, tailOut: 0 };
   const rtc = new RtcManager({ transportConfig: config, stats });
   const fastPath = new FastPath({ transportConfig: config, stats });
   log.info({ mode: config.getMode(), file: config.file }, "realtime transport");
