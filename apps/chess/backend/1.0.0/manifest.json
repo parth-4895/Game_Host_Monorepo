@@ -1,0 +1,11 @@
+{
+  "gameId": "39c5c0ad-5c98-4626-9270-4fb44c0eec33",
+  "displayName": "Chess",
+  "version": "1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": { "minPlayers": 2, "maxPlayers": 2 },
+  "leaderboardTypes": ["wins"],
+  "turnConfig": { "turnTimeOutSeconds": 180, "turnTimeOutAction": "forefit" },
+  "capabilities": {},
+  "sandboxPermissions": {}
+}

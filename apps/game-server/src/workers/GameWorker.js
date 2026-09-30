@@ -26,6 +26,7 @@ export class GameWorker {
     mainChannel,
     gameLoader,
     snapshotRepo = null,
+    onMatchFinished = null,
     heartbeatMs = DEFAULT_HEARTBEAT_MS,
     tickSnapshotMs = DEFAULT_TICK_SNAPSHOT_MS,
   }) {
@@ -34,6 +35,7 @@ export class GameWorker {
     this.mainChannel = mainChannel;
     this.gameLoader = gameLoader;
     this.snapshotRepo = snapshotRepo;
+    this.onMatchFinished = onMatchFinished; // (event) => Promise | void, see #endMatch
     this.heartbeatMs = heartbeatMs;
     this.tickSnapshotMs = tickSnapshotMs;
     this.rooms = new Map(); // roomId -> RoomRuntime
@@ -272,12 +274,35 @@ export class GameWorker {
   // reason: "completed" | "forfeit" | "server_error" (MATCH_ENDED reasons of the shared schema)
   #endMatch(runtime, reason, result) {
     log.info({ roomId: runtime.roomId, reason, stateVersion: runtime.stateVersion }, "match ended");
+    this.#reportFinished(runtime, reason, result);
     this.#dropRoom(runtime.roomId);
     return this.bus.publish(this.mainChannel, BusKind.MATCH_ENDED, {
       roomId: runtime.roomId,
       stateVersion: runtime.stateVersion,
       payload: { reason, result },
     });
+  }
+
+  // the finished match and its final state go to whoever stores them (workerMain: the game.finished
+  // stream). Never throws and is never awaited: gameplay does not depend on it.
+  #reportFinished(runtime, reason, result) {
+    if (!this.onMatchFinished) return;
+    try {
+      Promise.resolve(
+        this.onMatchFinished({
+          matchId: runtime.roomId,
+          gameId: runtime.game.gameId,
+          version: runtime.game.version,
+          playerIds: runtime.playerIds,
+          reason,
+          result,
+          finalState: runtime.state,
+          endedAt: Date.now(),
+        }),
+      ).catch((err) => log.warn({ roomId: runtime.roomId, err: err?.message }, "match finished report failed"));
+    } catch (err) {
+      log.warn({ roomId: runtime.roomId, err: err?.message }, "match finished report failed");
+    }
   }
 
   // not awaited: the write goes out before the messages of the same change are published

@@ -1,0 +1,23 @@
+:root { --bg: #f2f4f8; --panel: #fff; --text: #161c28; --muted: #667089; --line: #dde2ea; --accent: #5b4ce0; --bad: #c92a2a; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1218; --panel: #171b23; --text: #e6e9f0; --muted: #97a0b3; --line: #283040; --accent: #8d7fff; --bad: #ff8787; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input { font: inherit; color: inherit; }
+.auth { max-width: 380px; margin: 0 auto; padding: 48px 16px; }
+.brand { font-weight: 800; font-size: 20px; display: flex; align-items: center; gap: 8px; margin-bottom: 18px; justify-content: center; }
+.logo { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+.tabs button { border: 0; background: transparent; padding: 9px; cursor: pointer; color: var(--muted); }
+.tabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
+form { display: flex; flex-direction: column; gap: 10px; }
+input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-width: 0; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { padding: 11px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+button.primary:disabled { opacity: 0.6; cursor: default; }
+.error { color: var(--bad); min-height: 1.3em; font-size: 13px; margin: 10px 0 0; }
+.hint { color: var(--muted); font-size: 13px; text-align: center; margin: 8px 0 0; }
+button.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }

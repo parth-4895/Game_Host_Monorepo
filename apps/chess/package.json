@@ -1,0 +1,21 @@
+{
+  "name": "chess",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two-player Chess on the game platform: backend = game plugin run by the game-server worker, client = the game page the shell hosts in an iframe (ConsoleSDK)",
+  "type": "module",
+  "scripts": {
+    "client": "vite",
+    "build": "vite build",
+    "test": "LOG_LEVEL=silent node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@console/sdk": "workspace:*",
+    "@console/sdk-shared": "workspace:*",
+    "game-plugin-sdk": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "vite": "^8.0.12"
+  }
+}

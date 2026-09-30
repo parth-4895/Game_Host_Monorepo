@@ -3,6 +3,8 @@ import { env } from "@game-portal/config";
 import { createRedisClient } from "@game-portal/data/dbAcessScripts/redisClient.js";
 import { RedisGameStateRepo } from "@game-portal/data/redis/RedisGameStateRepo.js";
 import { GameCommandStreams } from "@game-portal/data/redis/gameCommandStreams.js";
+import { StreamPublisher } from "@game-portal/data/streams/StreamPublisher.js";
+import { Streams } from "@game-portal/data/streams/StreamNames.js";
 import { AsyncCommandHandler } from "../async/AsyncCommandHandler.js";
 import { AsyncMoveProcessor } from "../async/AsyncMoveProcessor.js";
 import { StreamCommandConsumer } from "../commands/StreamCommandConsumer.js";
@@ -50,12 +52,15 @@ const bus = new BusClient({
   inChannel: channels.workerIn(MACHINE_ID, WORKER_ID),
   source: WORKER_ID,
 });
+const finishedPublisher = new StreamPublisher(data, { maxLen: 10_000 });
 const worker = new GameWorker({
   bus,
   workerId: WORKER_ID,
   mainChannel: channels.mainIn(MACHINE_ID),
   gameLoader,
   snapshotRepo: new RedisGameStateRepo(data),
+  // finished matches with their final state, for the games' own stores (apps/chess-store)
+  onMatchFinished: (event) => finishedPublisher.publish(Streams.GAME_FINISHED, event),
 });
 
 // async (turn-by-turn) matches: the api sends each command with the match (it keeps them in

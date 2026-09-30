@@ -41,6 +41,15 @@ export const Streams = {
    *   sessionDurationMs, submittedAt }
    */
   SCORE_SUBMITTED: 'score.submitted',
+
+  /**
+   * One entry per finished multiplayer match, published by the game worker with the game's final
+   * state, for a game's own store (for example apps/chess-store writes the chess schema).
+   *
+   * { matchId, gameId, version, playerIds: string[], reason: 'completed'|'forfeit'|'server_error',
+   *   result: { winnerId, reason, scores } | undefined, finalState: <game defined JSON>, endedAt }
+   */
+  GAME_FINISHED: 'game.finished',
 };
 
 export const SessionEventType = {

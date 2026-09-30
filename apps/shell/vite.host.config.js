@@ -111,5 +111,5 @@ export default defineConfig(({ mode }) => ({
   // packages/shared/constants.js reads process.env.NODE_ENV (ALLOWED_ORIGINS)
   define: { "process.env.NODE_ENV": JSON.stringify(mode) },
   server: { port: Number(process.env.SHELL_PORT ?? 5180), strictPort: true, open: false },
-  build: { outDir: "dist/host", rollupOptions: { input: "host.html" } },
+  build: { outDir: "dist/host", rollupOptions: { input: ["host.html", "auth.html"] } },
 }));
