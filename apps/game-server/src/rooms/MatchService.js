@@ -5,11 +5,13 @@ const log = getLogger("match");
 // starts a match: freezes the room, gets the game running on the worker,
 // then tells the players with their initial state
 export class MatchService {
-  constructor(roomManager, workerRouter, dispatcher, resultReceiver) {
+  // matchEvents: MatchEventReporter (optional), publishes the players' sessions for analytics
+  constructor(roomManager, workerRouter, dispatcher, resultReceiver, matchEvents = null) {
     this.roomManager = roomManager;
     this.workerRouter = workerRouter;
     this.dispatcher = dispatcher;
     this.resultReceiver = resultReceiver;
+    this.matchEvents = matchEvents;
   }
 
   async startMatch(roomId, userId) {
@@ -36,6 +38,7 @@ export class MatchService {
       startedAt: room.gameStartedAt,
     });
     this.resultReceiver.sendState(roomId, assigned.stateVersion, assigned.views);
+    this.matchEvents?.matchStarted(room);
     log.info({ roomId, gameId: room.gameId, players: playerIds.length, workerId: room.assignedWorkerId }, "match started");
   }
 }

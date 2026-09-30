@@ -20,13 +20,15 @@ export class WorkerHealthMonitor {
   #workers = new Map(); // workerId -> { status: "up" | "down", lastSeen, downSince, rooms, rssMb }
   #restores = new Map(); // roomId -> restore count
 
-  constructor({ bus, roomManager, dispatcher, workerRouter, resultReceiver, reconnectionManager, timings }) {
+  // matchEvents: MatchEventReporter (optional), a failed match is published as abandoned
+  constructor({ bus, roomManager, dispatcher, workerRouter, resultReceiver, reconnectionManager, timings, matchEvents = null }) {
     this.bus = bus;
     this.roomManager = roomManager;
     this.dispatcher = dispatcher;
     this.workerRouter = workerRouter;
     this.resultReceiver = resultReceiver;
     this.reconnectionManager = reconnectionManager;
+    this.matchEvents = matchEvents;
     this.timings = { ...WORKER_TIMINGS, ...timings };
   }
 
@@ -142,13 +144,15 @@ export class WorkerHealthMonitor {
     this.#restores.delete(room.roomId);
     this.reconnectionManager?.forgetRoom(room.roomId);
     this.workerRouter.endRoom(room).catch(() => {});
-    await this.roomManager.endMatch(room.roomId);
+    const ended = await this.roomManager.endMatch(room.roomId);
+    const endedAt = Date.now();
     this.dispatcher.broadcast(this.#playerIds(room), "MATCH_ENDED", {
       matchId: room.roomId,
       reason: "server_error",
       result: null,
-      endedAt: Date.now(),
+      endedAt,
     });
+    this.matchEvents?.matchEnded(ended ?? room, "server_error", null, endedAt);
   }
 
   async #runningRooms(workerId) {
