@@ -294,6 +294,64 @@ export class PostgresInviteRepo {
     }
   }
 
+  /**
+   * The invite-worker's step: claims up to `limit` pending acceptances (oldest first) and runs
+   * `handle(event)` for each while holding their row locks, so parallel workers never take the
+   * same rows (SKIP LOCKED only holds inside a transaction). Each row ends `processed`, or
+   * `failed` when handle throws an error with `permanent: true`; any other error rolls the batch
+   * back so it is retried (handlers must be safe to run twice).
+   * event: invite_acceptances row + invite_code, invite_type, invite_creator_id,
+   *        invite_target_id, invite_circle_id, invite_game_id, invite_room_code
+   * → { processed, failed }
+   */
+  async processPendingAcceptances(limit, handle) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT ia.*,
+                i.code             AS invite_code,
+                i.type             AS invite_type,
+                i.creator_user_id  AS invite_creator_id,
+                i.target_user_id   AS invite_target_id,
+                i.circle_id        AS invite_circle_id,
+                i.game_id          AS invite_game_id,
+                i.room_code        AS invite_room_code
+         FROM invite_acceptances ia
+         JOIN invites i ON i.id = ia.invite_id
+         WHERE ia.status = 'pending'
+           AND ia.processed_at IS NULL
+         ORDER BY ia.accepted_at
+         LIMIT $1
+         FOR UPDATE OF ia SKIP LOCKED`,
+        [limit],
+      );
+      const counts = { processed: 0, failed: 0 };
+      for (const event of rows) {
+        let status = 'processed';
+        try {
+          await handle(event);
+        } catch (error) {
+          if (!error?.permanent) throw error;
+          status = 'failed';
+          console.error(`[PostgresInviteRepo] acceptance ${event.id} failed: ${error.message}`);
+        }
+        await client.query(
+          `UPDATE invite_acceptances SET status = $2, processed_at = NOW() WHERE id = $1`,
+          [event.id, status],
+        );
+        counts[status]++;
+      }
+      await client.query('COMMIT');
+      return counts;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async markAcceptanceProcessed(acceptanceId) {
     await this.pool.query(
       `UPDATE invite_acceptances

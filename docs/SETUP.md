@@ -205,6 +205,18 @@ cd apps/api && node src/index.js
 #   INFO ... [api] api listening {"port":3000}
 ```
 
+The game workers also run async (turn-by-turn) games: they read the `gs:async` stream (`docs/GAME_SERVER_PIPELINE.md` 3.12).
+
+Background workers (need `DATABASE_URL` and `REDIS_URL`), one terminal each:
+
+```bash
+cd apps/invite-worker && node src/index.js      # applies accepted invites (friends, circles), expires old ones
+cd apps/analytics-worker && node src/index.js   # leaderboards, streaks, trending, head-to-head, platform score
+cd apps/anomaly-worker && node src/index.js     # flags suspicious score submissions
+```
+
+Without the invite-worker an accepted friend or circle invite is recorded but never takes effect; without the others the stats simply wait in their streams until they run.
+
 The start order does not matter much: main learns about a worker from its first heartbeat, within a second. Check:
 
 ```bash
