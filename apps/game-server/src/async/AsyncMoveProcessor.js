@@ -156,6 +156,44 @@ export class AsyncMoveProcessor {
     return { fields, result: win.ended ? win.result ?? null : null, view: this.#view(plugin, state, userId, ctx) };
   }
 
+  /**
+   * The turn clock (manifest asyncConfig): a match whose current player has not moved for
+   * turnTimeoutHours (since match.updatedAt) is decided by abandonmentAction:
+   *   forfeit     -> that player resigns (the game's own resign handling, see resign())
+   *   draw        -> the match completes without winners
+   *   notify_only -> nothing changes here
+   * Sent by the api's sweep with its clock (now), so the step stays pure.
+   * → { fields | null, result, action: null (not due) | "forfeit" | "draw" | "notify_only",
+   *     timeout: { turnTimeoutHours, abandonmentAction } | null (the game has no turn clock) }
+   */
+  async timeout({ match, now }) {
+    const { manifest } = await this.#game(match.gameId, match.gameVersion);
+    const cfg = manifest.asyncConfig ?? null;
+    const timeout = cfg ? { turnTimeoutHours: cfg.turnTimeoutHours, abandonmentAction: cfg.abandonmentAction } : null;
+    const idleMs = now - (match.updatedAt ?? now);
+    if (!cfg || match.status !== "active" || !match.currentTurnUserId || idleMs < cfg.turnTimeoutHours * 3_600_000) {
+      return { fields: null, result: null, action: null, timeout };
+    }
+    const action = cfg.abandonmentAction;
+    if (action === "forfeit") {
+      const r = await this.resign({ userId: match.currentTurnUserId, match });
+      return { fields: r.fields, result: r.result, action, timeout };
+    }
+    if (action === "draw") {
+      const fields = {
+        status: "completed",
+        resignedIds: match.resignedIds,
+        winnerIds: [],
+        currentTurnUserId: null,
+        state: match.state,
+        version: match.version + 1,
+        moveCount: match.moveCount,
+      };
+      return { fields, result: { winnerId: null, reason: "turn_timeout", scores: {} }, action, timeout };
+    }
+    return { fields: null, result: null, action, timeout };
+  }
+
   /** What one player may see of the match state. → { view } */
   async view({ userId, match }) {
     this.#assertPlayer(match, userId);

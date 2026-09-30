@@ -69,6 +69,18 @@ export class PostgresAsyncGameStateRepo extends AsyncGameStateRepository {
     return rows.map(toMatch);
   }
 
+  /** Active matches unchanged since before `cutoffMs` (epoch ms), idlest first (the turn sweep). */
+  async listActiveIdleSince(cutoffMs, limit = 100) {
+    const { rows } = await this.pool.query(
+      `SELECT ${COLUMNS} FROM async_matches
+       WHERE status = 'active' AND updated_at < to_timestamp($1 / 1000.0)
+       ORDER BY updated_at
+       LIMIT $2`,
+      [cutoffMs, limit],
+    );
+    return rows.map(toMatch);
+  }
+
   async update(matchId, f, db = this.pool) {
     const { rows } = await db.query(
       `UPDATE async_matches

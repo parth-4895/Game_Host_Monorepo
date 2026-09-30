@@ -39,6 +39,7 @@ import { GameServerCommandClient } from './services/GameServerCommandClient.js';
 import { SessionManager } from './services/SessionManager.js';
 import { ScoreSubmissionHandler } from './services/ScoreSubmissionHandler.js';
 import { MatchmakingService } from './services/MatchmakingService.js';
+import { AsyncTurnSweeper } from './services/AsyncTurnSweeper.js';
 
 const { Pool } = pg;
 
@@ -135,6 +136,9 @@ export async function bootStrap(config) {
     publisher,
     gameCommands, // the async game logic runs in the game-server
   });
+  // async turn clocks (manifest asyncConfig): one api instance at a time sweeps idle matches
+  const asyncTurnSweeper = new AsyncTurnSweeper({ redis, asyncGameService });
+  asyncTurnSweeper.start();
 
   // Singleplayer runs: server-timed sessions, score submission, and the
   // session / score events for the analytics and anomaly workers.
@@ -180,6 +184,7 @@ export async function bootStrap(config) {
     sessionManager,
     gameCommands,
     matchmakingService,
+    asyncTurnSweeper,
     roomStateRepo,
     wsTicketRepo,
   };
