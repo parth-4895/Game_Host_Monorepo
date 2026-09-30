@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SessionManager, validateScore } from '../src/singleplayer/SessionManager.js';
+import { SessionManager, validateScore } from '../src/services/SessionManager.js';
 
 const GAME = { game_type: 'singleplayer', game_name: 'Runner', is_enabled: true, leaderboard_type: 'score' };
 

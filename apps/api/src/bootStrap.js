@@ -2,6 +2,7 @@
 import {
   SupabaseAuthAdapter,
   StreamPublisher,
+  GameEventEmitter,
   PostgresPlatformScoreRepo,
   PostgresStreakRepo,
   PostgresScoreSubmissionRepo,
@@ -34,6 +35,8 @@ import { PlatformScoreService } from './services/PlatformScoreService.js';
 import { ScoreService } from './services/ScoreService.js';
 import { AsyncGameService } from './services/AsyncGameService.js';
 import { GameServerCommandClient } from './services/GameServerCommandClient.js';
+import { SessionManager } from './services/SessionManager.js';
+import { ScoreSubmissionHandler } from './services/ScoreSubmissionHandler.js';
 
 const { Pool } = pg;
 
@@ -117,6 +120,21 @@ export async function bootStrap(config) {
     publisher,
   });
 
+  // Singleplayer runs: server-timed sessions, score submission, and the
+  // session / score events for the analytics and anomaly workers.
+  const gameEvents = new GameEventEmitter(publisher);
+  const scoreSubmissionHandler = new ScoreSubmissionHandler({
+    scoreSubmissionRepo,
+    leaderboardRepo,
+    eventEmitter: gameEvents,
+  });
+  const sessionManager = new SessionManager({
+    redis,
+    gameRepo,
+    eventEmitter: gameEvents,
+    scoreSubmissionHandler,
+  });
+
   // ── Game-server commands (redis streams) ───────────────────────────────────
   // blocking reads of the reply stream need their own connection
   const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
@@ -148,6 +166,7 @@ export async function bootStrap(config) {
     platformScoreService,
     scoreService,
     asyncGameService,
+    sessionManager,
     gameCommands,
     roomStateRepo,
     wsTicketRepo,

@@ -1,4 +1,4 @@
-// apps/game-server/src/singleplayer/SessionManager.js
+// apps/api/src/services/SessionManager.js
 //
 // Server-timed singleplayer runs. The server stamps the start, so the
 // duration handed to the anomaly pipeline (BehaviorDetector checks for

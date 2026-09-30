@@ -9,6 +9,7 @@ import { createLeaderboardRouter } from './routes/leaderboard.js';
 import { createPlatformScoreRouter } from './routes/platform-score.js';
 import { createScoresRouter } from './routes/scores.js';
 import { createAsyncGamesRouter } from './routes/async-games.js';
+import { createSingleplayerRouter } from './routes/singleplayer.js';
 import { rateLimit } from './middleware/rateLimit.js';
 import { createRoomsRouter, createCommandsRouter } from './routes/rooms.js';
 
@@ -42,6 +43,8 @@ export function mountRoutes(app, deps) {
   app.use('/api/scores', createScoresRouter({ authMiddleware, scoreService: deps.scoreService }));
 
   app.use('/api/async-games', createAsyncGamesRouter({ authMiddleware, asyncGameService: deps.asyncGameService, redis }));
+
+  app.use('/api/singleplayer', createSingleplayerRouter({ authMiddleware, sessionManager: deps.sessionManager }));
 
   // ── Room commands for the game-server (redis streams) ─────────────────────
   app.use('/api/rooms', createRoomsRouter({

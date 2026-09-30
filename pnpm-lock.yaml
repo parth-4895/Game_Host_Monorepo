@@ -322,9 +322,6 @@ importers:
       '@game-portal/observability':
         specifier: workspace:*
         version: link:../../packages/observability
-      '@supabase/supabase-js':
-        specifier: ^2.108.2
-        version: 2.108.2
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -337,15 +334,9 @@ importers:
       game-plugin-sdk:
         specifier: workspace:*
         version: link:../../packages/game-plugin-sdk
-      ioredis:
-        specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
       jsonwebtoken:
         specifier: ^9.0.3
         version: 9.0.3
-      pg:
-        specifier: ^8.22.0
-        version: 8.22.0
       ws:
         specifier: ^8.21.0
         version: 8.21.0

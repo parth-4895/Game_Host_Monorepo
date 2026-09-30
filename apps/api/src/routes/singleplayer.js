@@ -1,9 +1,10 @@
-// REST for singleplayer runs, called by apps/shell's START_SESSION /
-// END_SESSION handlers. Response bodies match ResponseSchemas in
+// apps/api/src/routes/singleplayer.js
+// REST for singleplayer runs, called by the shell host's START_SESSION /
+// END_SESSION commands. Response bodies match ResponseSchemas in
 // @console/sdk-shared; SESSION_NOT_FOUND passes through to the game as-is.
 
 import { Router } from 'express';
-import { SessionError } from '../singleplayer/SessionManager.js';
+import { SessionError } from '../services/SessionManager.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,7 +20,7 @@ export function createSingleplayerRouter({ sessionManager, authMiddleware }) {
   const router = Router();
   router.use(authMiddleware);
 
-  // POST /singleplayer/sessions   Body: { gameId }
+  // POST /api/singleplayer/sessions   Body: { gameId }
   // → { sessionId, startedAt }
   router.post('/sessions', async (req, res) => {
     const { gameId } = req.body ?? {};
@@ -33,7 +34,7 @@ export function createSingleplayerRouter({ sessionManager, authMiddleware }) {
     }
   });
 
-  // POST /singleplayer/sessions/:sessionId/end
+  // POST /api/singleplayer/sessions/:sessionId/end
   // Body: { completed: boolean, score?: number, metadata?: object }
   // → { sessionId, durationMs, score: { submissionId, storedScore, improved } | null }
   router.post('/sessions/:sessionId/end', async (req, res) => {

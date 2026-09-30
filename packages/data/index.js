@@ -61,6 +61,7 @@ export { RedisWsTokenVerifierRepo } from "./redis/RedisWsTokenVerifierRepo.js";
 // Redis Streams (event pipeline between game-server and the workers)
 export { Streams, SessionEventType, deadLetterStream } from "./streams/StreamNames.js";
 export { StreamPublisher } from "./streams/StreamPublisher.js";
+export { GameEventEmitter } from "./streams/GameEventEmitter.js";
 export { StreamConsumer } from "./streams/StreamConsumer.js";
 export { runOnceRedis, runOncePostgres, pruneProcessedEvents } from "./streams/idempotency.js";
 export { runStreamWorker } from "./streams/runStreamWorker.js";

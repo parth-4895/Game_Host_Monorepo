@@ -1,4 +1,4 @@
-// apps/game-server/src/singleplayer/ScoreSubmissionHandler.js
+// apps/api/src/services/ScoreSubmissionHandler.js
 //
 // Server-authoritative singleplayer score submission:
 //   1. log the submission (score_submissions) — history the anomaly worker
