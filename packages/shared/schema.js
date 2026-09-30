@@ -186,6 +186,11 @@ export const CommandSchemas = {
     friendUserId: z.string().min(1),
   }),
 
+  // ── Connection (shell -> game-server, not sent by games) ─
+  /** The shell's page went to the background / came back (mobile): soft ghost at once. */
+  CLIENT_SUSPENDED: z.object({}),
+  CLIENT_RESUMED: z.object({}),
+
   // ── Singleplayer sessions ────────────────────────────────
   START_SESSION: z.object({}),
 
