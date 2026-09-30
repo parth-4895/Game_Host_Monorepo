@@ -16,6 +16,8 @@ import { CommandSchemas, EventSchemas, ResponseSchemas, Opcode, SDK_VERSION } fr
 import { parseServerMessage, FrameLaunchSchema } from "@console/sdk-shared";
 
 const COMMAND_TIMEOUT_MS = 8000;
+const MATCHMAKING_POLL_MS = 2000; // the api says how often in its join answer (pollIntervalMs)
+const MATCHMAKING_RETRIES = 3; // failed / expired tickets queued again in a row before giving up
 const JOIN_STATE_WAIT_MS = 1000; // MATCH_JOINED waits this long for the initial state
 
 // ROOM_CLOSED reasons the sdk schema accepts; the server's others arrive as DISCONNECTED
@@ -80,6 +82,7 @@ export class GameSession {
     this.closeReason = null;
     this.loadingSince = null;
     this.playSessionId = null; // the open singleplayer run (START_SESSION .. END_SESSION)
+    this.matchmaking = null; // { ticketId, criteria, retries, timer } while queued
     this.waiters = new Map(); // key -> { resolve, reject, timer }
     this.errorable = []; // keys of commands a server ERROR may belong to (oldest first)
     this.status = { connection: "idle", rtc: "off", via: null, ping: null };
@@ -201,6 +204,24 @@ export class GameSession {
       return started;
     },
 
+    // public matchmaking: the api queues the player; the shell polls until matched, then joins
+    // the room like JOIN_ROOM and tells the game with ROOM_JOINED + ROOM_STATE_UPDATE
+    START_MATCHMAKING: async ({ criteria }) => {
+      if (this.matchmaking) return { ticketId: this.matchmaking.ticketId, estimatedWaitSeconds: null };
+      this.#assertNoRoom();
+      const ticket = await this.api.startMatchmaking(this.game.gameId, criteria ?? null);
+      this.matchmaking = { ticketId: ticket.ticketId, criteria: criteria ?? null, retries: 0, timer: null };
+      this.#pollMatchmaking(ticket.pollIntervalMs ?? MATCHMAKING_POLL_MS);
+      return { ticketId: ticket.ticketId, estimatedWaitSeconds: ticket.estimatedWaitSeconds ?? null };
+    },
+
+    CANCEL_MATCHMAKING: async () => {
+      if (!this.matchmaking) return { success: false };
+      const { ticketId } = this.matchmaking;
+      this.#stopMatchmaking();
+      return this.api.cancelMatchmaking(ticketId); // success false: it was matched already
+    },
+
     END_SESSION: async (args) => {
       if (!this.playSessionId) throw new ShellError("SESSION_NOT_FOUND", "no session in progress: call startSession first");
       // on failure the id is kept so the game can retry; the api expires it if it never does
@@ -287,6 +308,55 @@ export class GameSession {
     },
   };
 
+  #pollMatchmaking(intervalMs) {
+    const mm = this.matchmaking;
+    if (!mm) return;
+    mm.timer = setTimeout(async () => {
+      if (this.matchmaking !== mm) return; // cancelled meanwhile
+      let r;
+      try {
+        r = await this.api.pollMatchmaking(mm.ticketId);
+      } catch (err) {
+        this.log.warn("[shell] matchmaking poll failed, retrying", err);
+        return this.#pollMatchmaking(intervalMs);
+      }
+      if (this.matchmaking !== mm) return;
+      if (r.status === "waiting") return this.#pollMatchmaking(intervalMs);
+      if (r.status === "matched") return this.#joinMatched(r);
+      if (r.status === "cancelled") return this.#stopMatchmaking();
+      // failed (the room could not be created) or expired (polls stopped, e.g. a background tab)
+      this.log.warn(`[shell] matchmaking ${r.status}${r.code ? ` (${r.code})` : ""}`);
+      if (++mm.retries > MATCHMAKING_RETRIES) return this.#stopMatchmaking();
+      try {
+        const again = await this.api.startMatchmaking(this.game.gameId, mm.criteria);
+        mm.ticketId = again.ticketId;
+      } catch (err) {
+        this.log.warn("[shell] could not queue again", err);
+      }
+      this.#pollMatchmaking(intervalMs);
+    }, intervalMs);
+  }
+
+  async #joinMatched({ roomId, wsAuthUrl }) {
+    // matchmaking stays set until the room is joined, so CREATE_ROOM / JOIN_ROOM stay refused
+    clearTimeout(this.matchmaking.timer);
+    try {
+      if (this.room) return this.log.warn(`[shell] matched into ${roomId} while already in ${this.room.roomId}, not joining`);
+      await this.#connect(roomId, wsAuthUrl);
+    } catch (err) {
+      return this.log.warn("[shell] could not join the matched room", err);
+    } finally {
+      this.matchmaking = null;
+    }
+    this.#emit("ROOM_JOINED", { roomId: this.room.roomId, player: this.#profile(this.user.id), timestamp: Date.now() });
+    this.#emitRoomState();
+  }
+
+  #stopMatchmaking() {
+    clearTimeout(this.matchmaking?.timer);
+    this.matchmaking = null;
+  }
+
   // best effort, never throws: the run is recorded as not completed
   #abandonPlaySession() {
     const id = this.playSessionId;
@@ -296,6 +366,7 @@ export class GameSession {
 
   #assertNoRoom() {
     if (this.room) throw new ShellError("GAME_ALREADY_STARTED", `already in room ${this.room.roomId}: leave it first`);
+    if (this.matchmaking) throw new ShellError("GAME_ALREADY_STARTED", "looking for a match: cancel matchmaking first");
   }
 
   #roomReply() {
@@ -551,6 +622,11 @@ export class GameSession {
   dispose(reason = "shell closed the game") {
     this.#rejectAll(new ShellError("SOCKET_DISCONNECTED", reason));
     if (this.playSessionId) this.#abandonPlaySession();
+    if (this.matchmaking) {
+      const { ticketId } = this.matchmaking;
+      this.#stopMatchmaking();
+      this.api.cancelMatchmaking(ticketId).catch(() => {}); // it also expires once polls stop
+    }
     if (this.match) clearTimeout(this.match.timer);
     this.socket?.disconnect();
     this.socket = null;

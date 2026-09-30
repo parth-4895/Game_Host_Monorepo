@@ -3,6 +3,7 @@ import {
   SupabaseAuthAdapter,
   StreamPublisher,
   GameEventEmitter,
+  RedisMatchmakingQueue,
   PostgresPlatformScoreRepo,
   PostgresStreakRepo,
   PostgresScoreSubmissionRepo,
@@ -37,6 +38,7 @@ import { AsyncGameService } from './services/AsyncGameService.js';
 import { GameServerCommandClient } from './services/GameServerCommandClient.js';
 import { SessionManager } from './services/SessionManager.js';
 import { ScoreSubmissionHandler } from './services/ScoreSubmissionHandler.js';
+import { MatchmakingService } from './services/MatchmakingService.js';
 
 const { Pool } = pg;
 
@@ -148,6 +150,14 @@ export async function bootStrap(config) {
   });
   gameCommands.start();
 
+  // Public matchmaking: a queue per game, matched rooms created through gameCommands.
+  const matchmakingService = new MatchmakingService({
+    queue: new RedisMatchmakingQueue(redis),
+    gameService,
+    gameCommands,
+    wsTicketRepo,
+  });
+
   // ── Return dep container ───────────────────────────────────────────────────
   return {
     authAdaptor,
@@ -168,6 +178,7 @@ export async function bootStrap(config) {
     asyncGameService,
     sessionManager,
     gameCommands,
+    matchmakingService,
     roomStateRepo,
     wsTicketRepo,
   };

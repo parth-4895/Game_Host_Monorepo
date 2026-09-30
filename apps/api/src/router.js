@@ -10,6 +10,7 @@ import { createPlatformScoreRouter } from './routes/platform-score.js';
 import { createScoresRouter } from './routes/scores.js';
 import { createAsyncGamesRouter } from './routes/async-games.js';
 import { createSingleplayerRouter } from './routes/singleplayer.js';
+import { createMatchmakingRouter } from './routes/matchmaking.js';
 import { rateLimit } from './middleware/rateLimit.js';
 import { createRoomsRouter, createCommandsRouter } from './routes/rooms.js';
 
@@ -54,4 +55,6 @@ export function mountRoutes(app, deps) {
     wsTicketRepo: deps.wsTicketRepo,
   }));
   app.use('/api/commands', createCommandsRouter({ authMiddleware, gameCommands: deps.gameCommands }));
+
+  app.use('/api/matchmaking', createMatchmakingRouter({ authMiddleware, matchmakingService: deps.matchmakingService }));
 }
