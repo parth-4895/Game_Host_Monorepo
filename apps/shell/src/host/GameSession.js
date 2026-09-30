@@ -44,6 +44,19 @@ export class ShellError extends Error {
   }
 }
 
+// an api profile (own PlayerProfile or someone's PublicProfile) in the sdk's PlayerProfileSchema
+function toSdkProfile(userId, p) {
+  return {
+    userId,
+    displayName: p.displayName || p.username || `player-${userId.slice(0, 4)}`,
+    isGuest: Boolean(p.isGuest),
+    avatarUrl: typeof p.avatarUrl === "string" && /^https?:\/\//.test(p.avatarUrl) ? p.avatarUrl : null,
+    level: Number.isInteger(p.level) && p.level >= 0 ? p.level : 0,
+    equippedCosmetics: p.equippedCosmetics ?? {},
+    gameData: p.gameData ?? {},
+  };
+}
+
 const randomHex = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export class GameSession {
@@ -184,7 +197,11 @@ export class GameSession {
 
   #handlers = {
     // the platform profile (apps/api); falls back to the login's own when the api has none
-    GET_USER: async () => ({ player: (await this.api.getUser?.()) ?? this.#profile(this.user.id) }),
+    GET_USER: async () => {
+      const own = await this.api.getUser?.();
+      if (own) this.#profiles.set(this.user.id, toSdkProfile(this.user.id, own));
+      return { player: this.#profile(this.user.id) };
+    },
 
     ENERGY_STATUS: async () => this.api.energy(),
 
@@ -441,6 +458,7 @@ export class GameSession {
         break;
       case "ROOM_JOINED":
         this.room = data.room;
+        this.#loadProfiles(data.room.players.map((p) => p.playerId));
         this.#resolve("room", data.room);
         if (data.room.phase === "PLAYING" && !this.match) {
           // (re)joined a running match: the snapshot that follows starts it for the game
@@ -449,6 +467,7 @@ export class GameSession {
         break;
       case "ROOM_PLAYER_JOINED":
         this.room = data.room;
+        this.#loadProfiles([data.userId]);
         this.#emit("ROOM_PLAYER_JOINED", { roomId: data.roomId, player: this.#profile(data.userId), timestamp: data.timestamp });
         this.#emitRoomState();
         break;
@@ -564,8 +583,12 @@ export class GameSession {
   }
 
   // ---------------------------------------------------------------- players
-  // the platform has no public profiles yet: the own player gets the login name, others a short id
+  // profiles come from the api (own: GET /api/users/getUser, others: their public profile) and
+  // are cached per session. Until one has arrived the player shows as the login name (own) or a
+  // short id; when profiles arrive the game gets a fresh ROOM_STATE_UPDATE with them.
   #profile(userId) {
+    const known = this.#profiles.get(userId);
+    if (known) return known;
     const me = userId === this.user.id;
     return {
       userId,
@@ -576,6 +599,32 @@ export class GameSession {
       equippedCosmetics: {},
       gameData: {},
     };
+  }
+
+  #profiles = new Map(); // userId -> PlayerProfile (sdk shape)
+  #profileLoads = new Set(); // userIds being fetched
+
+  // fetches the profiles not known yet; never throws (the short fallback stays)
+  #loadProfiles(userIds) {
+    const missing = [...new Set(userIds)].filter((id) => !this.#profiles.has(id) && !this.#profileLoads.has(id));
+    if (!missing.length) return;
+    for (const id of missing) this.#profileLoads.add(id);
+    Promise.all(
+      missing.map(async (id) => {
+        try {
+          const p = id === this.user.id ? await this.api.getUser?.() : await this.api.getPublicProfile?.(id);
+          if (p) this.#profiles.set(id, toSdkProfile(id, p));
+          return Boolean(p);
+        } catch (err) {
+          this.log.warn(`[shell] profile of ${id} not loaded`, err);
+          return false;
+        } finally {
+          this.#profileLoads.delete(id);
+        }
+      }),
+    ).then((loaded) => {
+      if (loaded.some(Boolean)) this.#emitRoomState();
+    });
   }
 
   #ref(userId) {

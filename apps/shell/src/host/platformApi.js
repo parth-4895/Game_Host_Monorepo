@@ -110,6 +110,7 @@ export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAcc
 
     // the player
     getUser: () => call("GET", "/api/users/getUser"),
+    getPublicProfile: (userId) => call("GET", `/api/users/${encodeURIComponent(userId)}`),
     energy: () => call("GET", "/api/users/getEnergy"),
     inviteToRoom: (roomCode, targetUserId) => call("POST", "/api/invites/room", { targetUserId, roomCode }),
 
