@@ -31,6 +31,8 @@ export class HandleMessage {
       START_MATCH: (ws) => this.matchService.startMatch(ws.roomId, ws.userId),
       LEAVE_MATCH: (ws) => this.reconnectionManager.markLeft(ws.roomId, ws.userId, "voluntary"),
       GET_MATCH: (ws, data, room) => this.reconnectionManager.sendSnapshot(ws, room),
+      CLIENT_SUSPENDED: (ws, data, room) => (room.phase === "PLAYING" ? this.reconnectionManager.onSuspended(ws) : undefined),
+      CLIENT_RESUMED: (ws) => this.reconnectionManager.onResumed(ws),
     };
 
     for (const type of Object.keys(WS_COMMANDS)) {

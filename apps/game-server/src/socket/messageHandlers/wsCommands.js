@@ -11,4 +11,8 @@ export const WS_COMMANDS = {
   START_MATCH: { phases: ["waiting"], hostOnly: true },
   LEAVE_MATCH: { phases: ["PLAYING"], hostOnly: false }, // seat marked left, no reconnect
   GET_MATCH: { phases: ["PLAYING"], hostOnly: false }, // full state resync (eg. stateVersion gap)
+  // the shell's app went to the background / came back (soft ghost now instead of after a missed
+  // pong); accepted in every phase so it is never refused, it only matters during a match
+  CLIENT_SUSPENDED: { phases: ["waiting", "PLAYING", "ENDED"], hostOnly: false },
+  CLIENT_RESUMED: { phases: ["waiting", "PLAYING", "ENDED"], hostOnly: false },
 };

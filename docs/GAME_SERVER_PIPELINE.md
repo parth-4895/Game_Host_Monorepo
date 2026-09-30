@@ -115,13 +115,16 @@ When the game reports a win, draw or forfeit, the worker sends `MATCH_ENDED`, dr
 ### 3.6 Disconnect and reconnect (ghost state machine, `ReconnectionManager`)
 ```
 connected ──(socket closed / missed ping)──▶ soft_ghost    9s, nobody is told (not even the game), probe ping every 1.5s
+connected ──(CLIENT_SUSPENDED)────────────▶ soft_ghost    page in the background (shell), no probe ping
 soft_ghost ──(pong or new socket)─────────▶ connected     a new socket gets the full state
+soft_ghost ──(CLIENT_RESUMED)─────────────▶ connected     the suspended page is back in time
 soft_ghost ──(9s)─────────────────────────▶ hard_ghost    socket dropped, others get PLAYER_CONNECTION_LOST, game told
 hard_ghost ──(new socket)─────────────────▶ connected     others get PLAYER_CONNECTION_RESTORED, game told, full state
 hard_ghost ──(30s AFK)────────────────────▶ left          same as leaving (reason "disconnect")
 ```
 - **Reconnecting:** `?resume=<reassumptionToken>` (single use, and a new one is issued each time), or a fresh ticket from the API.
 - **Heartbeat** (`HeartbeatManager`): every socket is pinged every 5s. During a match a missed pong starts a soft ghost. In a waiting room the socket is closed and the player removed.
+- **Suspended:** the shell sends `CLIENT_SUSPENDED` when its page is hidden and `CLIENT_RESUMED` when it is visible again. A background tab still answers pings, so a suspended player is not probed; after 9s the socket is dropped and the client reconnects with its token. Both are accepted in every phase and only matter during a match.
 - **Resync:** a client that sees a gap in `sequence` sends `GET_MATCH` and gets the full state.
 
 ### 3.7 Leaving a match
@@ -440,7 +443,6 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 **Planned / not built yet**
 - Commands on a dead machine's own stream (`gs:commands:{machineId}`) stay pending: the rooms they are about died with it.
 - More than one worker: room placement (`RoomScheduler`/`HandleWorker.assignWorker`), load-based assignment, and room migration on tick-budget overruns.
-- A `CLIENT_SUSPENDED` signal (app backgrounded) as a soft-ghost trigger. It needs adding to the shared command schemas.
 - Host hand-over when the host leaves a waiting room (right now the room closes).
 - Game-server side matchmaking (`matchmaking/*` is empty): public matchmaking is built in the api instead (a queue per game, `/api/matchmaking`, docs/SHELL_HOST.md).
 - Main-process restart recovery: rooms, ghost timers and tokens are in main's memory.

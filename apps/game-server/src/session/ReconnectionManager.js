@@ -9,7 +9,9 @@ const log = getLogger("reconnect");
 // connection state machine of the players of a running match (files/newInfra.txt)
 //
 //   connected --(close / missed pong)--> soft_ghost        game NOT told, probe every 1-2s
+//   connected --(CLIENT_SUSPENDED)-----> soft_ghost        app in the background, no probing
 //   soft_ghost --(pong / new socket)---> connected         full state pushed on a new socket
+//   soft_ghost --(CLIENT_RESUMED)------> connected         the suspended socket is back in front
 //   soft_ghost --(8-10s)---------------> hard_ghost        socket dropped, others + game told
 //   hard_ghost --(new socket)----------> connected         others + game told, full state pushed
 //   hard_ghost --(30s afk)-------------> left              same as leaving
@@ -49,6 +51,7 @@ export class ReconnectionManager {
     if (entry.status !== "connected") return;
 
     entry.status = "soft_ghost";
+    entry.suspendedWs = null;
     ws.ghost = true;
     log.debug({ roomId, userId, cause }, "soft ghost");
     await this.roomManager.setPlayerStatus(roomId, userId, "soft_ghost");
@@ -64,6 +67,35 @@ export class ReconnectionManager {
     entry.softTimer = setTimeout(() => {
       this.#toHardGhost(roomId, userId).catch((err) => log.fail(err, "hard ghost failed", { roomId, userId }));
     }, this.timings.SOFT_GHOST_MS);
+  }
+
+  // the client says its app went to the background (CLIENT_SUSPENDED): soft ghost right away,
+  // instead of after a missed heartbeat. No probing: a background tab still answers pings, which
+  // would end the ghost at once. CLIENT_RESUMED (or a new socket) brings the player back; past
+  // the soft ghost time the socket is dropped like any other and the client reconnects.
+  async onSuspended(ws) {
+    const { roomId, userId } = ws;
+    const entry = this.#entry(roomId, userId);
+    if (entry.status !== "connected") return;
+    entry.status = "soft_ghost";
+    entry.suspendedWs = ws;
+    ws.ghost = true;
+    log.debug({ roomId, userId }, "soft ghost (client suspended)");
+    await this.roomManager.setPlayerStatus(roomId, userId, "soft_ghost");
+    entry.softTimer = setTimeout(() => {
+      this.#toHardGhost(roomId, userId).catch((err) => log.fail(err, "hard ghost failed", { roomId, userId }));
+    }, this.timings.SOFT_GHOST_MS);
+  }
+
+  async onResumed(ws) {
+    const entry = this.#players.get(this.#key(ws.roomId, ws.userId));
+    if (!entry || entry.status !== "soft_ghost" || entry.suspendedWs !== ws) return;
+    this.#clearTimers(entry);
+    entry.status = "connected";
+    entry.suspendedWs = null;
+    ws.ghost = false;
+    await this.roomManager.setPlayerStatus(ws.roomId, ws.userId, "connected");
+    log.debug({ roomId: ws.roomId, userId: ws.userId }, "client resumed, connected again");
   }
 
   // pong during soft ghost: nothing happened as far as anyone knows
@@ -87,6 +119,7 @@ export class ReconnectionManager {
       this.#clearTimers(entry);
       entry.status = "connected";
       entry.ws = null;
+      entry.suspendedWs = null;
     }
     await this.roomManager.setPlayerStatus(roomId, userId, "connected");
     log.info({ roomId, userId, previous }, "reconnected");
@@ -182,11 +215,14 @@ export class ReconnectionManager {
     this.#clearTimers(entry);
     entry.status = "hard_ghost";
 
-    if (entry.ws) {
-      entry.ws.skipRoomCleanup = true;
-      this.connectionRegistry.delSocketConnection(userId, entry.ws);
-      entry.ws.terminate();
+    // the probed (missed pong) or suspended socket is still open: drop it
+    const open = entry.ws ?? entry.suspendedWs;
+    if (open) {
+      open.skipRoomCleanup = true;
+      this.connectionRegistry.delSocketConnection(userId, open);
+      open.terminate();
       entry.ws = null;
+      entry.suspendedWs = null;
     }
 
     const room = await this.roomManager.setPlayerStatus(roomId, userId, "hard_ghost");

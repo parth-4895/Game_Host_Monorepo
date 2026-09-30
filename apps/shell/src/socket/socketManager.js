@@ -122,13 +122,16 @@ class SocketManager {
     }
   }
 
-  // mobile: the channel dies in the background, renegotiate when the page is visible again
+  // mobile: tell the game-server when the page goes to the background (it starts the soft ghost
+  // at once instead of after a missed heartbeat) and when it is back; renegotiate the webrtc
+  // channel, which dies in the background. Only on an open socket, never queued.
   #watchVisibility() {
-    if (!this.rtc || typeof document === "undefined") return;
+    if (typeof document === "undefined") return;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.connectionState == connectionStateConstants.OPEN) {
-        this.rtc.resume();
-      }
+      if (this.connectionState != connectionStateConstants.OPEN || !this.handshakeComplete) return;
+      const visible = document.visibilityState === "visible";
+      this.#_rawSend({ type: visible ? "CLIENT_RESUMED" : "CLIENT_SUSPENDED", sequence: 0, timestamp: Date.now(), data: {} });
+      if (visible) this.rtc?.resume();
     });
   }
 
