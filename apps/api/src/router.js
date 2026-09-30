@@ -32,14 +32,14 @@ export function mountRoutes(app, deps) {
 
   app.use('/api/circles', createCircleRouter({ authMiddleware, circleService: deps.circleService }));
 
-  app.use('/api/games', createGameRouter({ authMiddleware, gameService: deps.gameService, NODE_ENV: deps.NODE_ENV }));
+  app.use('/api/games', createGameRouter({ authMiddleware, gameService: deps.gameService }));
   app.use('/api/friends', friendsRoutes({ authMiddleware, friendService: deps.friendService }));
 
   app.use('/api/leaderboard', createLeaderboardRouter({ authMiddleware, leaderboardService: deps.leaderboardService }));
 
   app.use('/api/platform-score', createPlatformScoreRouter({ authMiddleware, platformScoreService: deps.platformScoreService }));
 
-  app.use('/api/scores', createScoresRouter({ authMiddleware, scoreService: deps.scoreService, NODE_ENV: deps.NODE_ENV }));
+  app.use('/api/scores', createScoresRouter({ authMiddleware, scoreService: deps.scoreService }));
 
   app.use('/api/async-games', createAsyncGamesRouter({ authMiddleware, asyncGameService: deps.asyncGameService, redis }));
 
