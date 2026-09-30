@@ -1,7 +1,10 @@
-// the shell's calls to the platform api (apps/api), through the shell dev server's /api proxy
-// (vite.host.config.js). The api keeps its login in cookies; so that two tabs of one browser can
-// be two players, the proxy hands the session to the page (x-session) and turns it back into
-// the cookie. The session lives per tab (sessionStorage).
+// the shell's calls to the platform api (apps/api). Two ways to log in:
+// - the /play/ page (index.html, served under apps/web): pass getAccessToken and baseUrl. The
+//   player's Supabase session (shared with apps/web) goes as a Bearer token straight to the api.
+// - the dev host page (host.html): through the shell dev server's /api proxy
+//   (vite.host.config.js). The api keeps its login in cookies; so that two tabs of one browser
+//   can be two players, the proxy hands the session to the page (x-session) and turns it back
+//   into the cookie. The session lives per tab (sessionStorage).
 import { ShellError } from "./GameSession.js";
 
 const KEY = "shell.session";
@@ -23,13 +26,20 @@ const store = {
   },
 };
 
-export function createPlatformApi({ onLoggedOut = () => {} } = {}) {
-  let session = store.get(); // { user: { id, email }, session }
+export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAccessToken = null } = {}) {
+  let session = getAccessToken ? null : store.get(); // { user: { id, email }, session }
+
+  async function authHeaders() {
+    if (!getAccessToken) return { "x-session": session?.session ?? "" };
+    const token = await getAccessToken();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  }
 
   async function call(method, url, body) {
-    const res = await fetch(url, {
+    const res = await fetch(baseUrl + url, {
       method,
-      headers: { "x-session": session?.session ?? "", ...(body ? { "content-type": "application/json" } : {}) },
+      credentials: getAccessToken ? "include" : "same-origin",
+      headers: { ...(await authHeaders()), ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     let status = res.status;
@@ -37,7 +47,10 @@ export function createPlatformApi({ onLoggedOut = () => {} } = {}) {
     // 202: the game-server answers later, poll the command result
     for (let i = 0; status === 202 && i < 40; i++) {
       await new Promise((r) => setTimeout(r, 250));
-      const poll = await fetch(data.resultUrl ?? `/api/commands/${data.requestId}`, { headers: { "x-session": session?.session ?? "" } });
+      const poll = await fetch(baseUrl + (data.resultUrl ?? `/api/commands/${data.requestId}`), {
+        credentials: getAccessToken ? "include" : "same-origin",
+        headers: await authHeaders(),
+      });
       status = poll.status;
       if (status !== 202) data = await poll.json().catch(() => ({}));
     }
@@ -72,10 +85,16 @@ export function createPlatformApi({ onLoggedOut = () => {} } = {}) {
     devLogin: (name) => loginWith("/host/session/dev-login", { name }),
     logout,
     config: () => fetch("/host/config").then((r) => r.json()),
+    // STUN/TURN config: served by the dev host server only; elsewhere the transport's defaults apply
     ice: () =>
-      fetch("/host/ice", { headers: { "x-session": session?.session ?? "", "x-user": session?.user.id ?? "" } })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+      getAccessToken
+        ? Promise.resolve(null)
+        : fetch("/host/ice", { headers: { "x-session": session?.session ?? "", "x-user": session?.user.id ?? "" } })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+
+    // the game catalog (apps/api games table)
+    getGame: (gameId) => call("GET", `/api/games/${encodeURIComponent(gameId)}`),
 
     // rooms (the api forwards them to the game-server over the redis stream)
     async createRoom(gameId) {
@@ -87,6 +106,15 @@ export function createPlatformApi({ onLoggedOut = () => {} } = {}) {
     ticket: (roomId) => call("POST", `/api/rooms/${encodeURIComponent(roomId)}/ticket`),
     leaveRoom: (roomId) => call("POST", `/api/rooms/${encodeURIComponent(roomId)}/leave`),
     kick: (roomId, targetUserId, reason) => call("POST", `/api/rooms/${encodeURIComponent(roomId)}/kick`, { targetUserId, reason }),
+
+    // the player
+    getUser: () => call("GET", "/api/users/getUser"),
+    energy: () => call("GET", "/api/users/getEnergy"),
+    inviteToRoom: (roomCode, targetUserId) => call("POST", "/api/invites/room", { targetUserId, roomCode }),
+
+    // singleplayer runs
+    startSession: (gameId) => call("POST", "/api/singleplayer/sessions", { gameId }),
+    endSession: (sessionId, body) => call("POST", `/api/singleplayer/sessions/${encodeURIComponent(sessionId)}/end`, body),
   };
 }
 

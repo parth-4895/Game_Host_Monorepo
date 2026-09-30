@@ -20,6 +20,10 @@ function setup({ transport = "webrtc" } = {}) {
     async ticket(code) { this.calls.push(["ticket", code]); return { wsAuthUrl: "ws://gs:3001/ws?token=t2" }; },
     async leaveRoom(id) { this.calls.push(["leaveRoom", id]); return {}; },
     async kick(id, target) { this.calls.push(["kick", id, target]); return {}; },
+    async energy() { this.calls.push(["energy"]); return { current: 4, max: 5, rechargeRatePerMinute: 0.2, nextRechargeAt: null, lastEnergyUpdatedAt: null }; },
+    async inviteToRoom(code, friend) { this.calls.push(["inviteToRoom", code, friend]); return { invite: { id: "inv-1" } }; },
+    async startSession(gameId) { this.calls.push(["startSession", gameId]); return { sessionId: `run-${this.calls.length}`, startedAt: 1 }; },
+    async endSession(id, body) { this.calls.push(["endSession", id, body]); return { sessionId: id, durationMs: 1000, score: null }; },
   };
   const sockets = [];
   const createSocket = (opts) => {
@@ -229,4 +233,43 @@ test("LEAVE_ROOM disconnects and tells the api; dispose closes the frame", async
   assert.deepEqual(t.api.calls.at(-1), ["leaveRoom", "ROOM01"]);
   t.session.dispose("bye");
   assert.deepEqual(t.frame.posted.at(-1).msg, [Opcode.CLOSE, { reason: "bye" }]);
+});
+
+test("singleplayer: START_SESSION / END_SESSION go to the api, a second start abandons the open run, dispose closes it", async () => {
+  const t = setup();
+  t.handshake();
+  const ended = await t.command("END_SESSION", { completed: true });
+  assert.equal(ended.error.code, "SESSION_NOT_FOUND", "no run open yet");
+
+  const first = await t.command("START_SESSION", {});
+  assert.ok(ResponseSchemas.START_SESSION.safeParse(first.data).success);
+  assert.deepEqual(t.api.calls.at(-1), ["startSession", GAME.gameId]);
+
+  const second = await t.command("START_SESSION", {});
+  assert.deepEqual(t.api.calls.find((c) => c[0] === "endSession"), ["endSession", first.data.sessionId, { completed: false }], "the first run is abandoned");
+
+  const done = await t.command("END_SESSION", { completed: true, score: 42 });
+  assert.ok(ResponseSchemas.END_SESSION.safeParse(done.data).success);
+  assert.deepEqual(t.api.calls.at(-1), ["endSession", second.data.sessionId, { completed: true, score: 42 }]);
+
+  await t.command("START_SESSION", {});
+  const open = t.session.playSessionId;
+  t.session.dispose("bye");
+  assert.deepEqual(t.api.calls.at(-1), ["endSession", open, { completed: false }], "closing the game abandons the open run");
+});
+
+test("ENERGY_STATUS comes from the api; SEND_INVITE needs a room and invites into it", async () => {
+  const t = setup();
+  t.handshake();
+  const energy = await t.command("ENERGY_STATUS");
+  assert.ok(ResponseSchemas.ENERGY_STATUS.safeParse(energy.data).success);
+
+  const early = await t.command("SEND_INVITE", { friendUserId: "u-bob" });
+  assert.equal(early.error.code, "PLAYER_NOT_IN_ROOM");
+
+  const t2 = setup();
+  await inRoom(t2, [ME.id]);
+  const r = await t2.command("SEND_INVITE", { friendUserId: "u-bob" });
+  assert.deepEqual(r.data, { success: true, inviteId: "inv-1" });
+  assert.deepEqual(t2.api.calls.at(-1), ["inviteToRoom", "ROOM01", "u-bob"]);
 });
