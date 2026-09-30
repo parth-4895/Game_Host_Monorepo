@@ -1,5 +1,5 @@
 // apps/api/src/routes/users.js
-// Ported from apps/server/src/http/routes/user.js
+// (originally ported from the old apps/server, since removed)
 // Uses injected authMiddleware + UserService/EnergyService instead of the old
 // tokenValidator (which was not a real Express middleware and imported Supabase directly).
 
