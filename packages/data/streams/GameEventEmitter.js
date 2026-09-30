@@ -1,6 +1,7 @@
-// apps/game-server/src/events/EventEmitter.js
+// packages/data/streams/GameEventEmitter.js
 //
-// Publishes game-server facts to Redis Streams for the background workers.
+// Publishes gameplay facts to Redis Streams for the background workers:
+// multiplayer matches (game-server) and singleplayer runs (api).
 // XADD doesn't care whether anyone is consuming: if analytics-worker is down,
 // entries wait in the stream and are processed when it comes back.
 //
@@ -11,7 +12,7 @@
 //
 // Event shapes are documented in packages/data/streams/StreamNames.js.
 
-import { Streams, SessionEventType } from '@game-portal/data/streams/StreamNames.js';
+import { Streams, SessionEventType } from './StreamNames.js';
 
 export class GameEventEmitter {
   /** @param {import('@game-portal/data').StreamPublisher} publisher */

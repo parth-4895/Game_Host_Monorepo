@@ -1,16 +1,6 @@
 // dependency wiring of the game-server main process
-// the realtime side owns no database: only redis (shared) and the machine local bus redis.
-// the singleplayer REST side (sessions + score submissions) is only wired when
-// DATABASE_URL and the supabase settings are present.
-import { createClient } from "@supabase/supabase-js";
-import {
-  createPool,
-  SupabaseAuthAdapter,
-  StreamPublisher,
-  PostgresGameRepo,
-  PostgresLeaderboardRepo,
-  PostgresScoreSubmissionRepo,
-} from "@game-portal/data";
+// the game-server owns no database: only redis (shared) and the machine local bus redis
+import { GameEventEmitter, StreamPublisher } from "@game-portal/data";
 import { createRedisClient } from "@game-portal/data/dbAcessScripts/redisClient.js";
 import { RedisRoomManager } from "@game-portal/data/redis/RedisRoomManager.js";
 import { RedisRecconectToken } from "@game-portal/data/redis/RedisRecconectToken.js";
@@ -33,14 +23,10 @@ import { HandleMessage } from "./socket/messageHandlers/HandleMessage.js";
 import { WorkerHealthMonitor } from "./workers/WorkerHealthMonitor.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
-import { GameEventEmitter } from "./events/EventEmitter.js";
 import { MatchEventReporter } from "./events/MatchEventReporter.js";
-import { ScoreSubmissionHandler } from "./singleplayer/ScoreSubmissionHandler.js";
-import { SessionManager } from "./singleplayer/SessionManager.js";
 
 // config: { REDIS_URL, BUS_REDIS_URL, MACHINE_ID, PUBLIC_WS_URL, catalog?, timings?, workerTimings?,
-//          transportConfigFile?, watchTransportConfig?,
-//          DATABASE_URL?, SUPABASE_URL?, SUPABASE_SECRET_KEY? (singleplayer) }
+//          transportConfigFile?, watchTransportConfig? }
 export async function bootstrap(config) {
   const redis = createRedisClient(config.REDIS_URL, "main:data");
   const busPub = createRedisClient(config.BUS_REDIS_URL, "main:bus-pub");
@@ -66,7 +52,7 @@ export async function bootstrap(config) {
     watch: config.watchTransportConfig ?? true,
   });
 
-  // ── Event pipeline (→ analytics-worker, anomaly-worker) ───────────────────
+  // multiplayer sessions + match results -> analytics-worker, anomaly-worker (redis streams)
   const eventEmitter = new GameEventEmitter(new StreamPublisher(redis));
   const matchEvents = new MatchEventReporter(eventEmitter);
 
@@ -131,22 +117,6 @@ export async function bootstrap(config) {
     commandHandler: new RoomCommandHandler({ roomManager, dispatcher, connectionManager, reconnectionManager }),
   });
 
-  // ── Singleplayer (REST, needs postgres + supabase auth) ───────────────────
-  let pool = null;
-  let authAdapter = null;
-  let sessionManager = null;
-  if (config.DATABASE_URL && config.SUPABASE_URL && config.SUPABASE_SECRET_KEY) {
-    pool = createPool(config.DATABASE_URL);
-    authAdapter = new SupabaseAuthAdapter(createClient(config.SUPABASE_URL, config.SUPABASE_SECRET_KEY));
-    const gameRepo = new PostgresGameRepo(pool, redis);
-    const scoreSubmissionHandler = new ScoreSubmissionHandler({
-      scoreSubmissionRepo: new PostgresScoreSubmissionRepo(pool),
-      leaderboardRepo: new PostgresLeaderboardRepo(pool, redis),
-      eventEmitter,
-    });
-    sessionManager = new SessionManager({ redis, gameRepo, eventEmitter, scoreSubmissionHandler });
-  }
-
   resultReceiver.register();
   workerHealth.register();
   await bus.start();
@@ -169,9 +139,5 @@ export async function bootstrap(config) {
     connectionManager,
     connectionRegistry,
     wsTokenVerifier: new RedisWsTokenVerifierRepo(redis),
-    eventEmitter,
-    pool,
-    authAdapter,
-    sessionManager,
   };
 }

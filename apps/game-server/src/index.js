@@ -1,11 +1,8 @@
-// entry point of the game-server main process (ws server + singleplayer REST), started by pm2
+// entry point of the game-server main process (ws server), started by pm2
 import http from "http";
-import express from "express";
 import { env } from "@game-portal/config";
 import { bootstrap } from "./bootstrap.js";
 import { WssServer } from "./socket/WebSocketServer.js";
-import { authMiddleware, corsMiddleware } from "./http/middleware.js";
-import { createSingleplayerRouter } from "./http/singleplayerRoutes.js";
 import { getLogger, initLogging } from "@game-portal/observability";
 
 initLogging({ service: "game-server" });
@@ -21,35 +18,27 @@ const deps = await bootstrap({
   BUS_REDIS_URL: env.BUS_REDIS_URL ?? env.REDIS_URL,
   MACHINE_ID,
   PUBLIC_WS_URL,
-  DATABASE_URL: env.DATABASE_URL,
-  SUPABASE_URL: env.SUPABASE_URL,
-  SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY,
 }).catch((err) => {
   log.fail(err, "game-server could not start", {}, "fatal");
   process.exit(1);
 });
 
-const app = express();
-app.use(corsMiddleware(env.CORS_ORIGINS));
-app.use(express.json({ limit: "64kb" }));
-app.get("/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    machineId: MACHINE_ID,
-    workers: deps.workerHealth.getWorkers(),
-    transport: deps.transport.getStats(),
-  });
+const httpServer = http.createServer((req, res) => {
+  if (req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        machineId: MACHINE_ID,
+        workers: deps.workerHealth.getWorkers(),
+        transport: deps.transport.getStats(),
+      }),
+    );
+    return;
+  }
+  res.writeHead(404);
+  res.end();
 });
-if (deps.sessionManager) {
-  app.use("/singleplayer", createSingleplayerRouter({
-    sessionManager: deps.sessionManager,
-    authMiddleware: authMiddleware(deps.authAdapter),
-  }));
-} else {
-  log.warn("DATABASE_URL / SUPABASE settings missing: /singleplayer routes are off");
-}
-
-const httpServer = http.createServer(app);
 new WssServer(httpServer, deps.wsTokenVerifier, deps.connectionManager, deps.reconnectTokenRepo);
 
 httpServer.listen(PORT, () => {
@@ -65,7 +54,6 @@ async function shutdown(signal) {
     await deps.transport.shutdown();
     await deps.commandConsumer.stop();
     await deps.bus.stop();
-    await deps.pool?.end();
   } finally {
     deps.redis.disconnect();
     deps.busPub.disconnect();
