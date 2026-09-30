@@ -495,9 +495,6 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
   - The API's real startup (needs Supabase/Postgres). The API routes were tested with stub auth.
 - **Build the catalog before starting.** `src/generated/catalog.json` is gitignored, and the worker and main refuse to start without it.
 - **Redis exposure:** the dev Redis container is published on `0.0.0.0:6379`. Bind it to `127.0.0.1`.
-- **Unused old code:**
-  - `apps/api/src/controller/wsAuthcontroller.js` is replaced by `POST /api/rooms/:roomId/ticket` (it was never mounted).
-  - `apps/server/` looks like an older duplicate of `apps/api`.
 - `pnpm-lock.yaml` is listed in `.gitignore` but is tracked. It's committed whenever dependencies change.
 - **Tests:** everything was verified with scratch scripts against the Docker Redis and real worker processes, not tests in the repo. Covered: connection path, bus, worker process, matches, tick games, game crashes, stream commands, ghosts, leave, worker crash recovery.
 
