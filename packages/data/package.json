@@ -14,6 +14,8 @@
   "dependencies": {
     "@game-portal/config": "workspace:*",
     "ioredis": "^6.0.0",
-    "pg": "^8.11.0"
+    "pg": "^8.11.0",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*"
   }
 }

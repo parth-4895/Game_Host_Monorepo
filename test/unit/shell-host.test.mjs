@@ -1,0 +1,232 @@
+// the shell host's bridge (apps/shell/src/host/GameSession.js): game frame (ConsoleSDK protocol)
+// <-> platform api + game-server socket. A fake frame, api and socket drive it; everything the
+// shell sends to the game is checked against the sdk's own schemas (packages/shared/schema.js).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { imp } from "../helpers/paths.mjs";
+
+const { GameSession } = await imp("apps/shell/src/host/GameSession.js");
+const { EventSchemas, ResponseSchemas, Opcode } = await imp("packages/shared/schema.js").then(async (s) => ({ ...s, ...(await imp("packages/shared/constants.js")) }));
+
+const GAME = { gameId: "359e912b-0dbd-4481-8a4e-bbd18df20b78", name: "Flappy Duel", url: "http://localhost:4201/" };
+const ORIGIN = "http://localhost:4201";
+const ME = { id: "u-alice", email: "alice@test.local" };
+
+function setup({ transport = "webrtc" } = {}) {
+  const frame = { posted: [], postMessage(msg, origin) { this.posted.push({ msg, origin }); } };
+  const api = {
+    calls: [],
+    async createRoom(gameId) { this.calls.push(["createRoom", gameId]); return { roomId: "ROOM01", wsAuthUrl: "ws://gs:3001/ws?token=t1" }; },
+    async ticket(code) { this.calls.push(["ticket", code]); return { wsAuthUrl: "ws://gs:3001/ws?token=t2" }; },
+    async leaveRoom(id) { this.calls.push(["leaveRoom", id]); return {}; },
+    async kick(id, target) { this.calls.push(["kick", id, target]); return {}; },
+  };
+  const sockets = [];
+  const createSocket = (opts) => {
+    const sock = { opts, sent: [], webrtc: [], wsUrl: opts.wsUrl, connected: false, disconnected: false,
+      connect() { this.connected = true; }, disconnect() { this.disconnected = true; },
+      send(m) { this.sent.push(m); }, setWebrtc(on) { this.webrtc.push(on); },
+      server(type, data, via = "ws") { opts.onMessage({ type, data }, via); } };
+    sockets.push(sock);
+    return sock;
+  };
+  const warnings = [];
+  const log = { warn: (...a) => warnings.push(a.join(" ")), error: (...a) => warnings.push(a.join(" ")) };
+  const session = new GameSession({ game: GAME, user: ME, api, createSocket, transport, log });
+  // what the game (ConsoleSDK) receives
+  const events = (evt) => frame.posted.filter((p) => p.msg[1]?.evt === evt).map((p) => p.msg[1].data);
+  const replies = () => frame.posted.filter((p) => p.msg[1]?.nonce).map((p) => p.msg[1]);
+  let n = 0;
+  const fromGame = (opcode, data, { origin = ORIGIN, source = frame } = {}) => session.handleWindowMessage({ origin, source, data: [opcode, data] });
+  const command = async (cmd, args = {}) => {
+    const nonce = `n${++n}`;
+    fromGame(Opcode.FRAME, { cmd, args, nonce });
+    for (let i = 0; i < 100; i++) {
+      const r = replies().find((x) => x.nonce === nonce);
+      if (r) return r;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error(`no reply to ${cmd}`);
+  };
+  const handshake = () => fromGame(Opcode.HANDSHAKE, { v: 1, token: session.token, frameId: session.frameId, clientId: GAME.gameId, roomCode: null, sdkVersion: "1.0.0" });
+  return { session, frame, api, sockets, events, replies, command, fromGame, handshake, warnings };
+}
+const room = (players, phase = "waiting") => ({ roomId: "ROOM01", phase, gameId: GAME.gameId, maxPlayer: 2, minPlayer: 2, players: players.map((p, i) => ({ playerId: p, isHost: i === 0 })), host: players[0] });
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("launch url carries frameId + a secret token; the first valid HANDSHAKE binds the frame and gets READY", () => {
+  const t = setup();
+  const url = new URL(t.session.launchUrl());
+  assert.equal(url.origin, ORIGIN);
+  assert.equal(url.searchParams.get("frameId"), t.session.frameId);
+  assert.equal(url.searchParams.get("token"), t.session.token);
+
+  // wrong origin / wrong token / another frame's id: ignored
+  t.fromGame(Opcode.HANDSHAKE, { v: 1, token: t.session.token, frameId: t.session.frameId, clientId: GAME.gameId, roomCode: null, sdkVersion: "1.0.0" }, { origin: "http://evil.test" });
+  t.fromGame(Opcode.HANDSHAKE, { v: 1, token: "x".repeat(48), frameId: t.session.frameId, clientId: GAME.gameId, roomCode: null, sdkVersion: "1.0.0" });
+  assert.equal(t.frame.posted.length, 0);
+
+  t.handshake();
+  const [ready] = t.events("READY");
+  assert.ok(EventSchemas.READY.safeParse(ready).success);
+  assert.equal(ready.player.userId, ME.id);
+  assert.equal(ready.player.displayName, "alice");
+  assert.equal(t.frame.posted[0].origin, ORIGIN, "posts only to the game's origin");
+  assert.deepEqual(t.frame.posted[0].msg[0], Opcode.FRAME);
+});
+
+test("commands before READY, unknown commands and bad args are refused in the sdk's error shape", async () => {
+  const t = setup();
+  // before the handshake the frame is not bound yet: nothing is answered at all
+  t.fromGame(Opcode.FRAME, { cmd: "GET_USER", args: {}, nonce: "early" });
+  assert.equal(t.replies().length, 0);
+  t.handshake();
+  assert.equal((await t.command("PURCHASE_ITEM", { itemId: "x" })).error.code, "UNKNOWN_COMMAND");
+  assert.equal((await t.command("JOIN_ROOM", { roomCode: "" })).error.code, "INVALID_SCHEMA");
+  const me = await t.command("GET_USER");
+  assert.ok(ResponseSchemas.GET_USER.safeParse(me.data).success);
+});
+
+test("CREATE_ROOM: api room + ticket, socket with the player's transport choice, reply after ROOM_JOINED", async () => {
+  const t = setup({ transport: "websocket" });
+  t.handshake();
+  const pending = t.command("CREATE_ROOM", { isPrivate: true, maxPlayers: 2 });
+  await tick();
+  assert.deepEqual(t.api.calls[0], ["createRoom", GAME.gameId]);
+  const sock = t.sockets[0];
+  assert.equal(sock.opts.wsUrl, "ws://gs:3001/ws?token=t1");
+  assert.equal(sock.opts.rtcOptions.enabled, false, "websocket chosen: no webrtc offer");
+  sock.server("HANDSHAKE_COMPLETE", { reassumptionToken: "resume1" });
+  assert.equal(sock.wsUrl, "ws://gs:3001/ws?resume=resume1", "reconnects use the reassumption token");
+  sock.server("ROOM_JOINED", { roomId: "ROOM01", room: room([ME.id]), timestamp: 1 });
+  const r = await pending;
+  assert.deepEqual(r.data, { roomId: "ROOM01", roomCode: "ROOM01", isPrivate: true });
+  assert.ok(ResponseSchemas.CREATE_ROOM.safeParse(r.data).success);
+
+  const state = await t.command("GET_ROOM_STATE");
+  assert.ok(ResponseSchemas.GET_ROOM_STATE.safeParse(state.data).success);
+  assert.equal(state.data.hostId, ME.id);
+  assert.equal(state.data.matchInProgress, false);
+
+  t.session.setTransport("webrtc");
+  assert.deepEqual(sock.webrtc, [true], "the switch reaches the socket");
+});
+
+test("JOIN_ROOM refusals come back with the sdk error codes", async () => {
+  const t = setup();
+  t.handshake();
+  t.api.ticket = async () => { const { ShellError } = await imp("apps/shell/src/host/GameSession.js"); throw new ShellError("ROOM_FULL", "E2002: that room is full"); };
+  const r = await t.command("JOIN_ROOM", { roomCode: "abcd12" });
+  assert.equal(r.error.code, "ROOM_FULL");
+  assert.match(r.error.message, /E2002/);
+});
+
+async function inRoom(t, players = [ME.id, "u-bob"]) {
+  t.handshake();
+  const p = t.command("JOIN_ROOM", { roomCode: "room01" });
+  await tick();
+  const sock = t.sockets.at(-1);
+  sock.server("ROOM_JOINED", { roomId: "ROOM01", room: room(players), timestamp: 1 });
+  const r = await p;
+  assert.deepEqual(t.api.calls.at(-1), ["ticket", "ROOM01"], "codes are upper-cased");
+  return { sock, reply: r };
+}
+
+test("room events become the sdk's ROOM_* events (valid against EventSchemas)", async () => {
+  const t = setup();
+  const { sock, reply } = await inRoom(t, ["u-bob"]);
+  assert.ok(ResponseSchemas.JOIN_ROOM.safeParse(reply.data).success);
+  sock.server("ROOM_PLAYER_JOINED", { roomId: "ROOM01", userId: ME.id, room: room(["u-bob", ME.id]), timestamp: 2 });
+  sock.server("ROOM_PLAYER_LEFT", { roomId: "ROOM01", userId: "u-carol", timestamp: 3 });
+  sock.server("ROOM_PLAYER_KICKED", { roomId: "ROOM01", userId: "u-dave", reason: null, timestamp: 4 });
+  for (const evt of ["ROOM_PLAYER_JOINED", "ROOM_STATE_UPDATE", "ROOM_PLAYER_LEFT", "ROOM_PLAYER_KICKED"]) {
+    const list = t.events(evt);
+    assert.ok(list.length > 0, evt);
+    for (const e of list) assert.ok(EventSchemas[evt].safeParse(e).success, evt);
+  }
+  assert.equal(t.warnings.length, 0, t.warnings.join("\n"));
+});
+
+test("a match: START_MATCH resolves on MATCH_JOINED, which carries the initial state; states and actions flow", async () => {
+  const t = setup();
+  const { sock } = await inRoom(t);
+  const start = t.command("START_MATCH", {});
+  await tick();
+  assert.equal(sock.sent.at(-1).type, "START_MATCH");
+  sock.server("MATCH_JOINED", { matchId: "ROOM01", roomCode: "ROOM01", gameId: GAME.gameId, playerIds: [ME.id, "u-bob"], startedAt: 10 });
+  assert.equal(t.events("MATCH_JOINED").length, 0, "waits for the initial state");
+  sock.server("MATCH_STATE_UPDATE", { matchId: "ROOM01", sequence: 0, gameState: { phase: "countdown" }, events: [], timestamp: 11 }, "rtc");
+  const s = await start;
+  assert.deepEqual(s.data, { matchId: "ROOM01" });
+  const [joined] = t.events("MATCH_JOINED");
+  assert.ok(EventSchemas.MATCH_JOINED.safeParse(joined).success);
+  assert.deepEqual(joined.initialState, { phase: "countdown" });
+  assert.equal(t.frame.posted.findIndex((p) => p.msg[1].evt === "MATCH_JOINED") < t.frame.posted.findIndex((p) => p.msg[1].evt === "MATCH_STATE_UPDATE"), true, "joined before the first state");
+  assert.equal(t.session.status.via, "rtc");
+
+  const act = t.command("SEND_ACTION", { actionId: "flap", sequence: 1, payload: { flap: true } });
+  await tick();
+  assert.deepEqual(sock.sent.at(-1).data, { actionId: "flap", sequence: 1, payload: { flap: true } });
+  sock.server("ACTION_RESULT", { roomId: "ROOM01", accepted: true, sequence: 1, actionId: "flap" });
+  const a = await act;
+  assert.deepEqual(a.data, { accepted: true, sequence: 1 });
+
+  const bad = t.command("SEND_ACTION", { actionId: "flap", sequence: 2, payload: { flap: true } });
+  await tick();
+  sock.server("ACTION_RESULT", { roomId: "ROOM01", accepted: false, sequence: 2, actionId: "flap", errorCode: "E3007", reason: "Your bird is out" });
+  const b = await bad;
+  assert.deepEqual(b.data, { accepted: false, sequence: 2, errorCode: "E3007", reason: "Your bird is out" });
+  assert.ok(ResponseSchemas.SEND_ACTION.safeParse(b.data).success);
+
+  sock.server("MATCH_ENDED", { matchId: "ROOM01", reason: "completed", result: { winnerId: ME.id }, endedAt: 20 });
+  const [ended] = t.events("MATCH_ENDED");
+  assert.ok(EventSchemas.MATCH_ENDED.safeParse(ended).success);
+  assert.equal(t.warnings.length, 0, t.warnings.join("\n"));
+});
+
+test("a server ERROR rejects the command waiting for it (START_MATCH alone -> E2007)", async () => {
+  const t = setup();
+  const { sock } = await inRoom(t, [ME.id]);
+  const start = t.command("START_MATCH", {});
+  await tick();
+  sock.server("ERROR", { code: "E2007" });
+  const r = await start;
+  assert.match(r.error.message, /E2007/);
+});
+
+test("messages of another room and invalid server messages are dropped", async () => {
+  const t = setup();
+  const { sock } = await inRoom(t);
+  const before = t.frame.posted.length;
+  sock.server("ROOM_PLAYER_LEFT", { roomId: "OTHER1", userId: "u-bob", timestamp: 5 });
+  sock.server("MATCH_STATE_UPDATE", { matchId: "ROOM01", sequence: -1, gameState: {}, timestamp: 1 });
+  assert.equal(t.frame.posted.length, before);
+  assert.ok(t.warnings.some((w) => w.includes("invalid MATCH_STATE_UPDATE")));
+});
+
+test("closing: deleted_by_host reaches the game as DISCONNECTED (not in the sdk's ROOM_CLOSED enum), host_left as ROOM_CLOSED", async () => {
+  const t = setup();
+  const { sock } = await inRoom(t);
+  sock.server("ROOM_CLOSED", { roomId: "ROOM01", reason: "deleted_by_host", timestamp: 6 });
+  assert.equal(t.events("ROOM_CLOSED").length, 0);
+  sock.opts.onMessage({ __internal: true, type: "DISCONNECTED", data: { canReconnect: false, reason: "room_closed", code: 4004 } });
+  const [d] = t.events("DISCONNECTED");
+  assert.deepEqual(d, { code: 4004, reason: "deleted_by_host", canReconnect: false });
+  assert.ok(EventSchemas.DISCONNECTED.safeParse(d).success);
+
+  const t2 = setup();
+  const { sock: s2 } = await inRoom(t2);
+  s2.server("ROOM_CLOSED", { roomId: "ROOM01", reason: "host_left", timestamp: 6 });
+  assert.ok(EventSchemas.ROOM_CLOSED.safeParse(t2.events("ROOM_CLOSED")[0]).success);
+});
+
+test("LEAVE_ROOM disconnects and tells the api; dispose closes the frame", async () => {
+  const t = setup();
+  const { sock } = await inRoom(t);
+  const r = await t.command("LEAVE_ROOM", {});
+  assert.deepEqual(r.data, { success: true });
+  assert.equal(sock.disconnected, true);
+  assert.deepEqual(t.api.calls.at(-1), ["leaveRoom", "ROOM01"]);
+  t.session.dispose("bye");
+  assert.deepEqual(t.frame.posted.at(-1).msg, [Opcode.CLOSE, { reason: "bye" }]);
+});

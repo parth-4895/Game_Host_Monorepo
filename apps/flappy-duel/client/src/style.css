@@ -1,0 +1,76 @@
+:root {
+  --bg: #f3f6fb;
+  --panel: #ffffff;
+  --text: #17202e;
+  --muted: #66728a;
+  --line: #dde3ec;
+  --accent: #2f6fed;
+  --bad: #c92a2a;
+  --good: #1b7f4b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10141b;
+    --panel: #181d26;
+    --text: #e7ebf2;
+    --muted: #97a1b4;
+    --line: #2a313d;
+    --accent: #6b95ff;
+    --bad: #ff8787;
+    --good: #5fd394;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input { font: inherit; color: inherit; }
+code, kbd { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--panel); }
+
+.app { max-width: 520px; margin: 0 auto; padding: 16px; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.top h1 { margin: 0 0 12px; font-size: 22px; }
+.who { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.screen { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.screen h2 { margin: 0 0 14px; font-size: 18px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row > * { flex: 1; }
+input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-width: 0; }
+#joinForm input { text-transform: uppercase; letter-spacing: 0.08em; }
+button { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.big { width: 100%; padding: 14px; font-size: 16px; }
+button.link { border: 0; background: none; color: var(--muted); padding: 8px 0; text-decoration: underline; }
+.muted { color: var(--muted); font-size: 13px; margin: 6px 0; }
+.or { text-align: center; margin: 14px 0; }
+.error { color: var(--bad); min-height: 1.2em; font-size: 13px; margin: 10px 0 0; }
+
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+#roomCode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+.badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.badge { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.badge.rtc { color: var(--good); border-color: var(--good); }
+.badge.warn { color: var(--bad); border-color: var(--bad); }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.segmented button { border: 0; border-radius: 0; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--muted); }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button.active { background: var(--accent); color: #fff; font-weight: 600; }
+
+.stage { position: relative; width: 100%; aspect-ratio: 480 / 640; border-radius: 12px; overflow: hidden; touch-action: manipulation; user-select: none; }
+canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+.overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 16, 28, 0.45); padding: 16px; }
+.overlay[hidden] { display: none; }
+.panel { background: var(--panel); border-radius: 14px; padding: 18px 20px; text-align: center; max-width: 320px; width: 100%; }
+.panel h2 { margin: 0 0 6px; }
+.panel p { margin: 0 0 14px; color: var(--muted); }
+.panel button { width: 100%; margin-top: 6px; }
+.hint { color: var(--muted); font-size: 13px; text-align: center; margin: 10px 0 0; }
+
+@media (max-width: 520px) {
+  .app { padding: 10px 16px; }
+  .screen { padding: 14px; }
+}

@@ -20,6 +20,7 @@ import { PostgresUserRepo } from '@game-portal/data/postgres/PostgresUserRepo.js
 import { RedisRoomManager } from '@game-portal/data/redis/RedisRoomManager.js';
 import { PostgresGameRepo } from '@game-portal/data/postgres/PostgresGameRepo.js';
 import { PostgresLeaderboardRepo } from '@game-portal/data/postgres/PostgresLeaderboardHistoryRepo.js';
+import { RedisWsTokenVerifierRepo } from '@game-portal/data/redis/RedisWsTokenVerifierRepo.js';
 
 // Services
 import { UserService } from './services/UserService.js';
@@ -32,6 +33,7 @@ import { LeaderBoardService } from './services/LeaderboardService.js';
 import { PlatformScoreService } from './services/PlatformScoreService.js';
 import { ScoreService } from './services/ScoreService.js';
 import { AsyncGameService } from './services/AsyncGameService.js';
+import { GameServerCommandClient } from './services/GameServerCommandClient.js';
 
 const { Pool } = pg;
 
@@ -81,6 +83,7 @@ export async function bootStrap(config) {
   // Finished async matches go to the same match.completed stream the
   // game-server writes, so the analytics-worker scores them too.
   const publisher = new StreamPublisher(redis);
+  const wsTicketRepo    = new RedisWsTokenVerifierRepo(redis);
 
   // ── Services ───────────────────────────────────────────────────────────────
   const userService    = new UserService({ userRepo });
@@ -114,6 +117,19 @@ export async function bootStrap(config) {
     publisher,
   });
 
+  // ── Game-server commands (redis streams) ───────────────────────────────────
+  // blocking reads of the reply stream need their own connection
+  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
+  commandReplyReader.on('error', (err) => {
+    console.error('[Redis:command-replies] connection error:', err.message);
+  });
+  const gameCommands = new GameServerCommandClient({
+    redis,
+    reader: commandReplyReader,
+    roomStateRepo,
+  });
+  gameCommands.start();
+
   // ── Return dep container ───────────────────────────────────────────────────
   return {
     authAdaptor,
@@ -132,5 +148,8 @@ export async function bootStrap(config) {
     platformScoreService,
     scoreService,
     asyncGameService,
+    gameCommands,
+    roomStateRepo,
+    wsTicketRepo,
   };
 }

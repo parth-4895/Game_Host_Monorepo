@@ -4,7 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "pnpm test:unit && pnpm test:rtc",
+    "test:unit": "LOG_LEVEL=silent node --test \"test/unit/*.test.mjs\" \"apps/flappy-duel/test/*.test.mjs\"",
+    "test:rtc": "LOG_LEVEL=silent node test/rtc-e2e.mjs && LOG_LEVEL=silent node test/rtc-e2e.mjs websocket",
+    "test:stack": "LOG_LEVEL=silent node --test --test-concurrency=1 --test-timeout=60000 \"test/stack/*.test.mjs\"",
+    "error": "node packages/errors/explain.js",
+    "demo:rtc": "node test/demo/server.mjs",
+    "flappy": "pnpm --filter flappy-duel client",
+    "shell": "pnpm --filter shell exec vite --config vite.host.config.js"
   },
   "keywords": [],
   "author": "",

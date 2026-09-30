@@ -23,7 +23,9 @@ export const manifestSchema = z
         message: "max players cannot be less than the min players required",
       }),
     // make the leaderboard schema
-    leaderboardTypes: z.enum(["wins", "streak"]), // check whether there would be multiple types of leaderboard
+    leaderboardTypes: z
+      .array(z.enum(["score", "wins", "time", "streak"]))
+      .nonempty(),
     turnConfig: z
       .object({
         turnTimeOutSeconds: z.number().int().positive(),

@@ -83,6 +83,9 @@ export const CommandSchemas = {
     // No auth token: games never hold the player's credentials. The shell
     // makes every backend call itself with the login it shares with apps/web.
     frameId: z.string().uuid(),
+    // Per-frame launch secret (not a login): a shell that puts `token` on the
+    // iframe URL (FrameLaunchSchema) only accepts a HANDSHAKE echoing it back.
+    token: z.string().min(1).optional(),
     clientId: z.string().min(1),  // this is the game id
     roomCode: z.string().nullable(),
     sdkVersion: z.string(),

@@ -1,0 +1,12 @@
+{
+  "name": "@game-portal/errors",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "bin": {
+    "game-portal-error": "./explain.js"
+  }
+}

@@ -21,7 +21,7 @@ export const env = {
   // 'PRODUCTION' disables dev-only routes (dev login, test endpoints).
   NODE_ENV: (process.env.NODE_ENV ?? "development").toUpperCase(),
   API_PORT: Number(process.env.API_PORT ?? 3000),
-  GAME_SERVER_PORT: Number(process.env.GAME_SERVER_PORT ?? 4000),
+  GAME_SERVER_PORT: Number(process.env.GAME_SERVER_PORT ?? 3001),
 
   // Browser origins allowed to call the API / game-server (web, shell,
   // shell-async). Comma-separated.
@@ -29,4 +29,6 @@ export const env = {
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean),
+  // machine local redis for the game-server main <-> worker pub/sub, falls back to REDIS_URL
+  BUS_REDIS_URL: process.env.BUS_REDIS_URL,
 };

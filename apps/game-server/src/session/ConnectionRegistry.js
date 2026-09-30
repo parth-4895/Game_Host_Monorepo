@@ -1,5 +1,7 @@
-const err = (msg) => {
-  throw new Error(`[ConnectionRegistry]: ${msg}`);
+import { AppError, Errors } from "@game-portal/errors";
+
+const err = (method) => {
+  throw new AppError(Errors.CONNECTION_REGISTRY_ARGS, { method });
 };
 
 export class ConnectionRegistry {
@@ -9,7 +11,7 @@ export class ConnectionRegistry {
 
   registerSocketConnection(userId, ws) {
     // used for both registering and updating the socket registry
-    !(userId && ws) && err("userId and wsId needed for registering");
+    !(userId && ws) && err("registerSocketConnection");
     this.socketregistry.set(userId, ws);
   }
 
@@ -17,8 +19,20 @@ export class ConnectionRegistry {
     return this.socketregistry.get(userId);
   }
 
-  delSocketConnection(userId) {
-    !userId && err("userId needed for deleting the connection");
-    this.socketregistry.delete(userId) || err("connection does not exist");
+  // a copy, safe to iterate while sockets are added or removed
+  getAllSocketConnections() {
+    return [...this.socketregistry.values()];
+  }
+
+  // deletes only if the given ws is still the registered one, so a late close
+  // from an old socket never removes the newer socket of the same user
+  // returns true if the connection was removed
+  delSocketConnection(userId, ws) {
+    !userId && err("delSocketConnection");
+    const current = this.socketregistry.get(userId);
+    if (!current || (ws && current !== ws)) {
+      return false;
+    }
+    return this.socketregistry.delete(userId);
   }
 }
