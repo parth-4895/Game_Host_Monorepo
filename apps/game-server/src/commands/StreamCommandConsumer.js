@@ -13,23 +13,32 @@ const log = getLogger("commands");
 const BLOCK_MS = 2000;
 const BATCH = 50;
 const RETRY_DELAY_MS = 1000;
+// shared-stream commands another machine read but never acknowledged (it died) are claimed
+// once idle this long; a CREATE_ROOM is handled in milliseconds, so this is never a live one
+const CLAIM_MIN_IDLE_MS = 30_000;
+const CLAIM_INTERVAL_MS = 10_000;
 
 // reads room commands from the api server (redis streams, consumer group) in the main process
 // - shared stream: CREATE_ROOM, any machine of the group takes it
 // - this machine's stream: commands about rooms held here
 // each command: run -> save the result by requestId -> reply to the api -> XACK, in one MULTI
 // a command handed out again (crash before XACK) is answered from the saved result, never run twice
+// a machine that never comes back: its pending shared-stream commands are claimed by the others
+// (XAUTOCLAIM). its own stream is not: the rooms those commands are about died with it
 export class StreamCommandConsumer {
   #running = false;
   #loop = null;
+  #lastClaimAt = 0;
 
-  constructor({ redis, reader, machineId, commandHandler }) {
+  constructor({ redis, reader, machineId, commandHandler, claimMinIdleMs = CLAIM_MIN_IDLE_MS, claimIntervalMs = CLAIM_INTERVAL_MS }) {
     this.redis = redis; // normal connection: GET / MULTI
     this.reader = reader; // dedicated connection for the blocking XREADGROUP
     this.machineId = machineId;
     this.commandHandler = commandHandler;
     this.streams = [GameCommandStreams.shared, GameCommandStreams.machine(machineId)];
     this.group = GameCommandStreams.consumerGroup;
+    this.claimMinIdleMs = claimMinIdleMs;
+    this.claimIntervalMs = claimIntervalMs;
   }
 
   async start() {
@@ -56,6 +65,10 @@ export class StreamCommandConsumer {
     while (this.#running) {
       try {
         await this.#drain(">", BLOCK_MS);
+        if (Date.now() - this.#lastClaimAt >= this.claimIntervalMs) {
+          this.#lastClaimAt = Date.now();
+          await this.claimAbandoned();
+        }
       } catch (err) {
         if (!this.#running) return;
         log.fail(new AppError(Errors.COMMAND_STREAM_READ_FAILED, { streams: this.streams }, err), "command read failed, retrying", {}, "warn");
@@ -84,6 +97,25 @@ export class StreamCommandConsumer {
       // pending drain ends when nothing is left, the live loop returns after each read
       if (id !== "0" || entries.length === 0) return;
     }
+  }
+
+  // takes over shared-stream commands left pending by a consumer that stopped (runs them here)
+  async claimAbandoned() {
+    const stream = GameCommandStreams.shared;
+    let cursor = "0-0";
+    let claimed = 0;
+    do {
+      const [next, list] = await this.redis.xautoclaim(
+        stream, this.group, this.machineId, this.claimMinIdleMs, cursor, "COUNT", BATCH,
+      );
+      for (const [entryId, fields] of list ?? []) {
+        claimed++;
+        await this.#process({ stream, entryId, fields });
+      }
+      cursor = next;
+    } while (this.#running && cursor !== "0-0");
+    if (claimed) log.info({ claimed, stream }, "claimed commands of a stopped machine");
+    return claimed;
   }
 
   async #process({ stream, entryId, fields }) {
