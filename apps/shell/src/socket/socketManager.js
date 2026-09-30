@@ -17,8 +17,8 @@ class SocketManager {
     onMessage,
     onStateChange,
     maxReconnectAttempts = DefaulMaxReconnectAttempt,
-    baseBackoffMs = baseBackoffMs,
-    maxBackoffMs = maxBackoffMs,
+    baseBackoffMs = DefaultBaseBackoffMs,
+    maxBackoffMs = DefaulMaxBackoffMs,
   }) {
     if (wsUrl == null || wsUrl == "") {
       throw Error(
@@ -32,11 +32,11 @@ class SocketManager {
     this.wsUrl = wsUrl;
     this.onMessage = onMessage;
     this.onStateChange = onStateChange;
-    this.baseBackoffMs = DefaultBaseBackoffMs;
-    this.maxBackoffMs = DefaulMaxBackoffMs;
+    this.baseBackoffMs = baseBackoffMs;
+    this.maxBackoffMs = maxBackoffMs;
     this.ws = null;
     this.connectionState = connectionStateConstants.IDLE;
-    this.maxReconnectAttempts = DefaulMaxReconnectAttempt;
+    this.maxReconnectAttempts = maxReconnectAttempts;
     this.reconnectionAttempt = 0;
     this.sendQueue = [];
     this.intentionalClose = false;
@@ -70,15 +70,26 @@ class SocketManager {
     this.reconnectionAttempt = 0;
     this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
+  // Send now if the socket is open, otherwise queue until it (re)opens.
+  send(msg) {
+    if (this.connectionState === connectionStateConstants.OPEN && this.ws) {
+      this.#_rawSend(msg);
+    } else {
+      this.sendQueue.push(msg);
+    }
+  }
   //internal functions
 
   //defines the opensocket
   #openSocket() {
-    this.ws = new WebSocket(this.wsUrl);
-    this.ws.onopen = () => this.#onOpen();
-    this.ws.onmessage = (event) => this.#onMessage(event);
-    this.ws.onclose = (event) => this.#onClose(event);
-    this.ws.onerror = (event) => this.#onError(event);
+    const ws = new WebSocket(this.wsUrl);
+    this.ws = ws;
+    // Ignore events from a socket we've already replaced: a late onclose from
+    // the old one must not null out or "reconnect" the new one.
+    ws.onopen = () => ws === this.ws && this.#onOpen();
+    ws.onmessage = (event) => ws === this.ws && this.#onMessage(event);
+    ws.onclose = () => ws === this.ws && this.#onClose();
+    ws.onerror = (event) => ws === this.ws && this.#onError(event);
   }
   //start the websocket connection
   #onOpen() {
@@ -95,8 +106,9 @@ class SocketManager {
     let parsed;
     try {
       parsed = JSON.parse(event.data);
-    } catch (error) {
+    } catch {
       console.error("[socketManager]: failed to parse the incoming messsage");
+      return;
     }
     this.onMessage(parsed);
   }
@@ -105,7 +117,7 @@ class SocketManager {
     console.error("[socket manager]: websocket error", error);
   }
 
-  #onClose(event) {
+  #onClose() {
     this.ws = null;
     if (this.intentionalClose) {
       this.#_setConnectionstate(connectionStateConstants.IDLE);
@@ -154,7 +166,12 @@ class SocketManager {
     this.onMessage({
       __internal: true,
       type: "DISCONNECTED",
-      data: { canReconnect: false },
+      // Shape matches EventSchemas.DISCONNECTED so the SDK accepts it.
+      data: {
+        code: 1006,
+        reason: `Gave up after ${this.maxReconnectAttempts} reconnect attempts`,
+        canReconnect: false,
+      },
     });
   }
 

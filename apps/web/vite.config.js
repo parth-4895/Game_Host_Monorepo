@@ -14,6 +14,15 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // The game shells are separate apps served under this origin, so they
+    // read the same Supabase session. Production must serve their builds at
+    // the same paths on the same host.
+    server: {
+      proxy: {
+        "/play/": { target: "http://localhost:5174", ws: true },
+        "/play-async/": { target: "http://localhost:5175", ws: true },
+      },
+    },
     define: {
       "process.env": processEnv,
       "process": { env: processEnv }

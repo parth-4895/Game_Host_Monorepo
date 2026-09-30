@@ -17,4 +17,16 @@ export const env = {
   // Required when wiring Postgres repos (pg Pool) and Redis repos (ioredis).
   DATABASE_URL: process.env.DATABASE_URL,
   REDIS_URL: process.env.REDIS_URL,
+
+  // 'PRODUCTION' disables dev-only routes (dev login, test endpoints).
+  NODE_ENV: (process.env.NODE_ENV ?? "development").toUpperCase(),
+  API_PORT: Number(process.env.API_PORT ?? 3000),
+  GAME_SERVER_PORT: Number(process.env.GAME_SERVER_PORT ?? 4000),
+
+  // Browser origins allowed to call the API / game-server (web, shell,
+  // shell-async). Comma-separated.
+  CORS_ORIGINS: (process.env.CORS_ORIGINS ?? "http://localhost:5173,http://localhost:5174,http://localhost:5175")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 };

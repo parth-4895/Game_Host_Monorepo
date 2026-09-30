@@ -1,0 +1,41 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light dark;
+  background: #fff;
+  color: #08060d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    background: #16171d;
+    color: #f3f4f6;
+  }
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+.shell {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+}
+
+.game-frame {
+  flex: 1;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shell-status {
+  margin: 2rem auto;
+  text-align: center;
+}
+
+.shell-error {
+  color: #c0392b;
+}

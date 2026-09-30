@@ -7,6 +7,9 @@ const ERROR_STATUS = {
   NO_PENDING_REQUEST: 404,
   CANNOT_ACCEPT_OWN_REQUEST: 400,
   NOT_FRIENDS: 404,
+  USER_ID_INVALID: 400,
+  USER_NOT_FOUND: 404,
+  FRIEND_LIST_FAILED: 500,
 };
 
 function sendFriendError(res, error) {
@@ -18,13 +21,12 @@ function sendFriendError(res, error) {
   return res.status(500).json({ error: "Internal server error" });
 }
 
-export function friendsRoutes(deps) {
-  const friendService = deps.services.friend;
+export function friendsRoutes({ friendService, authMiddleware }) {
   const router = Router();
 
   // All friend routes require auth — no public read here, unlike
   // invites.js's resolve endpoint.
-  router.use(deps.authMiddleware);
+  router.use(authMiddleware);
 
   router.get("/", async (req, res) => {
     try {

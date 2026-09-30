@@ -1,42 +1,17 @@
-import { ALLOWED_ORIGINS, Opcode } from "@console/shared/constants";
-import { handleHandshake } from "./handleHandshake";
-import { handleFrame } from "./handleFrame";
-import { handleClose } from "./handleClose";
+import { createMessageRouter } from "@console/shell-core";
+import { handleHandshake } from "./handleHandshake.js";
+import { handleFrame } from "./handleFrame.js";
+import { handleClose } from "./handleClose.js";
 
-const handleIncomingMessage = (event) => {
-  // 1. Origin check — hard drop, no logging
-  if (!ALLOWED_ORIGINS.has(event.origin)) return;
-
-  // 2. Source check — drop if no reply target
-  if (!event.source) return;
-
-  // 3. Format check — strict [opcode, data] array
-  const payload = event.data;
-  if (!Array.isArray(payload) || payload.length !== 2) return;
-
-  const [opcode, data] = payload;
-
-  switch (opcode) {
-    case Opcode.HANDSHAKE:
-      handleHandshake(data, event.source, event.origin);
-      break;
-    case Opcode.FRAME:
-      handleFrame(data, event.source, event.origin);
-      break;
-    case Opcode.CLOSE:
-      handleClose(data, event.source);
-      break;
-    default:
-      // unknown opcode — drop silently in production
-      break;
-  }
-};
+// Origin/source checks live in shell-core: a message is only handled if it
+// comes from the iframe window and origin registered for its frameId.
+const router = createMessageRouter({
+  onHandshake: handleHandshake,
+  onFrame: handleFrame,
+  onClose: handleClose,
+});
 
 export default {
-  startListening: () => {
-    window.addEventListener("message", handleIncomingMessage);
-  },
-  stopListening: () => {
-    window.removeEventListener("message", handleIncomingMessage);
-  },
+  startListening: router.start,
+  stopListening: router.stop,
 };

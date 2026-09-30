@@ -7,7 +7,12 @@
     ".": "./index.js",
     "./*": "./*"
   },
+  "scripts": {
+    "migrate": "node scripts/migrate.js",
+    "migrate:status": "node scripts/migrate.js --status"
+  },
   "dependencies": {
+    "@game-portal/config": "workspace:*",
     "ioredis": "^6.0.0",
     "pg": "^8.11.0"
   }

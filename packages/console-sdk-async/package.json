@@ -1,5 +1,13 @@
 {
-  "name": "console-sdk-async",
+  "name": "@console/sdk-async",
   "version": "1.0.0",
-  "type": "module"
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "dependencies": {
+    "@console/sdk": "workspace:*",
+    "@console/sdk-shared": "workspace:*"
+  }
 }

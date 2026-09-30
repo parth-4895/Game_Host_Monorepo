@@ -130,12 +130,12 @@ export class PostgresInviteRepo {
     try {
       await client.query('BEGIN');
 
-      await client.query(
+      const updateResult = await client.query(
         `UPDATE invites
          SET used_count = used_count + 1
          WHERE code = $1
            AND status = 'active'
-           AND expires_at > NOW()
+           AND (expires_at IS NULL OR expires_at > NOW())
            AND used_count < max_uses
          RETURNING id, type, creator_user_id, target_user_id`,
         [inviteCode],
@@ -150,8 +150,6 @@ export class PostgresInviteRepo {
       if (invite.target_user_id && invite.target_user_id !== acceptedByUserId) {
         throw new RepoForbiddenError('Invite not for you');
       }
- 
-      const claimToken = generateShortCode();
 
       const result = await client.query(
         `INSERT INTO invite_acceptances (invite_id, claimed_by, claim_token, status, accepted_at)
@@ -232,7 +230,7 @@ export class PostgresInviteRepo {
       `UPDATE invites
        SET used_count = used_count + 1
        WHERE code = $1
-         AND expires_at > NOW()
+         AND (expires_at IS NULL OR expires_at > NOW())
          AND used_count < max_uses
        RETURNING used_count, max_uses`,
       [code],

@@ -35,6 +35,14 @@ export const Command = {
   CLOSE_AD: "CLOSE_AD",
 
   PURCHASE_ITEM: "PURCHASE_ITEM",
+
+  // In-room social (REST)
+  SEND_INVITE: "SEND_INVITE",
+
+  // Singleplayer sessions (REST to game-server). The server times the session
+  // itself, so a game can't claim a longer play time than really happened.
+  START_SESSION: "START_SESSION",
+  END_SESSION: "END_SESSION",
 };
 
 export const PlatformEvent = {
@@ -86,13 +94,26 @@ export const CommandTimeout = {
   GET_MATCH: 5000,
   SEND_ACTION: 10000,
   LEAVE_MATCH: 8000,
+  END_SESSION: 10000,
 };
 
 export const SDK_VERSION = "1.0.0";
 
-export const ALLOWED_ORIGINS = new Set([
-  "https://games.yourconsole.com",
-  ...(process.env.NODE_ENV !== "production"
-    ? ["http://localhost:5173", "http://localhost:3000"]
-    : []),
-]);
+// ── Async (turn-by-turn, play-by-mail) games ─────────────────────────────────
+// Spoken between console-sdk-async and apps/shell-async. Same [opcode, data]
+// tuples as the realtime SDK; only the command/event names differ.
+
+export const AsyncCommand = {
+  LOAD_ACTIVE_GAMES: "LOAD_ACTIVE_GAMES",
+  LOAD_GAME_STATE: "LOAD_GAME_STATE",
+  CREATE_GAME: "CREATE_GAME",
+  SUBMIT_MOVE: "SUBMIT_MOVE",
+  RESIGN: "RESIGN",
+};
+
+export const AsyncEvent = {
+  READY: "READY",
+  // Pushed by shell-async when the open match changed on the server (an
+  // opponent moved). There's no socket for async games; the shell polls.
+  GAME_STATE_UPDATE: "GAME_STATE_UPDATE",
+};

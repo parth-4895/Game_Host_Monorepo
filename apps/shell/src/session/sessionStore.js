@@ -1,124 +1,121 @@
-// // SessionData shape:
-// export const sessionDataSchema=
+// One session per game iframe, keyed by frameId. Created on a valid
+// handshake, removed when the frame closes.
+//
+// SessionData shape:
 // {
-//   frameId: "uuid",
-//   userId: "string",
-//   clientId: "uno",
-//   roomCode: "ABC123",
-//   iframeWindow: WindowProxy,  // ref to postMessage to
-//   socketId: "string",
-//   connectedAt: timestamp,
-//   phase
+//   frameId:         "uuid",
+//   gameId:          "uuid",            // the SDK's clientId
+//   userId:          "uuid" | null,     // filled in when the profile loads
+//   ready:           boolean,           // READY sent; commands accepted
+//   phase:           Phase,
+//   roomCode:        string | null,
+//   matchId:         string | null,
+//   ticketId:        string | null,     // matchmaking ticket
+//   playSessionId:   string | null,     // open singleplayer session
+//   connectedAt:     unix ms,
 // }
-const sessions = new Map();
-const ValidPhase = new Set(["PRE_MATCH", "LOBBY", "IN_ROOM", "IN_MATCH"]);
+//
+// The iframe's window and origin live in @console/shell-core's frame
+// registry, not here: the registry is what the message router trusts.
+
+export const Phase = Object.freeze({
+  PRE_MATCH_SETUP: "pre_match_setup",
+  LOBBY: "lobby",
+  IN_ROOM: "in_room",
+  IN_MATCH: "in_match",
+});
+
+const VALID_PHASES = new Set(Object.values(Phase));
+const store = new Map();
 
 function set(frameId, sessionData) {
   if (!frameId) {
-    throw Error("[sessionStore] : invalid or not defined frameID");
+    throw new Error("[sessionStore]: invalid or not defined frameId");
   }
-  session.set(frameId, {
+  store.set(frameId, {
+    userId: null,
+    ready: false,
+    roomCode: null,
+    matchId: null,
+    ticketId: null,
+    playSessionId: null,
+    connectedAt: Date.now(),
     ...sessionData,
     frameId,
-    phase: sessionData.phase ?? "pre_match_setup",
-    roomCode: sessionData.roomCode ?? null,
-    matchId: sessionData.matchId ?? null,
+    phase: sessionData.phase ?? Phase.PRE_MATCH_SETUP,
   });
 }
 
 function get(frameId) {
-  return sessions.get(frameId) ?? null;
+  return store.get(frameId) ?? null;
 }
 
 function remove(frameId) {
-  sessions.delete(frameId);
+  store.delete(frameId);
 }
 
 function getAll() {
-  return Array.from(sessions.values());
+  return Array.from(store.values());
 }
 
 function getByRoomCode(roomCode) {
   if (!roomCode) return [];
-  const result = [];
-  for (const session of _sessions.values()) {
-    if (session.roomCode === roomCode) {
-      result.push(session);
-    }
-  }
-  return result;
+  return getAll().filter((session) => session.roomCode === roomCode);
 }
-function updatePhase(frameId, phase) {
+
+function _assertPhase(phase) {
   if (!VALID_PHASES.has(phase)) {
-    throw new Error(`[SessionStore]: invalid phase "${phase}"`);
+    throw new Error(`[sessionStore]: invalid phase "${phase}"`);
   }
-  const session = _sessions.get(frameId);
-  if (!session) {
-    console.error(
-      `[SessionStore]: updatePhase called for unknown frameId ${frameId}`,
-    );
-    return;
-  }
-  sessions.set(frameId, { ...session, phase });
+}
+
+function updatePhase(frameId, phase) {
+  _assertPhase(phase);
+  patch(frameId, { phase });
 }
 
 function updatePhaseByRoomCode(roomCode, phase) {
-  if (!VALID_PHASES.has(phase)) {
-    throw new Error(`[SessionStore]: invalid phase "${phase}"`);
-  }
+  _assertPhase(phase);
   if (!roomCode) {
-    console.error(
-      "[SessionStore]: updatePhaseByRoomCode called with no roomCode",
-    );
+    console.error("[sessionStore]: updatePhaseByRoomCode called with no roomCode");
     return;
   }
-  for (const session of _sessions.values()) {
-    if (session.roomCode === roomCode) {
-      sessions.set(session.frameId, { ...session, phase });
-    }
+  for (const session of getByRoomCode(roomCode)) {
+    store.set(session.frameId, { ...session, phase });
   }
 }
 
 function patch(frameId, fields) {
-  const session = _sessions.get(frameId);
+  const session = store.get(frameId);
   if (!session) {
-    console.error(
-      `[SessionStore]: patch called for unknown frameId ${frameId}`,
-    );
+    console.error(`[sessionStore]: patch called for unknown frameId ${frameId}`);
     return;
   }
-  sessions.set(frameId, { ...session, ...fields });
+  store.set(frameId, { ...session, ...fields });
 }
 
 function has(frameId) {
-  return sessions.has(frameId);
+  return store.has(frameId);
 }
 
 function size() {
-  return sessions.size;
+  return store.size;
 }
 
 function clear() {
-  sessions.clear();
+  store.clear();
 }
 
-export {
-  // Core CRUD
+export const sessions = {
   set,
   get,
   remove,
   getAll,
-  // Query
   getByRoomCode,
-  // Phase
   updatePhase,
   updatePhaseByRoomCode,
-  // Field updates
   patch,
-  // Utilities
   has,
   size,
   clear,
-  // Constants
-  ValidPhase,
 };
