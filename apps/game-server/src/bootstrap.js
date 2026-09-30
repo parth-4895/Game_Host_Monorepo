@@ -34,6 +34,7 @@ import { WorkerHealthMonitor } from "./workers/WorkerHealthMonitor.js";
 import { WorkerResultReceiver } from "./workers/WorkerResultReceiver.js";
 import { WorkerRouter } from "./workers/WorkerRouter.js";
 import { GameEventEmitter } from "./events/EventEmitter.js";
+import { MatchEventReporter } from "./events/MatchEventReporter.js";
 import { ScoreSubmissionHandler } from "./singleplayer/ScoreSubmissionHandler.js";
 import { SessionManager } from "./singleplayer/SessionManager.js";
 
@@ -65,6 +66,10 @@ export async function bootstrap(config) {
     watch: config.watchTransportConfig ?? true,
   });
 
+  // ── Event pipeline (→ analytics-worker, anomaly-worker) ───────────────────
+  const eventEmitter = new GameEventEmitter(new StreamPublisher(redis));
+  const matchEvents = new MatchEventReporter(eventEmitter);
+
   const connectionRegistry = new ConnectionRegistry();
   const dispatcher = new MessageDispatcher(connectionRegistry, transport.fastPath);
 
@@ -84,8 +89,8 @@ export async function bootstrap(config) {
     tokenRepo: reconnectTokenRepo,
     timings: config.timings,
   });
-  const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager, reconnectionManager);
-  const matchService = new MatchService(roomManager, workerRouter, dispatcher, resultReceiver);
+  const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager, reconnectionManager, matchEvents);
+  const matchService = new MatchService(roomManager, workerRouter, dispatcher, resultReceiver, matchEvents);
   const workerHealth = new WorkerHealthMonitor({
     bus,
     roomManager,
@@ -94,6 +99,7 @@ export async function bootstrap(config) {
     resultReceiver,
     reconnectionManager,
     timings: config.workerTimings,
+    matchEvents,
   });
   const messageHandler = new HandleMessage(
     roomManager,
@@ -124,9 +130,6 @@ export async function bootstrap(config) {
     machineId: config.MACHINE_ID,
     commandHandler: new RoomCommandHandler({ roomManager, dispatcher, connectionManager, reconnectionManager }),
   });
-
-  // ── Event pipeline (→ analytics-worker, anomaly-worker) ───────────────────
-  const eventEmitter = new GameEventEmitter(new StreamPublisher(redis));
 
   // ── Singleplayer (REST, needs postgres + supabase auth) ───────────────────
   let pool = null;

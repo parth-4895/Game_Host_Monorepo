@@ -5,11 +5,13 @@ const log = getLogger("match");
 
 // main process side: takes what the workers publish and hands it to the dispatcher
 export class WorkerResultReceiver {
-  constructor(bus, dispatcher, roomManager, reconnectionManager) {
+  // matchEvents: MatchEventReporter (optional), publishes the finished match for analytics
+  constructor(bus, dispatcher, roomManager, reconnectionManager, matchEvents = null) {
     this.bus = bus;
     this.reconnectionManager = reconnectionManager;
     this.dispatcher = dispatcher;
     this.roomManager = roomManager;
+    this.matchEvents = matchEvents;
   }
 
   register() {
@@ -48,6 +50,7 @@ export class WorkerResultReceiver {
     log.info({ roomId: msg.roomId, reason: msg.payload.reason }, "match ended");
     this.reconnectionManager?.forgetRoom(msg.roomId);
     const room = await this.roomManager.endMatch(msg.roomId);
+    const endedAt = Date.now();
     this.dispatcher.broadcast(
       room.players.map((p) => p.playerId),
       "MATCH_ENDED",
@@ -55,9 +58,9 @@ export class WorkerResultReceiver {
         matchId: msg.roomId,
         reason: msg.payload.reason,
         result: msg.payload.result,
-        endedAt: Date.now(),
+        endedAt,
       },
     );
-    // TODO: publish match.completed to redis streams for the api / analytics
+    this.matchEvents?.matchEnded(room, msg.payload.reason, msg.payload.result, endedAt);
   }
 }
