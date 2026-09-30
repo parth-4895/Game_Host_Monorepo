@@ -49,6 +49,7 @@ For STUN/TURN, start the shell with `TURN_URLS`/`TURN_SECRET` (see below and `do
 | `apps/shell/src/host/GameSession.js` | **the bridge**: the SDK protocol ⇄ platform api + game-server socket |
 | `apps/shell/src/host/platformApi.js` | api calls (rooms, tickets, leave, kick, profile, energy, invites, singleplayer runs, the game catalog), 202 polling; a per-tab session (dev page) or a Bearer token (`/play/`) |
 | `apps/shell/src/host/games.js` | the games the shell can host (catalog id + where the client is served) |
+| `apps/api/src/routes/rtc.js` | `GET /api/rtc/ice`: STUN/TURN + short-lived TURN credentials for `/play/` (same settings as the dev page's `/host/ice`: `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, …) |
 | `apps/shell/vite.host.config.js` | dev server: the host page plus its server side (`/host/session/*` login, `/host/ice` STUN/TURN, `/api/*` proxy) |
 | `packages/shared/serverSchemas.js` | **new zod schemas**: the game-server's messages to clients (`ROOM_JOINED`, `MATCH_STATE_UPDATE`, `ACTION_RESULT`, …), the frame launch parameters, a hosted game |
 | `apps/shell/src/socket/socketManager.js`, `rtcTransport.js` | the connection (reused) |
@@ -126,5 +127,4 @@ Players are sent as the SDK's full `PlayerProfile`. The platform has no public p
 
 - **Other commands:** the lobby, ads and purchases (`JOIN_LOBBY`, `SHOW_AD_BREAK`, `PURCHASE_ITEM`, …) are answered `UNKNOWN_COMMAND`; the api has no endpoints for them yet.
 - **Matchmaking failures:** the SDK has no event for "matchmaking gave up", so after 3 failed tickets the shell only logs it; the game still thinks it is queued (it can cancel and start again).
-- **STUN/TURN on `/play/`:** only the dev page's server (`/host/ice`) hands out TURN credentials; `/play/` uses the transport's default STUN servers until the api serves them.
 - **Rematch:** the game-server leaves a room `ENDED` after a match, so a rematch means a new room.

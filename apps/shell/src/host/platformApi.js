@@ -85,10 +85,11 @@ export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAcc
     devLogin: (name) => loginWith("/host/session/dev-login", { name }),
     logout,
     config: () => fetch("/host/config").then((r) => r.json()),
-    // STUN/TURN config: served by the dev host server only; elsewhere the transport's defaults apply
+    // STUN/TURN config (+ short-lived TURN credentials): the api on /play/, the dev host server
+    // on the dev page; null = the transport's defaults
     ice: () =>
       getAccessToken
-        ? Promise.resolve(null)
+        ? call("GET", "/api/rtc/ice").catch(() => null)
         : fetch("/host/ice", { headers: { "x-session": session?.session ?? "", "x-user": session?.user.id ?? "" } })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),

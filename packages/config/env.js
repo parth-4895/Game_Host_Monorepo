@@ -29,6 +29,14 @@ export const env = {
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean),
+  // STUN/TURN handed to players by the api (GET /api/rtc/ice, docs/WEBRTC_TRANSPORT.md)
+  STUN_URLS: process.env.STUN_URLS,
+  TURN_URLS: process.env.TURN_URLS,
+  TURN_SECRET: process.env.TURN_SECRET,
+  TURN_USERNAME: process.env.TURN_USERNAME,
+  TURN_PASSWORD: process.env.TURN_PASSWORD,
+  TURN_TTL_SEC: process.env.TURN_TTL_SEC,
+  FORCE_TURN: process.env.FORCE_TURN,
   // machine local redis for the game-server main <-> worker pub/sub, falls back to REDIS_URL
   BUS_REDIS_URL: process.env.BUS_REDIS_URL,
 };
