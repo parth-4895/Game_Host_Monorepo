@@ -112,3 +112,21 @@ test('the command handler checks payloads before running them', async () => {
   await assert.rejects(handler.run({ command: 'ASYNC_APPLY_MOVE', userId: X, payload: { match: m } }), { message: 'E5002' });
   await assert.rejects(handler.run({ command: 'CREATE_ROOM', userId: X, payload: {} }), { message: 'E5001' });
 });
+
+test('turn clock: nothing before turnTimeoutHours; after it the game\'s abandonmentAction (forfeit) for the player on turn', async () => {
+  const m = { ...(await newMatch()), updatedAt: 0 };
+  const hours = 72; // games/async-tic-tac-toe manifest
+  const early = await processor.timeout({ match: m, now: hours * 3_600_000 - 1 });
+  assert.equal(early.fields, null);
+  assert.equal(early.action, null);
+  assert.deepEqual(early.timeout, { turnTimeoutHours: 72, abandonmentAction: 'forfeit' });
+
+  const due = await handler.run({ command: 'ASYNC_TIMEOUT', userId: 'system', payload: { match: m, now: hours * 3_600_000 } });
+  assert.equal(due.action, 'forfeit');
+  assert.equal(due.fields.status, 'completed');
+  assert.deepEqual(due.fields.resignedIds, [X], 'X was on turn');
+  assert.deepEqual(due.fields.winnerIds, [O]);
+
+  const over = await processor.timeout({ match: { ...m, ...due.fields }, now: hours * 3_600_000 * 2 });
+  assert.equal(over.fields, null, 'a finished match has no clock');
+});

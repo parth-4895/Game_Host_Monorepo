@@ -243,6 +243,7 @@ shell-async ◀──────── the match with the player's view
 | `ASYNC_APPLY_MOVE` | `{match, move, expectedVersion}` | `{fields, events, result, view}` |
 | `ASYNC_RESIGN` | `{match}` | `{fields \| null, result, view}` (the game's `onPlayerConnectionChange(..., "left")`, then its win check; else the last player standing wins) |
 | `ASYNC_VIEW` | `{match}` | `{view}` |
+| `ASYNC_TIMEOUT` | `{match, now}` (from the api's turn sweep, userId `system`) | `{fields \| null, result, action, timeout}` |
 
 - **Game code runs in the workers only**, like realtime games: they read `gs:async` (consumer group `async-workers`, one consumer per worker `<machine>:<worker>`, stalled entries claimed after 30s).
 - **Pinned version:** a match stays on the game version it was created with (`async_matches.game_version`, migration 016).
@@ -250,7 +251,8 @@ shell-async ◀──────── the match with the player's view
 - **Errors:** `E3011` over, `E3012` stale, `E3013` not your turn, `E3014` not a player, `E3006`/`E3007` bad or illegal move (with the game's reason), `E6013` not an async game (`E6014`: a room for an async game). The api turns them into the SDK codes (`INVALID_MOVE`, `STALE_STATE`, `NOT_YOUR_TURN`, `MATCH_NOT_FOUND`, ...).
 - **Clients send moves only.** `nextState` / `initialState` are gone from the async SDK; `createGame(opponentIds, settings?)`.
 - Example game: `games/async-tic-tac-toe` (its gameId must also be in the `games` table with `game_type = 'async'`).
-- Not built yet: turn timeouts / abandonment (`asyncConfig`, `async/TurnNotifier.js`, `async/AbandonmentHandler.js` are empty).
+- **Turn clock** (manifest `asyncConfig`): every 5 minutes one api instance (redis lock `async:turn-sweep:lock`, `AsyncTurnSweeper`) sends matches idle for over an hour as `ASYNC_TIMEOUT {match, now}`. The worker answers with the game's `abandonmentAction` once `turnTimeoutHours` passed since the last change: `forfeit` (the player on turn resigns, through the game's resign handling), `draw` (completed, no winners), or nothing (`notify_only`). The api saves it with the same version check as a move, so a player who moves meanwhile wins, and remembers each game's clock to skip matches that can't be due yet.
+- Not built yet: telling players it is their turn (`notify_only`, `async/TurnNotifier.js` is empty); there is no notification channel.
 
 ---
 

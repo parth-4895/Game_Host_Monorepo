@@ -21,6 +21,7 @@ const MatchSchema = z.object({
   state: json,
   version: z.number().int().nonnegative(),
   moveCount: z.number().int().nonnegative(),
+  updatedAt: z.number().optional(), // epoch ms of the last change, for the turn clock
 });
 
 export const ASYNC_COMMANDS = {
@@ -36,6 +37,8 @@ export const ASYNC_COMMANDS = {
   }),
   ASYNC_RESIGN: z.object({ match: MatchSchema }),
   ASYNC_VIEW: z.object({ match: MatchSchema }),
+  // sent by the api's turn sweep (userId "system"), with the api's clock
+  ASYNC_TIMEOUT: z.object({ match: MatchSchema, now: z.number() }),
 };
 
 export class AsyncCommandHandler {
@@ -45,6 +48,7 @@ export class AsyncCommandHandler {
       ASYNC_APPLY_MOVE: (userId, d) => processor.applyMove({ userId, ...d }),
       ASYNC_RESIGN: (userId, d) => processor.resign({ userId, ...d }),
       ASYNC_VIEW: (userId, d) => processor.view({ userId, ...d }),
+      ASYNC_TIMEOUT: (_userId, d) => processor.timeout(d),
     };
   }
 

@@ -58,6 +58,7 @@ function setup() {
         return structuredClone(db.match);
       },
       appendMove: async (_id, move) => db.moves.push(move),
+      listActiveIdleSince: async (cutoff) => (db.match.status === "active" && db.match.updatedAt < cutoff ? [structuredClone(db.match)] : []),
     },
     gameService: { getGameDetail: async () => ({ game_type: "async", game_name: "TTT", min_players: 2, max_players: 2 }) },
     friendService: { getFriendList: async () => [O] },
@@ -109,5 +110,22 @@ test("resigning is the game's forfeit; getMatch goes through the game's view", a
   const r = await service.resign(O, MATCH_ID);
   assert.equal(r.status, "completed");
   assert.deepEqual(r.winnerIds, [X]);
+  assert.equal(published.length, 1);
+});
+
+test("the turn clock: a player who does not move within turnTimeoutHours forfeits (the game's abandonmentAction)", async () => {
+  const { service, db, published } = setup();
+  await service.createMatch(X, { gameId: GAME_ID, opponentIds: [O] });
+  await service.submitMove(X, MATCH_ID, { move: { cell: 4 }, expectedVersion: 0 }); // O is on turn
+  db.match.updatedAt = 0;
+
+  const HOUR = 3_600_000;
+  assert.deepEqual(await service.expireTurns({ now: 71 * HOUR }), { checked: 1, decided: 0 }, "72h clock: not yet");
+  assert.deepEqual(service.turnClocks.get(GAME_ID), { turnTimeoutHours: 72, abandonmentAction: "forfeit" });
+
+  assert.deepEqual(await service.expireTurns({ now: 72 * HOUR }), { checked: 1, decided: 1 });
+  assert.equal(db.match.status, "completed");
+  assert.deepEqual(db.match.winnerIds, [X]);
+  assert.deepEqual(db.match.resignedIds, [O]);
   assert.equal(published.length, 1);
 });

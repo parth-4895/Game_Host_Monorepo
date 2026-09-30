@@ -43,6 +43,7 @@ async function main() {
   async function shutdown(signal) {
     log.info({ signal }, "shutting down");
     httpServer.close();
+    deps.asyncTurnSweeper.stop();
     try {
       await deps.gameCommands.stop();
       await deps.pool.end();

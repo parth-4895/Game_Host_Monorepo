@@ -37,6 +37,11 @@ export class AsyncGameStateRepository {
     throw new Error("update(matchId, fields, db) not implemented");
   }
 
+  /** Active matches unchanged since before cutoffMs, idlest first. → Match[] */
+  async listActiveIdleSince(cutoffMs, limit) {
+    throw new Error("listActiveIdleSince(cutoffMs, limit) not implemented");
+  }
+
   /** update() only if the match is still at expectedVersion. → Match | null */
   async updateIfVersion(matchId, expectedVersion, fields, db) {
     throw new Error("updateIfVersion(matchId, expectedVersion, fields, db) not implemented");

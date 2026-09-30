@@ -56,7 +56,10 @@ const toCommandMatch = (m) => ({
   state: m.state,
   version: m.version,
   moveCount: m.moveCount,
+  updatedAt: m.updatedAt,
 });
+
+export const TURN_SWEEP_MIN_IDLE_MS = 60 * 60 * 1000; // no game's turn clock is shorter than 1 hour
 
 export class AsyncGameService {
   constructor({ pool, asyncGameRepo, gameService, friendService, publisher, gameCommands }) {
@@ -66,6 +69,9 @@ export class AsyncGameService {
     this.friendService = friendService;
     this.publisher = publisher;
     this.gameCommands = gameCommands;
+    // gameId -> the game's turn clock ({ turnTimeoutHours, abandonmentAction } | null), learned
+    // from the game-server, so the sweep skips matches that can't be due yet
+    this.turnClocks = new Map();
   }
 
   // -- Private helpers -------------------------------------------------------
@@ -215,6 +221,37 @@ export class AsyncGameService {
 
     if (match.status === 'completed') await this._publishCompleted(match);
     return publicMatch({ ...match, state: view });
+  }
+
+  /**
+   * The turn clock: sends idle active matches to the game-server, which applies the game's
+   * abandonmentAction once turnTimeoutHours passed (asyncConfig). Saved with the same version
+   * check as a move, so a player who moves meanwhile wins. → { checked, decided }
+   */
+  async expireTurns({ now = Date.now(), limit = 100 } = {}) {
+    const candidates = await this.asyncGameRepo.listActiveIdleSince(now - TURN_SWEEP_MIN_IDLE_MS, limit);
+    let decided = 0;
+    for (const match of candidates) {
+      const clock = this.turnClocks.get(match.gameId);
+      if (clock === null) continue; // the game has no turn clock
+      if (clock && (clock.abandonmentAction === 'notify_only' || now - match.updatedAt < clock.turnTimeoutHours * 3_600_000)) continue;
+
+      let answer;
+      try {
+        answer = await this._gameServer('ASYNC_TIMEOUT', 'system', { match: toCommandMatch(match), now });
+      } catch (error) {
+        console.error(`[AsyncGameService] turn timeout of ${match.matchId} failed:`, error.code ?? error.message);
+        continue;
+      }
+      this.turnClocks.set(match.gameId, answer.timeout);
+      if (!answer.fields) continue;
+
+      const saved = await this.asyncGameRepo.updateIfVersion(match.matchId, match.version, answer.fields);
+      if (!saved) continue; // someone moved meanwhile
+      decided++;
+      if (saved.status === 'completed') await this._publishCompleted(saved);
+    }
+    return { checked: candidates.length, decided };
   }
 
   async resign(userId, matchId) {
