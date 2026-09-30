@@ -86,6 +86,7 @@ export class GameWorker {
       if (game.manifest.executionModel === "sync_tick") {
         this.#startTicking(runtime);
       }
+      this.#scheduleTurn(runtime);
       log.info(
         { roomId: msg.roomId, gameId, version: game.version, restored: Boolean(restore), stateVersion: runtime.stateVersion },
         restore ? "room restored" : "room started",
@@ -139,6 +140,7 @@ export class GameWorker {
     if (result.accepted) {
       published.push(this.#publishState(roomId, stateVersion, views, events));
       if (win.ended) published.push(this.#endMatch(runtime, "completed", win.result));
+      else this.#scheduleTurn(runtime);
     }
     await Promise.all(published);
   }
@@ -164,6 +166,45 @@ export class GameWorker {
     const published = [this.#publishState(msg.roomId, outcome.stateVersion, outcome.views, outcome.events)];
     if (outcome.win.ended) {
       published.push(this.#endMatch(runtime, status === "left" ? "forfeit" : "completed", outcome.win.result));
+    } else {
+      this.#scheduleTurn(runtime);
+    }
+    await Promise.all(published);
+  }
+
+  // the turn clock (turn/TurnTimer.js): one timer per room for the player on turn
+  #scheduleTurn(runtime) {
+    clearTimeout(runtime.turnTimer);
+    const turn = runtime.turn;
+    if (!turn) return;
+    const dueIn = Math.max(0, turn.startedAt + runtime.turnClock.ms - Date.now());
+    runtime.turnTimer = setTimeout(() => {
+      this.#turnTimedOut(runtime, turn).catch((err) => log.fail(err, "turn timeout failed", { roomId: runtime.roomId }));
+    }, dueIn);
+  }
+
+  async #turnTimedOut(runtime, turn) {
+    // the room ended, or someone moved since this clock started
+    if (this.rooms.get(runtime.roomId) !== runtime || runtime.turn !== turn) return;
+    let outcome;
+    try {
+      outcome = runtime.turnTimeout();
+    } catch (err) {
+      log.fail(new AppError(Errors.GAME_ERROR, { roomId: runtime.roomId, hook: "onTurnTimeout" }, err), "game error");
+      await this.#endMatch(runtime, "server_error", null);
+      return;
+    }
+    log.debug({ roomId: runtime.roomId, playerId: turn.playerId, action: outcome?.action ?? "none" }, "turn timed out");
+    this.#saveSnapshot(runtime);
+    if (!outcome) {
+      this.#scheduleTurn(runtime);
+      return;
+    }
+    const published = [this.#publishState(runtime.roomId, outcome.stateVersion, outcome.views, outcome.events)];
+    if (outcome.win.ended) {
+      published.push(this.#endMatch(runtime, outcome.action === "forfeit" ? "forfeit" : "completed", outcome.win.result));
+    } else {
+      this.#scheduleTurn(runtime);
     }
     await Promise.all(published);
   }
@@ -254,6 +295,7 @@ export class GameWorker {
   #removeRoom(roomId) {
     const runtime = this.rooms.get(roomId);
     if (runtime?.tickTimer) clearInterval(runtime.tickTimer);
+    if (runtime?.turnTimer) clearTimeout(runtime.turnTimer);
     this.rooms.delete(roomId);
     return {};
   }

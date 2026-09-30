@@ -27,6 +27,18 @@ export default class TicTacToe extends GamePluginContract {
     };
   }
 
+  // the platform runs the turn clock (manifest turnConfig: 30s, skip) for whoever this says
+  getCurrentTurn(state) {
+    return state.turn;
+  }
+
+  // the player on turn ran out of time: "skip" passes the turn on
+  onTurnTimeout(state, playerId, action) {
+    if (action !== "skip" || state.turn !== playerId) return null;
+    const other = state.players.X === playerId ? state.players.O : state.players.X;
+    return { newState: { ...state, turn: other }, events: [{ type: "TURN_SKIPPED", data: { by: playerId } }] };
+  }
+
   applyAction(state, action, playerId) {
     if (state.turn !== playerId) {
       throw new InvalidActionError("Not your turn", action.actionId);

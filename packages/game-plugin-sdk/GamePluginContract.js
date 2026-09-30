@@ -33,6 +33,16 @@ export class GamePluginContract {
     return null;
   }
 
+  // optional (sync_state + async): whose turn it is. A sync_state game with it and a manifest
+  // turnConfig gets the platform's turn clock (turn/TurnTimer.js); an async game gets its turn
+  // order from it instead of seat order
+  // getCurrentTurn(state) { return playerId | null }
+
+  // optional (sync_state): the player on turn ran out of time. action: "skip" | "afk_warning"
+  // (warnings = missed turns in a row); returns { newState, events } or null for no change.
+  // A "forfeit" timeout calls onPlayerConnectionChange(state, playerId, "left") instead.
+  // onTurnTimeout(state, playerId, action, warnings) { return null; }
+
   // must match manifest.executionModel
   getExecutionModel() {
     throw new Error("getExecutionModel() not implemented");
