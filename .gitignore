@@ -19,10 +19,10 @@ Thumbs.db
 *.sublime-workspace
 *.sublime-project
 
-# Environment variables
-# .env
-# .env.local
-# .env.*.local
+# Environment variables (the .env.example files stay tracked)
+.env
+.env.local
+.env.*.local
 
 # Logs
 *.log
