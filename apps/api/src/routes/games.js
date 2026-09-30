@@ -4,6 +4,7 @@
 
 import { Router } from 'express';
 import { GameError } from '../services/GameService.js';
+import { requireRole } from '../middleware/auth.js';
 
 // ---------------------------------------------------------------------------
 // Maps every GameError.code to the appropriate HTTP status code.
@@ -37,7 +38,7 @@ function gameErrorResponse(res, error) {
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
-export function createGameRouter({ gameService, authMiddleware, NODE_ENV }) {
+export function createGameRouter({ gameService, authMiddleware }) {
   const router = Router();
 
   // All game endpoints require authentication.
@@ -83,24 +84,20 @@ export function createGameRouter({ gameService, authMiddleware, NODE_ENV }) {
   // ── Admin ──────────────────────────────────────────────────────────────────
 
   // PATCH /api/games/:gameId/status
-  // Body: { isEnabled }
-  // TODO: gate behind a real admin/developer role. Until one exists this is
-  // dev-only, like the /api/auth routes.
-  if (NODE_ENV !== 'PRODUCTION') {
-    router.patch('/:gameId/status', async (req, res) => {
-      try {
-        const { gameId } = req.params;
-        const { isEnabled } = req.body;
-        if (isEnabled === undefined) {
-          return res.status(400).json({ error: 'isEnabled is required' });
-        }
-        const status = await gameService.setGameStatus(gameId, isEnabled);
-        return res.json(status);
-      } catch (error) {
-        return gameErrorResponse(res, error);
+  // Body: { isEnabled }   Admins only (app_metadata.role, see middleware/auth.js).
+  router.patch('/:gameId/status', requireRole('admin'), async (req, res) => {
+    try {
+      const { gameId } = req.params;
+      const { isEnabled } = req.body;
+      if (isEnabled === undefined) {
+        return res.status(400).json({ error: 'isEnabled is required' });
       }
-    });
-  }
+      const status = await gameService.setGameStatus(gameId, isEnabled);
+      return res.json(status);
+    } catch (error) {
+      return gameErrorResponse(res, error);
+    }
+  });
 
   return router;
 }

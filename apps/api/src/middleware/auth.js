@@ -13,7 +13,18 @@ export function authMiddleware(authAdapter) {
     const token = readAccessToken(req);
     const result = token ? await authAdapter.verifyToken(token) : null;
     if (!result) return res.status(401).json({ error: "unauthorized" });
-    req.user = { userId: result.userId, email: result.email, token };
+    req.user = { userId: result.userId, email: result.email, role: result.role ?? "player", token };
+    next();
+  };
+}
+
+// Mount after authMiddleware. Roles live in the Supabase user's app_metadata.role
+// ("admin" | "moderator"; everyone else is "player"). Set one with the service key:
+//   supabaseAdmin.auth.admin.updateUserById(userId, { app_metadata: { role: "admin" } })
+// The user must sign in again (or refresh the session) to pick it up.
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user?.role)) return res.status(403).json({ error: "forbidden" });
     next();
   };
 }

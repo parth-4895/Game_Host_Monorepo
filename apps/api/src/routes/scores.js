@@ -1,6 +1,7 @@
 // apps/api/src/routes/scores.js
 import { Router } from 'express';
 import { ScoreError } from '../services/ScoreService.js';
+import { requireRole } from '../middleware/auth.js';
 
 const ERROR_STATUS = {
   GAME_ID_INVALID:    400,
@@ -18,22 +19,20 @@ function scoreErrorResponse(res, error) {
   return res.status(500).json({ error: 'Internal Server Error' });
 }
 
-export function createScoresRouter({ scoreService, authMiddleware, NODE_ENV }) {
+export function createScoresRouter({ scoreService, authMiddleware }) {
   const router = Router();
   router.use(authMiddleware);
 
   // GET /api/scores/flags?limit=
   // Open anomaly flags, oldest first. Defined before /:gameId routes.
-  // TODO: gate behind a moderator role; until one exists this is dev-only.
-  if (NODE_ENV !== 'PRODUCTION') {
-    router.get('/flags', async (req, res) => {
-      try {
-        return res.json(await scoreService.listOpenFlags(req.query.limit));
-      } catch (error) {
-        return scoreErrorResponse(res, error);
-      }
-    });
-  }
+  // Moderators and admins only (app_metadata.role, see middleware/auth.js).
+  router.get('/flags', requireRole('moderator', 'admin'), async (req, res) => {
+    try {
+      return res.json(await scoreService.listOpenFlags(req.query.limit));
+    } catch (error) {
+      return scoreErrorResponse(res, error);
+    }
+  });
 
   // GET /api/scores/:gameId/streak
   // → { gameId, currentLength, longestLength, expiresAt, graceTokens }
