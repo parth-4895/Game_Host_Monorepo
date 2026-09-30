@@ -6,7 +6,8 @@ const REQUIRED_METHODS = [
   "getExecutionModel",
 ];
 // only these execution models are run by the game worker
-const WORKER_EXECUTION_MODELS = new Set(["sync_state", "sync_tick"]);
+// (async: one move at a time from the async command stream, async/AsyncMoveProcessor.js)
+const WORKER_EXECUTION_MODELS = new Set(["sync_state", "sync_tick", "async"]);
 
 // checks a loaded game module against the plugin contract and its manifest
 export class PluginValidator {

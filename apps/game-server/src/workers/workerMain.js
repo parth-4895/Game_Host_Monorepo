@@ -2,6 +2,10 @@
 import { env } from "@game-portal/config";
 import { createRedisClient } from "@game-portal/data/dbAcessScripts/redisClient.js";
 import { RedisGameStateRepo } from "@game-portal/data/redis/RedisGameStateRepo.js";
+import { GameCommandStreams } from "@game-portal/data/redis/gameCommandStreams.js";
+import { AsyncCommandHandler } from "../async/AsyncCommandHandler.js";
+import { AsyncMoveProcessor } from "../async/AsyncMoveProcessor.js";
+import { StreamCommandConsumer } from "../commands/StreamCommandConsumer.js";
 import { BusClient } from "../bus/BusClient.js";
 import { channels } from "../bus/channels.js";
 import { CatalogUtils, GAMES_DIR, loadCatalog } from "../gameCatalogScripts/catalogUtils.js";
@@ -28,12 +32,14 @@ if (!WORKER_ID) {
   startupFailed(new AppError(Errors.WORKER_ID_MISSING));
 }
 
-let pub, sub, data, gameLoader;
+let pub, sub, data, asyncReader, gameLoader;
 try {
   pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
   sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
   // room snapshots live in the shared redis
   data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
+  // blocking reads of the async command stream need their own connection
+  asyncReader = createRedisClient(env.REDIS_URL, `${WORKER_ID}:async-reader`);
   gameLoader = new GameLoader(new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator());
 } catch (err) {
   startupFailed(err);
@@ -52,9 +58,23 @@ const worker = new GameWorker({
   snapshotRepo: new RedisGameStateRepo(data),
 });
 
+// async (turn-by-turn) matches: the api sends each command with the match (it keeps them in
+// postgres), any worker of any machine runs the game's logic and answers
+const asyncCommands = new StreamCommandConsumer({
+  redis: data,
+  reader: asyncReader,
+  machineId: MACHINE_ID,
+  consumerName: `${MACHINE_ID}:${WORKER_ID}`,
+  streams: [GameCommandStreams.async],
+  group: GameCommandStreams.asyncConsumerGroup,
+  claimStream: GameCommandStreams.async,
+  commandHandler: new AsyncCommandHandler({ processor: new AsyncMoveProcessor({ gameLoader }) }),
+});
+
 async function shutdown(signal) {
   log.info({ signal }, "shutting down");
   try {
+    await asyncCommands.stop();
     await worker.stop();
   } finally {
     pub.disconnect();
@@ -67,3 +87,4 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 await worker.start().catch(startupFailed);
+await asyncCommands.start().catch(startupFailed);

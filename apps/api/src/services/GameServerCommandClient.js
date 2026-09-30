@@ -103,10 +103,14 @@ export class GameServerCommandClient {
     return result.userId === userId ? result : null;
   }
 
-  // CREATE_ROOM goes to any machine, everything else to the machine holding the room
+  // CREATE_ROOM goes to any machine, async match commands to any game worker (they carry the
+  // whole match), everything else to the machine holding the room
   async #streamFor(command, roomId) {
     if (command === "CREATE_ROOM") {
       return GameCommandStreams.shared;
+    }
+    if (command.startsWith("ASYNC_")) {
+      return GameCommandStreams.async;
     }
     let room;
     try {

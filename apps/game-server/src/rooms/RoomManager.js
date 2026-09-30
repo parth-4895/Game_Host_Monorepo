@@ -48,6 +48,9 @@ export class RoomManager {
     }
 
     const game = await this.catalogUtils.getGame(gameId);
+    if (game.executionModel === "async") {
+      throw new AppError(Errors.GAME_NOT_REALTIME, { gameId });
+    }
 
     const assignedWorkerId = this.HandleWorker
       ? this.HandleWorker.assignWorker(gameId)

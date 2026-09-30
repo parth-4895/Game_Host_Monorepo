@@ -44,7 +44,8 @@ export const AsyncCommandSchemas = {
 
   CREATE_GAME: z.object({
     opponentIds: z.array(z.string().min(1)).min(1).max(7),
-    initialState: maxKbLimit(50).optional(),
+    /** Game-defined options for the new match; the game's server plugin builds the state. */
+    settings: maxKbLimit(5).optional(),
   }),
 
   SUBMIT_MOVE: z.object({
@@ -52,11 +53,7 @@ export const AsyncCommandSchemas = {
     move: maxKbLimit(10),
     /** The version the move was made against; a mismatch is STALE_STATE. */
     expectedVersion: z.number().int().nonnegative(),
-    /**
-     * The game's state after this move. Until server-side move rules exist
-     * for a game, the client computes it and the server stores it as-is.
-     */
-    nextState: maxKbLimit(50).optional(),
+    // no state: the game-server runs the game's rules and computes the next state
   }),
 
   RESIGN: z.object({

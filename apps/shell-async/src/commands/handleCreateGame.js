@@ -10,7 +10,7 @@ export default async function handleCreateGame({ frameId, session, args, nonce, 
     request: () => api.post("/api/async-games", {
       gameId: session.gameId,
       opponentIds: args.opponentIds,
-      initialState: args.initialState,
+      settings: args.settings,
     }),
   });
   if (state) watchMatch(frameId, state);

@@ -22,6 +22,8 @@ const ERROR_STATUS = {
   STALE_STATE:          409,
   INVALID_MOVE:         409,
   GAME_FETCH_FAILED:    500,
+  GAME_SERVER_ERROR:    502,
+  REQUEST_TIMEOUT:      503, // the game-server did not answer in time; nothing was saved
   FRIEND_LIST_FAILED:   500,
 };
 
@@ -46,16 +48,16 @@ const jsonUnder = (kb) =>
 
 const ListQuery = z.object({ gameId: z.string().uuid() });
 
+// The game-server builds every state (the game's plugin): clients send only their moves.
 const CreateBody = z.object({
   gameId: z.string().uuid(),
   opponentIds: z.array(z.string().uuid()).min(1).max(7),
-  initialState: jsonUnder(50).optional(),
+  settings: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= 5 * 1024, 'must be JSON under 5KB').optional(),
 });
 
 const MoveBody = z.object({
   move: jsonUnder(10),
   expectedVersion: z.number().int().nonnegative(),
-  nextState: jsonUnder(50).optional(),
 });
 
 export function createAsyncGamesRouter({ asyncGameService, authMiddleware, redis }) {
@@ -76,7 +78,7 @@ export function createAsyncGamesRouter({ asyncGameService, authMiddleware, redis
     }
   });
 
-  // POST /api/async-games   Body: { gameId, opponentIds, initialState? }
+  // POST /api/async-games   Body: { gameId, opponentIds, settings? }
   router.post('/', writeLimit, validate({ body: CreateBody }), async (req, res) => {
     try {
       const match = await asyncGameService.createMatch(req.user.userId, req.valid.body);
@@ -95,7 +97,7 @@ export function createAsyncGamesRouter({ asyncGameService, authMiddleware, redis
     }
   });
 
-  // POST /api/async-games/:matchId/moves   Body: { move, expectedVersion, nextState? }
+  // POST /api/async-games/:matchId/moves   Body: { move, expectedVersion }
   router.post('/:matchId/moves', writeLimit, validate({ body: MoveBody }), async (req, res) => {
     try {
       const { userId } = req.user;

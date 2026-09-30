@@ -14,7 +14,7 @@ const CONSTANTS = {
   SERVER_ENTRY: "server/index.js",
 };
 // only these run in the game worker and need the server side code
-const WORKER_EXECUTION_MODELS = new Set(["sync_state", "sync_tick"]);
+const WORKER_EXECUTION_MODELS = new Set(["sync_state", "sync_tick", "async"]);
 
 // symlinked folders count too: a game can live in its own app folder and be linked into games/
 // (eg. games/flappy-duel -> ../../flappy-duel/backend)

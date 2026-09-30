@@ -192,6 +192,22 @@ export const Errors = Object.freeze({
     code: "E3010", status: 503, retryable: true,
     message: "The full state could not be fetched from the worker (GET_SNAPSHOT failed or timed out). Retry GET_MATCH.",
   },
+  ASYNC_MATCH_OVER: {
+    code: "E3011", status: 409,
+    message: "A move or resign for an async match that is already completed (async/AsyncMoveProcessor.js).",
+  },
+  ASYNC_STALE_STATE: {
+    code: "E3012", status: 409,
+    message: "The async move was made against an older version of the match (expectedVersion != version): another move got in first. The client reloads the match and tries again.",
+  },
+  ASYNC_NOT_YOUR_TURN: {
+    code: "E3013", status: 403,
+    message: "An async move from a player whose turn it is not (the match's currentTurnUserId).",
+  },
+  ASYNC_NOT_A_PLAYER: {
+    code: "E3014", status: 403,
+    message: "An async command for a user who is not a player of the match (or already resigned from it).",
+  },
 
   // ── E4xxx game workers & the main <-> worker bus ─────────────────────────
   BUS_CONFIG_MISSING: {
@@ -336,11 +352,19 @@ export const Errors = Object.freeze({
   },
   SERVER_ENTRY_MISSING: {
     code: "E6011", status: 500,
-    message: "A sync_state / sync_tick game version has no server/index.js.",
+    message: "A sync_state / sync_tick / async game version has no server/index.js.",
   },
   GAME_ID_DUPLICATE: {
     code: "E6012", status: 500,
     message: "Two game folders use the same gameId; the second one is skipped by build:catalog.",
+  },
+  GAME_NOT_ASYNC: {
+    code: "E6013", status: 422,
+    message: "An async match was asked for a game whose manifest executionModel is not \"async\" (sync_state / sync_tick games are played in rooms).",
+  },
+  GAME_NOT_REALTIME: {
+    code: "E6014", status: 422,
+    message: "A room was asked for an async game (manifest executionModel \"async\"): async games are played through /api/async-games, not in rooms.",
   },
 
   // ── E7xxx redis / data layer ──────────────────────────────────────────────

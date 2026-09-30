@@ -1,14 +1,14 @@
 // Persistence for async (turn-by-turn) matches.
 //
 // Match shape (camelCase, dates as epoch ms):
-// { matchId, gameId, status: 'active'|'completed', playerIds, resignedIds,
+// { matchId, gameId, gameVersion, status: 'active'|'completed', playerIds, resignedIds,
 //   winnerIds, currentTurnUserId, state, version, moveCount,
 //   createdAt, updatedAt, completedAt }
 //
 // Writes that change a match take a `db` client so the caller can wrap
 // "read FOR UPDATE → decide → write" in one transaction.
 export class AsyncGameStateRepository {
-  /** @param {{ gameId, playerIds, currentTurnUserId, state }} match → Match */
+  /** @param {{ gameId, gameVersion, playerIds, currentTurnUserId, state }} match → Match */
   async create(match) {
     throw new Error("create(match) not implemented");
   }
@@ -35,6 +35,11 @@ export class AsyncGameStateRepository {
    */
   async update(matchId, fields, db) {
     throw new Error("update(matchId, fields, db) not implemented");
+  }
+
+  /** update() only if the match is still at expectedVersion. → Match | null */
+  async updateIfVersion(matchId, expectedVersion, fields, db) {
+    throw new Error("updateIfVersion(matchId, expectedVersion, fields, db) not implemented");
   }
 
   /** Append one move to the log. → void */
