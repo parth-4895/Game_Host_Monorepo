@@ -315,3 +315,25 @@ test("CANCEL_MATCHMAKING stops polling and cancels the ticket; without one it an
   assert.deepEqual(t.api.calls.at(-1), ["cancelMatchmaking", "tk1"]);
   assert.equal(t.session.matchmaking, null);
 });
+
+test("player profiles come from the api; the game gets a fresh ROOM_STATE_UPDATE once they arrive", async () => {
+  const t = setup();
+  t.api.getUser = async () => ({ userId: ME.id, username: "alice", displayName: "Alice A.", avatarUrl: "https://cdn.test/a.png", level: 7, isGuest: false });
+  t.api.getPublicProfile = async (id) => ({ userId: id, username: "bobby", displayName: "", avatarUrl: "not a url", level: 3 });
+  const { sock } = await inRoom(t);
+  await tick();
+  await tick();
+
+  const latest = t.events("ROOM_STATE_UPDATE").at(-1);
+  assert.ok(EventSchemas.ROOM_STATE_UPDATE.safeParse(latest).success);
+  const byId = Object.fromEntries(latest.players.map((p) => [p.userId, p]));
+  assert.equal(byId[ME.id].displayName, "Alice A.");
+  assert.equal(byId[ME.id].level, 7);
+  assert.equal(byId["u-bob"].displayName, "bobby", "falls back to the username");
+  assert.equal(byId["u-bob"].avatarUrl, null, "only http(s) avatars pass the sdk schema");
+
+  const me = await t.command("GET_USER");
+  assert.equal(me.data.player.displayName, "Alice A.");
+  sock.server("ROOM_PLAYER_JOINED", { roomId: "ROOM01", userId: "u-carol", room: room([ME.id, "u-bob", "u-carol"]), timestamp: 3 });
+  assert.equal(t.events("ROOM_PLAYER_JOINED").at(-1).player.displayName, "player-u-ca", "not loaded yet: the short name");
+});
