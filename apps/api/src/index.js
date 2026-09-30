@@ -3,6 +3,10 @@ import { env } from "@game-portal/config";
 import { createServer } from "./server.js";
 import { mountRoutes } from "./router.js";
 import { authMiddleware } from "./middleware/auth.js";
+import { getLogger, initLogging } from "@game-portal/observability";
+
+initLogging({ service: "api" });
+const log = getLogger("api");
 
 const config = {
   SUPABASE_URL: env.SUPABASE_URL,
@@ -16,12 +20,11 @@ const config = {
   TRUST_PROXY: env.NODE_ENV === "PRODUCTION" ? 1 : false,
 };
 
-// Never log the secrets themselves.
-console.log("[api] config:", {
-  NODE_ENV: config.NODE_ENV,
-  PORT: config.PORT,
-  CORS_ORIGINS: config.CORS_ORIGINS,
-});
+// never log the values: they hold the supabase secret key and the database password
+log.info(
+  { port: config.PORT, env: config.NODE_ENV, configured: Object.keys(config).filter((k) => config[k]) },
+  "api starting",
+);
 
 async function main() {
   let deps = await bootStrap(config);
@@ -34,10 +37,24 @@ async function main() {
   mountRoutes(app, deps);
 
   const httpServer = app.listen(config.PORT, () => {
-    console.log(`"the server is running on the following port" ${config.PORT}`);
+    log.info({ port: config.PORT }, "api listening");
   });
+
+  async function shutdown(signal) {
+    log.info({ signal }, "shutting down");
+    httpServer.close();
+    try {
+      await deps.gameCommands.stop();
+      await deps.pool.end();
+    } finally {
+      deps.redis.disconnect();
+      process.exit(0);
+    }
+  }
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 main().catch((err) => {
-  console.error("Fatal error during api startup:", err);
+  log.fail(err, "api could not start", {}, "fatal");
   process.exit(1);
 });

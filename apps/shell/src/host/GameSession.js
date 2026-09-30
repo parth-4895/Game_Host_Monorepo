@@ -1,0 +1,524 @@
+// One hosted game: the bridge between the game in its iframe (ConsoleSDK) and the platform.
+//
+//   game iframe ──postMessage [Opcode, data]──▶ GameSession ──REST──▶ platform api (rooms, tickets)
+//        ▲                                          │
+//        └──── READY / events / command replies ────┴──socket──▶ game-server (SocketManager:
+//                                                                 websocket + optional WebRTC)
+//
+// The game never touches the network: it calls ConsoleSDK commands (CREATE_ROOM, START_MATCH,
+// SEND_ACTION, ...). The shell runs them against the api / game-server and answers in the shapes
+// of packages/shared/schema.js (ResponseSchemas / EventSchemas), which ConsoleSDK validates.
+// Messages from the game-server are validated with packages/shared/serverSchemas.js first.
+//
+// No DOM needed here (the iframe window, its origin and the socket factory are passed in), so
+// the whole bridge is unit tested (test/unit/shell-host.test.mjs).
+import { CommandSchemas, EventSchemas, ResponseSchemas, Opcode, SDK_VERSION } from "@console/sdk-shared";
+import { parseServerMessage, FrameLaunchSchema } from "@console/sdk-shared";
+
+const COMMAND_TIMEOUT_MS = 8000;
+const JOIN_STATE_WAIT_MS = 1000; // MATCH_JOINED waits this long for the initial state
+
+// ROOM_CLOSED reasons the sdk schema accepts; the server's others arrive as DISCONNECTED
+const SDK_ROOM_CLOSED_REASONS = new Set(["host_left", "inactivity", "match_ended", "server_shutdown"]);
+const SDK_MATCH_ENDED_REASONS = new Set(["completed", "forfeit", "timeout", "server_error"]);
+
+// platform error codes -> the sdk's error codes (packages/shared/error.js) where one fits
+const SDK_ERROR_FOR = {
+  E2001: "ROOM_NOT_FOUND",
+  E2002: "ROOM_FULL",
+  E2003: "GAME_ALREADY_STARTED",
+  E2006: "GAME_ALREADY_STARTED",
+  E2008: "PLAYER_NOT_IN_ROOM",
+  E3008: "GAME_NOT_STARTED",
+  E3007: "INVALID_MOVE",
+};
+
+export class ShellError extends Error {
+  constructor(code, message, { retryable = false, category = "APPLICATION" } = {}) {
+    super(message);
+    this.code = code;
+    this.retryable = retryable;
+    this.category = category;
+  }
+}
+
+const randomHex = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export class GameSession {
+  /**
+   * @param {object} o
+   * @param {{gameId, name, url}} o.game          the hosted game (games.js)
+   * @param {{id, email}} o.user                  the logged-in platform user
+   * @param {object} o.api                        platformApi.js (createRoom, ticket, leaveRoom, kick)
+   * @param {(opts) => SocketManager} o.createSocket
+   * @param {"websocket"|"webrtc"} [o.transport]  the player's choice (switchable any time)
+   * @param {(status) => void} [o.onStatus]       for the shell's ui (connection, transport, ping)
+   */
+  constructor({ game, user, api, createSocket, transport = "webrtc", iceConfig = null, onStatus = () => {}, log = console }) {
+    this.game = game;
+    this.user = user;
+    this.api = api;
+    this.createSocket = createSocket;
+    this.transport = transport;
+    this.iceConfig = iceConfig;
+    this.onStatus = onStatus;
+    this.log = log;
+
+    this.frameId = crypto.randomUUID();
+    this.token = randomHex(24);
+    this.frameWindow = null; // bound by the first valid HANDSHAKE (frameId + token from launchUrl)
+    this.gameOrigin = new URL(game.url).origin;
+    this.ready = false;
+
+    this.socket = null;
+    this.room = null; // the game-server's room (serverSchemas ServerRoomSchema)
+    this.match = null; // { matchId, playerIds, startedAt, announced }
+    this.latestState = null;
+    this.closeReason = null;
+    this.loadingSince = null;
+    this.waiters = new Map(); // key -> { resolve, reject, timer }
+    this.errorable = []; // keys of commands a server ERROR may belong to (oldest first)
+    this.status = { connection: "idle", rtc: "off", via: null, ping: null };
+  }
+
+  // ---------------------------------------------------------------- the frame
+  launchUrl() {
+    const launch = FrameLaunchSchema.parse({ frameId: this.frameId, token: this.token, roomCode: null });
+    const url = new URL(this.game.url);
+    url.searchParams.set("frameId", launch.frameId);
+    url.searchParams.set("token", launch.token);
+    return url.toString();
+  }
+
+  // window "message" events: only from the game's origin, as [opcode, data]. The first valid
+  // HANDSHAKE (it can arrive before the iframe's load event) binds the frame; after that only
+  // that frame is listened to.
+  handleWindowMessage(event) {
+    if (event.origin !== this.gameOrigin) return;
+    if (!Array.isArray(event.data) || event.data.length !== 2) return;
+    const [opcode, data] = event.data;
+    if (!this.frameWindow) {
+      if (opcode !== Opcode.HANDSHAKE || data?.frameId !== this.frameId || data?.token !== this.token) return;
+      this.frameWindow = event.source;
+    }
+    if (event.source !== this.frameWindow) return;
+    if (opcode === Opcode.HANDSHAKE) this.#handshake(data);
+    else if (opcode === Opcode.FRAME) this.#command(data);
+    else if (opcode === Opcode.CLOSE) this.dispose("game closed");
+  }
+
+  #post(message) {
+    try {
+      this.frameWindow?.postMessage([Opcode.FRAME, message], this.gameOrigin);
+    } catch (err) {
+      this.log.error("[shell] posting to the game failed", err);
+    }
+  }
+
+  // an sdk event, validated against the sdk's own schema first (a mismatch is a shell bug)
+  #emit(evt, data) {
+    const schema = EventSchemas[evt];
+    if (schema) {
+      const checked = schema.safeParse(data);
+      if (!checked.success) {
+        this.log.error(`[shell] ${evt} does not match EventSchemas.${evt}`, checked.error.issues);
+        return;
+      }
+    }
+    if (this.ready) this.#post({ evt, data });
+  }
+
+  #handshake(data) {
+    const parsed = CommandSchemas.HANDSHAKE.safeParse(data);
+    if (!parsed.success) return this.log.warn("[shell] invalid handshake", parsed.error.issues);
+    const { frameId, token, clientId } = parsed.data;
+    // the frame proves it is the one we launched (the secret was only in its url)
+    if (frameId !== this.frameId || token !== this.token) return this.log.warn("[shell] handshake for another frame, ignored");
+    if (clientId !== this.game.gameId) this.log.warn(`[shell] the game says it is ${clientId}, launched ${this.game.gameId}`);
+    this.ready = true;
+    this.#emit("READY", {
+      sessionId: this.frameId,
+      player: this.#profile(this.user.id),
+      serverTime: Date.now(),
+      sdkVersion: parsed.data.sdkVersion ?? SDK_VERSION,
+    });
+  }
+
+  // ---------------------------------------------------------------- commands (game -> shell)
+  async #command(frame) {
+    const { cmd, args, nonce } = frame ?? {};
+    if (typeof cmd !== "string" || typeof nonce !== "string") return;
+    const reply = (data, error = null) => this.#post({ cmd, nonce, data, error });
+    if (!this.ready) return reply(null, { code: "NOT_READY", message: "handshake first", category: "PROTOCOL", retryable: false });
+
+    const schema = CommandSchemas[cmd];
+    const handler = this.#handlers[cmd];
+    if (!schema || !handler) {
+      return reply(null, { code: "UNKNOWN_COMMAND", message: `${cmd} is not supported by this shell`, category: "PROTOCOL", retryable: false });
+    }
+    const input = schema.safeParse(args ?? {});
+    if (!input.success) {
+      return reply(null, { code: "INVALID_SCHEMA", message: input.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", "), category: "PROTOCOL", retryable: false });
+    }
+    try {
+      const data = await handler(input.data);
+      const out = ResponseSchemas[cmd]?.safeParse(data);
+      if (out && !out.success) {
+        this.log.error(`[shell] ${cmd} reply does not match ResponseSchemas.${cmd}`, out.error.issues);
+        return reply(null, { code: "INVALID_SCHEMA", message: "the shell built an invalid reply", category: "PROTOCOL", retryable: false });
+      }
+      reply(out ? out.data : data);
+    } catch (err) {
+      const e = err instanceof ShellError ? err : new ShellError("SHELL_ERROR", String(err?.message ?? err));
+      reply(null, { code: e.code, message: e.message, category: e.category, retryable: e.retryable });
+    }
+  }
+
+  #handlers = {
+    GET_USER: async () => ({ player: this.#profile(this.user.id) }),
+
+    CREATE_ROOM: async () => {
+      this.#assertNoRoom();
+      const created = await this.api.createRoom(this.game.gameId);
+      await this.#connect(created.roomId, created.wsAuthUrl);
+      return { roomId: this.room.roomId, roomCode: this.room.roomId, isPrivate: this.room.isPrivate ?? true };
+    },
+
+    JOIN_ROOM: async ({ roomCode }) => {
+      this.#assertNoRoom();
+      const code = roomCode.trim().toUpperCase();
+      const ticket = await this.api.ticket(code);
+      await this.#connect(code, ticket.wsAuthUrl);
+      if (this.room.gameId !== this.game.gameId) {
+        await this.#leave();
+        throw new ShellError("ROOM_NOT_FOUND", `room ${code} is for another game`);
+      }
+      return this.#roomReply();
+    },
+
+    GET_ROOM_STATE: async () => {
+      if (!this.room) throw new ShellError("PLAYER_NOT_IN_ROOM", "not in a room");
+      return { ...this.#roomReply(), matchInProgress: this.room.phase === "PLAYING" };
+    },
+
+    LEAVE_ROOM: async () => {
+      if (!this.room) return { success: true };
+      await this.#leave();
+      return { success: true };
+    },
+
+    KICK_PLAYER: async ({ targetUserId, reason }) => {
+      if (!this.room) throw new ShellError("PLAYER_NOT_IN_ROOM", "not in a room");
+      await this.api.kick(this.room.roomId, targetUserId, reason);
+      return { success: true, kickedUserId: targetUserId };
+    },
+
+    START_MATCH: async () => {
+      if (!this.room) throw new ShellError("PLAYER_NOT_IN_ROOM", "not in a room");
+      const joined = this.#waitFor("match", { errorable: true });
+      this.#sendServer("START_MATCH", {});
+      const match = await joined;
+      return { matchId: match.matchId };
+    },
+
+    SEND_ACTION: async ({ actionId, payload, sequence }) => {
+      if (!this.match) throw new ShellError("GAME_NOT_STARTED", "no match running");
+      const result = this.#waitFor(`action:${sequence}`, { timeoutMs: 9000 });
+      this.socket.send({ type: "SEND_ACTION", sequence, timestamp: Date.now(), data: { actionId, sequence, payload } });
+      const sent = performance.now();
+      const r = await result;
+      this.#status({ ping: Math.round(performance.now() - sent) });
+      return r.accepted
+        ? { accepted: true, sequence: r.sequence }
+        : { accepted: false, sequence: r.sequence, errorCode: r.errorCode, ...(r.reason ? { reason: r.reason } : {}) };
+    },
+
+    LEAVE_MATCH: async () => {
+      if (!this.match) return { success: true };
+      const left = this.#waitFor("left", { errorable: true });
+      this.#sendServer("LEAVE_MATCH", {});
+      await left;
+      return { success: true };
+    },
+
+    GET_MATCH: async () => {
+      if (!this.match) throw new ShellError("GAME_NOT_STARTED", "no match running");
+      const snap = this.#waitFor("snapshot", { errorable: true });
+      this.#sendServer("GET_MATCH", {});
+      const state = await snap;
+      return {
+        matchId: this.match.matchId,
+        players: this.match.playerIds.map((id) => this.#profile(id)),
+        currentState: state.gameState,
+        startedAt: this.match.startedAt,
+      };
+    },
+  };
+
+  #assertNoRoom() {
+    if (this.room) throw new ShellError("GAME_ALREADY_STARTED", `already in room ${this.room.roomId}: leave it first`);
+  }
+
+  #roomReply() {
+    return {
+      roomId: this.room.roomId,
+      roomCode: this.room.roomId,
+      hostId: this.room.host,
+      players: this.room.players.map((p) => this.#profile(p.playerId)),
+    };
+  }
+
+  // ---------------------------------------------------------------- the socket (shell -> game-server)
+  async #connect(roomId, wsAuthUrl) {
+    this.expectedRoomId = roomId;
+    this.wsBase = wsAuthUrl.slice(0, wsAuthUrl.indexOf("/ws?"));
+    const joined = this.#waitFor("room", { errorable: true });
+    this.socket = this.createSocket({
+      wsUrl: wsAuthUrl,
+      onMessage: (msg, via) => this.#onServer(msg, via),
+      onStateChange: (connection) => this.#status({ connection }),
+      webrtc: true,
+      rtcOptions: {
+        enabled: this.transport === "webrtc",
+        onStateChange: (rtc) => this.#status({ rtc }),
+        ...(this.iceConfig ? { iceServers: this.iceConfig.iceServers, rtcConfig: { iceTransportPolicy: this.iceConfig.iceTransportPolicy } } : {}),
+      },
+    });
+    this.socket.connect(null);
+    try {
+      await joined;
+    } catch (err) {
+      this.socket.disconnect();
+      this.socket = null;
+      throw err;
+    }
+  }
+
+  async #leave() {
+    const roomId = this.room?.roomId;
+    this.socket?.disconnect();
+    this.socket = null;
+    this.room = null;
+    this.match = null;
+    this.latestState = null;
+    this.#rejectAll(new ShellError("PLAYER_NOT_IN_ROOM", "left the room"));
+    if (roomId) await this.api.leaveRoom(roomId).catch((err) => this.log.warn("[shell] leave room", err));
+    this.#status({ connection: "idle", rtc: "off", via: null });
+  }
+
+  #sendServer(type, data) {
+    this.socket.send({ type, sequence: 0, timestamp: Date.now(), data });
+  }
+
+  setTransport(mode) {
+    this.transport = mode;
+    this.socket?.setWebrtc(mode === "webrtc");
+  }
+
+  // ---------------------------------------------------------------- server messages -> sdk events
+  #onServer(message, via) {
+    if (message?.__internal) return this.#onInternal(message);
+    const parsed = parseServerMessage(message);
+    if (!parsed.valid) return this.log.warn(`[shell] invalid ${parsed.type} from the game-server: ${parsed.error}`);
+    const { type, data } = parsed;
+    const room = data?.roomId ?? data?.matchId;
+    if (room && this.expectedRoomId && room !== this.expectedRoomId) return; // another room of this user
+
+    switch (type) {
+      case "HANDSHAKE_COMPLETE":
+        // a dropped connection comes back with the reassumption token (the ticket was single use)
+        this.socket.wsUrl = `${this.wsBase}/ws?resume=${data.reassumptionToken}`;
+        break;
+      case "ROOM_JOINED":
+        this.room = data.room;
+        this.#resolve("room", data.room);
+        if (data.room.phase === "PLAYING" && !this.match) {
+          // (re)joined a running match: the snapshot that follows starts it for the game
+          this.match = { matchId: data.room.roomId, playerIds: data.room.players.map((p) => p.playerId), startedAt: data.room.gameStartedAt ?? Date.now(), announced: false };
+        }
+        break;
+      case "ROOM_PLAYER_JOINED":
+        this.room = data.room;
+        this.#emit("ROOM_PLAYER_JOINED", { roomId: data.roomId, player: this.#profile(data.userId), timestamp: data.timestamp });
+        this.#emitRoomState();
+        break;
+      case "ROOM_PLAYER_LEFT":
+        this.#dropPlayer(data.userId);
+        this.#emit("ROOM_PLAYER_LEFT", { roomId: data.roomId, player: this.#ref(data.userId), reason: "voluntary", newHostId: null, timestamp: data.timestamp });
+        this.#emitRoomState();
+        break;
+      case "ROOM_PLAYER_KICKED":
+        this.#dropPlayer(data.userId);
+        this.#emit("ROOM_PLAYER_KICKED", { roomId: data.roomId, kickedPlayer: this.#ref(data.userId), kickedBy: this.room?.host ?? "", ...(data.reason ? { reason: data.reason } : {}), timestamp: data.timestamp });
+        this.#emitRoomState();
+        break;
+      case "ROOM_CLOSED":
+        this.closeReason = data.reason;
+        if (SDK_ROOM_CLOSED_REASONS.has(data.reason)) this.#emit("ROOM_CLOSED", { roomId: data.roomId, reason: data.reason, timestamp: data.timestamp });
+        // other reasons (deleted_by_host) reach the game as DISCONNECTED with the reason text
+        break;
+      case "MATCH_JOINED":
+        if (this.room) this.room = { ...this.room, phase: "PLAYING" };
+        this.match = { matchId: data.matchId, playerIds: data.playerIds, startedAt: data.startedAt ?? Date.now(), announced: false };
+        this.#resolve("match", data);
+        // the game gets MATCH_JOINED together with its initial state (the next state update)
+        this.match.timer = setTimeout(() => this.#announceMatch(null), JOIN_STATE_WAIT_MS);
+        break;
+      case "MATCH_STATE_UPDATE":
+        this.latestState = data;
+        this.#status({ via });
+        if (!this.match) {
+          this.match = { matchId: data.matchId, playerIds: (this.room?.players ?? []).map((p) => p.playerId), startedAt: Date.now(), announced: false };
+        }
+        if (!this.match.announced) this.#announceMatch(data.gameState);
+        if (data.snapshot) this.#resolve("snapshot", data);
+        this.#emit("MATCH_STATE_UPDATE", { matchId: data.matchId, sequence: data.sequence, gameState: data.gameState, timestamp: data.timestamp });
+        break;
+      case "ACTION_RESULT":
+        this.#resolve(`action:${data.sequence}`, data);
+        break;
+      case "MATCH_LEFT":
+        this.#resolve("left", data);
+        break;
+      case "MATCH_ENDED":
+        if (this.match) clearTimeout(this.match.timer);
+        if (this.room) this.room = { ...this.room, phase: "ENDED" };
+        this.#emit("MATCH_ENDED", {
+          matchId: data.matchId,
+          reason: SDK_MATCH_ENDED_REASONS.has(data.reason) ? data.reason : "completed",
+          result: data.result ?? null,
+          endedAt: data.endedAt,
+        });
+        this.match = null;
+        break;
+      case "PLAYER_LEFT":
+        this.#emit("PLAYER_LEFT", { player: this.#ref(data.userId), reason: data.reason === "disconnect" ? "disconnect" : "voluntary", timestamp: data.timestamp });
+        break;
+      case "PLAYER_CONNECTION_LOST":
+      case "PLAYER_CONNECTION_RESTORED":
+        this.#emit(type, { roomId: data.roomId, userId: data.userId, timestamp: data.timestamp });
+        break;
+      case "LOADING":
+        this.loadingSince = Date.now();
+        this.#emit("LOADING", { reason: data.reason });
+        break;
+      case "LOADED":
+        this.#emit("LOADED", { durationMs: this.loadingSince ? Date.now() - this.loadingSince : 0 });
+        this.loadingSince = null;
+        break;
+      case "ERROR": {
+        // not tied to a request by the server: it belongs to the oldest command still waiting
+        const key = this.errorable.shift();
+        const text = `${data.code}: the game-server refused it`;
+        if (key) this.#reject(key, new ShellError(SDK_ERROR_FOR[data.code] ?? data.code, text));
+        else this.log.warn(`[shell] game-server error ${data.code}`);
+        break;
+      }
+      default:
+        break; // eg. signaling, handled inside the sdk
+    }
+  }
+
+  #announceMatch(initialState) {
+    const m = this.match;
+    if (!m || m.announced) return;
+    m.announced = true;
+    clearTimeout(m.timer);
+    this.#emit("MATCH_JOINED", {
+      matchId: m.matchId,
+      players: m.playerIds.map((id) => this.#profile(id)),
+      startedAt: m.startedAt,
+      initialState,
+    });
+  }
+
+  #onInternal({ type, data }) {
+    if (type === "RECONNECTING") {
+      this.#emit("RECONNECTING", { attempt: data.attempt, maxAttempts: data.maxAttempts });
+    } else if (type === "DISCONNECTED") {
+      const reason = this.closeReason ?? data.reason ?? "disconnected";
+      this.#emit("DISCONNECTED", { code: data.code ?? 1006, reason, canReconnect: false });
+      this.#rejectAll(new ShellError("SOCKET_DISCONNECTED", `disconnected (${reason})`, { category: "NETWORK" }));
+      this.room = null;
+      this.match = null;
+    }
+  }
+
+  #emitRoomState() {
+    if (!this.room) return;
+    this.#emit("ROOM_STATE_UPDATE", { roomId: this.room.roomId, hostId: this.room.host ?? "", players: this.room.players.map((p) => this.#profile(p.playerId)) });
+  }
+
+  #dropPlayer(userId) {
+    if (this.room) this.room = { ...this.room, players: this.room.players.filter((p) => p.playerId !== userId) };
+  }
+
+  // ---------------------------------------------------------------- players
+  // the platform has no public profiles yet: the own player gets the login name, others a short id
+  #profile(userId) {
+    const me = userId === this.user.id;
+    return {
+      userId,
+      displayName: me ? this.user.email.split("@")[0] : `player-${userId.slice(0, 4)}`,
+      isGuest: false,
+      avatarUrl: null,
+      level: 0,
+      equippedCosmetics: {},
+      gameData: {},
+    };
+  }
+
+  #ref(userId) {
+    const { displayName } = this.#profile(userId);
+    return { userId, displayName };
+  }
+
+  // ---------------------------------------------------------------- waiting for the server
+  #waitFor(key, { timeoutMs = COMMAND_TIMEOUT_MS, errorable = false } = {}) {
+    this.#reject(key, new ShellError("REQUEST_TIMEOUT", "replaced by a newer request"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.#reject(key, new ShellError("REQUEST_TIMEOUT", `${key}: no answer from the game-server`, { retryable: true, category: "NETWORK" })), timeoutMs);
+      this.waiters.set(key, { resolve, reject, timer });
+      if (errorable) this.errorable.push(key);
+    });
+  }
+
+  #settle(key) {
+    const w = this.waiters.get(key);
+    if (!w) return null;
+    clearTimeout(w.timer);
+    this.waiters.delete(key);
+    this.errorable = this.errorable.filter((k) => k !== key);
+    return w;
+  }
+
+  #resolve(key, value) {
+    this.#settle(key)?.resolve(value);
+  }
+
+  #reject(key, error) {
+    this.#settle(key)?.reject(error);
+  }
+
+  #rejectAll(error) {
+    for (const key of [...this.waiters.keys()]) this.#reject(key, error);
+  }
+
+  #status(patch) {
+    this.status = { ...this.status, ...patch };
+    this.onStatus(this.status);
+  }
+
+  dispose(reason = "shell closed the game") {
+    this.#rejectAll(new ShellError("SOCKET_DISCONNECTED", reason));
+    if (this.match) clearTimeout(this.match.timer);
+    this.socket?.disconnect();
+    this.socket = null;
+    try {
+      this.frameWindow?.postMessage([Opcode.CLOSE, { reason }], this.gameOrigin);
+    } catch {
+      // the frame is gone already
+    }
+    this.frameWindow = null;
+  }
+}

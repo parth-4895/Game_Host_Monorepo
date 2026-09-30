@@ -1,3 +1,5 @@
+import { RtcTransport } from "./rtcTransport.js";
+
 //constants
 const connectionStateConstants = {
   OPEN: "open",
@@ -5,6 +7,16 @@ const connectionStateConstants = {
   CONNECTING: "connecting",
   DISCONNECTED: "disconnected",
   RECONNECTING: "reconnecting",
+};
+
+// the game-server closed the socket on purpose: reconnecting would be wrong
+//   4001 replaced (the same user connected somewhere else: reconnecting would kick that one,
+//        which reconnects and kicks this one, forever), 4002 left, 4003 kicked, 4004 room closed
+const FinalCloseCodes = {
+  4001: "replaced",
+  4002: "left",
+  4003: "kicked",
+  4004: "room_closed",
 };
 
 const DefaulMaxReconnectAttempt = 5;
@@ -19,6 +31,10 @@ class SocketManager {
     maxReconnectAttempts = DefaulMaxReconnectAttempt,
     baseBackoffMs = DefaultBaseBackoffMs,
     maxBackoffMs = DefaulMaxBackoffMs,
+    // webrtc DataChannel next to the websocket (./rtcTransport.js); the game-server's
+    // packages/config/transport.json decides, in websocket mode the offer is simply refused
+    webrtc = true,
+    rtcOptions = {},
   }) {
     if (wsUrl == null || wsUrl == "") {
       throw Error(
@@ -42,6 +58,11 @@ class SocketManager {
     this.intentionalClose = false;
     this.pendingHandshakePayload = null;
     this._reconnectTimeoutId = null;
+    this.handshakeComplete = false; // HANDSHAKE_COMPLETE on the current socket (webrtc may start)
+    this.rtc = webrtc
+      ? new RtcTransport({ ...rtcOptions, sendWs: (msg) => this.#sendOverWs(msg), onMessage: (msg) => this.onMessage(msg, "rtc") })
+      : null;
+    this.#watchVisibility();
   }
   //fucntions
   connect(handShakePayload) {
@@ -66,19 +87,50 @@ class SocketManager {
       this.ws.close();
     }
     this.ws = null;
+    this.rtc?.close();
     this.sendQueue = [];
     this.reconnectionAttempt = 0;
     this.#_setConnectionstate(connectionStateConstants.IDLE);
   }
-  // Send now if the socket is open, otherwise queue until it (re)opens.
-  send(msg) {
-    if (this.connectionState === connectionStateConstants.OPEN && this.ws) {
-      this.#_rawSend(msg);
-    } else {
-      this.sendQueue.push(msg);
+  // the player's transport choice, any time (also mid-match): true = add the webrtc channel
+  // (the server's transport mode must allow it), false = websocket only
+  setWebrtc(on) {
+    if (!this.rtc) return;
+    if (!on) {
+      this.rtc.disable();
+      return;
     }
+    this.rtc.enable();
+    if (this.handshakeComplete) this.rtc.start();
+  }
+
+  // sends a command envelope { type, sequence, timestamp, data }, queued while the socket is not open
+  // SEND_ACTION uses the webrtc channel when it is up
+  send(message) {
+    if (this.rtc?.trySendAction(message)) {
+      return;
+    }
+    this.#sendOverWs(message);
   }
   //internal functions
+
+  #sendOverWs(message) {
+    if (this.ws && this.connectionState == connectionStateConstants.OPEN) {
+      this.#_rawSend(message);
+    } else {
+      this.sendQueue.push(message);
+    }
+  }
+
+  // mobile: the channel dies in the background, renegotiate when the page is visible again
+  #watchVisibility() {
+    if (!this.rtc || typeof document === "undefined") return;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && this.connectionState == connectionStateConstants.OPEN) {
+        this.rtc.resume();
+      }
+    });
+  }
 
   //defines the opensocket
   #openSocket() {
@@ -88,7 +140,7 @@ class SocketManager {
     // the old one must not null out or "reconnect" the new one.
     ws.onopen = () => ws === this.ws && this.#onOpen();
     ws.onmessage = (event) => ws === this.ws && this.#onMessage(event);
-    ws.onclose = () => ws === this.ws && this.#onClose();
+    ws.onclose = (event) => ws === this.ws && this.#onClose(event);
     ws.onerror = (event) => ws === this.ws && this.#onError(event);
   }
   //start the websocket connection
@@ -110,18 +162,42 @@ class SocketManager {
       console.error("[socketManager]: failed to parse the incoming messsage");
       return;
     }
-    this.onMessage(parsed);
+    // webrtc signaling, stale state updates and swallowed duplicate results stop here
+    if (this.rtc?.handleWsMessage(parsed)) {
+      return;
+    }
+    // second argument: the transport it arrived on ("ws" | "rtc")
+    this.onMessage(parsed, "ws");
+    if (parsed?.type === "HANDSHAKE_COMPLETE") {
+      this.handshakeComplete = true;
+      this.rtc?.start();
+    }
   }
   //handle the errors from the ws
   #onError(error) {
     console.error("[socket manager]: websocket error", error);
   }
 
-  #onClose() {
+  #onClose(event) {
     this.ws = null;
+    this.handshakeComplete = false;
+    // actions the channel had not settled go out again on the next socket (the server drops duplicates)
+    const pending = this.rtc?.close() ?? [];
+    this.sendQueue.unshift(...pending);
     if (this.intentionalClose) {
       this.#_setConnectionstate(connectionStateConstants.IDLE);
       this.intentionalClose = false;
+      return;
+    }
+    const finalReason = FinalCloseCodes[event?.code];
+    if (finalReason) {
+      this.sendQueue = [];
+      this.#_setConnectionstate(connectionStateConstants.DISCONNECTED);
+      this.onMessage({
+        __internal: true,
+        type: "DISCONNECTED",
+        data: { canReconnect: false, reason: finalReason, code: event.code },
+      });
       return;
     }
     this.#_setConnectionstate(connectionStateConstants.RECONNECTING);

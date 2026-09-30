@@ -18,6 +18,7 @@ export class ConsoleSDK {
   frameId = null;
   clientId = null;
   roomCode = null;
+  launchToken = null;
   sourceOrigin = null;
   isReady = false;
 
@@ -45,6 +46,8 @@ export class ConsoleSDK {
     // game never holds the player's credentials.
     this.frameId = params.get("frameId") ?? params.get("frame_id"); // Added fallback for both casings
     this.roomCode = params.get("roomCode") ?? params.get("room_code");
+    // Per-frame launch secret, echoed in the HANDSHAKE when the shell sets one.
+    this.launchToken = params.get("token");
     if (!this.frameId) {
       console.warn("[ConsoleSDK] No frameId in the URL; was this page opened by the shell?");
     }
@@ -103,8 +106,9 @@ export class ConsoleSDK {
       v: 1,
       frameId: this.frameId,
       clientId: this.clientId,
-      roomCode: this.roomCode, 
-      sdkVersion: this.SDKVERSION
+      roomCode: this.roomCode,
+      sdkVersion: this.SDKVERSION,
+      ...(this.launchToken ? { token: this.launchToken } : {}),
     };
 
     const result = CommandSchemas.HANDSHAKE.safeParse(handshakePayload);
