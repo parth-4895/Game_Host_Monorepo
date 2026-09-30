@@ -11,6 +11,8 @@ import { createScoresRouter } from './routes/scores.js';
 import { createAsyncGamesRouter } from './routes/async-games.js';
 import { createSingleplayerRouter } from './routes/singleplayer.js';
 import { createMatchmakingRouter } from './routes/matchmaking.js';
+import { createRtcRouter } from './routes/rtc.js';
+import { env } from '@game-portal/config';
 import { rateLimit } from './middleware/rateLimit.js';
 import { createRoomsRouter, createCommandsRouter } from './routes/rooms.js';
 
@@ -57,4 +59,6 @@ export function mountRoutes(app, deps) {
   app.use('/api/commands', createCommandsRouter({ authMiddleware, gameCommands: deps.gameCommands }));
 
   app.use('/api/matchmaking', createMatchmakingRouter({ authMiddleware, matchmakingService: deps.matchmakingService }));
+
+  app.use('/api/rtc', createRtcRouter({ authMiddleware, rtcConfig: env }));
 }
