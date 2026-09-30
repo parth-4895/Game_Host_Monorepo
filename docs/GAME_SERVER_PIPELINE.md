@@ -378,11 +378,10 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 
 ## 6. Built vs planned
 
-**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client).
+**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client) · multiplayer `session.events` + `match.completed` for the analytics / anomaly workers (`events/MatchEventReporter.js`) · `XAUTOCLAIM` of shared-stream commands left pending by a machine that stopped (idle 30s, checked every 10s).
 
 **Planned / not built yet**
-- `match.completed`, `session.started` and similar events on Redis Streams for the API and analytics (`EventEmitter.js` is still empty). Nothing records match results yet.
-- `XAUTOCLAIM` so another machine picks up commands left pending by a machine that died for good.
+- Commands on a dead machine's own stream (`gs:commands:{machineId}`) stay pending: the rooms they are about died with it.
 - More than one worker: room placement (`RoomScheduler`/`HandleWorker.assignWorker`), load-based assignment, and room migration on tick-budget overruns.
 - A `CLIENT_SUSPENDED` signal (app backgrounded) as a soft-ghost trigger. It needs adding to the shared command schemas.
 - Host hand-over when the host leaves a waiting room (right now the room closes).
