@@ -13,4 +13,12 @@ export const HOSTED_GAMES = [
     minPlayers: 2,
     maxPlayers: 2,
   },
+  {
+    gameId: "39c5c0ad-5c98-4626-9270-4fb44c0eec33",
+    name: "Chess",
+    description: "Two players, one board. Checkmate the other king.",
+    url: env.VITE_CHESS_URL ?? "http://localhost:4202/",
+    minPlayers: 2,
+    maxPlayers: 2,
+  },
 ].map((g) => ({ ...HostedGameSchema.parse(g), description: g.description }));

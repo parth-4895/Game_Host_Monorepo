@@ -25,6 +25,7 @@ Related docs:
 14. Production notes
 15. STUN and TURN servers (WebRTC through NATs and firewalls)
 16. How this machine was set up (Docker, Redis, Supabase, processes)
+17. Remote Supabase, the login page and Chess (only Redis runs locally)
 
 ---
 
@@ -505,13 +506,8 @@ pnpm flappy        # http://localhost:4201: Flappy Duel's client, played inside 
 | Board freezes on a lossy network | – | Fixed by the reliable tail (`reliableTailMs`, default 250). Check it is not 0. |
 
 **Known issues** (outside the transport work):
-- The database migrations (`packages/data/migrations`) are not usable:
-  - `000_createUsers.sql` and `000b_createGames.sql` are empty
-  - `001` references circles before `005` creates it
-  - they are not in `supabase/migrations`, so `supabase start` never applies them
-
-  Invites, circles and friends cannot run on local Supabase until this is fixed. Rooms and matches do not need the database.
-- The dev signup route (`/api/auth/devs/signup`) is broken: create users with the admin API.
+- The database migrations (`packages/data/migrations`, 001-017) work with the migration runner: `pnpm --filter @game-portal/data migrate` (section 17). The old note about empty `000_*` files is obsolete.
+- The dev signup route (`/api/auth/devs/signup`) works again: the shell's `auth.html` uses it (section 17).
 - The API port is hardcoded to 3000.
 - Rooms, ghost timers and reconnect tokens live in the game-server main process, so restarting main loses them.
 - `supabase/config.toml`: `[inbucket]` is deprecated (use `[local_smtp]`), which is only a warning.
@@ -737,3 +733,35 @@ EOF
 | transport demo | `pnpm demo:rtc` | 4100 |
 
 **Stopping everything:** Ctrl+C in each terminal, then `pnpm dlx supabase stop`, `docker stop redis-stack` (and `gp-coturn`), and quit Docker Desktop to free its memory.
+
+## 17. Remote Supabase, the login page and Chess (only Redis runs locally)
+
+This is the setup without any local Supabase or Postgres: Auth and Postgres are the hosted Supabase project, and only Redis (Docker `redis-stack`) runs on the machine.
+
+**1. Supabase project** (once). Dashboard → Project Settings → API for the URL and keys, Connect → **Session pooler** for the database URL (the direct `db.<ref>.supabase.co` host is IPv6 only and fails on IPv4 networks). Put them in `packages/config/.env` (gitignored, copy `.env.example`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL=redis://localhost:6379`. The secret key and the database password never go into git or the browser.
+
+**2. URL Configuration** (Authentication → URL Configuration). The dev shell's login does not use redirects, so nothing is needed for it. For Google sign-in or email links in `apps/web`: Site URL `http://localhost:5173`, and redirect URLs `http://localhost:5173/**` and `http://localhost:5180/**` (plus the deployed domain with `/**`). "Confirm email" does not matter for the shell: the api creates accounts already confirmed.
+
+**3. The schema.** `pnpm --filter @game-portal/data migrate` applies 001-017 (`migrate:status` lists them). 017 creates the **`chess` schema**, separate from `public`: `chess.matches` (one row per finished game: players, winner, result, reason, final board) and `chess.moves` (every move in order). RLS is on with no policies and the schema is not exposed in Supabase's API settings, so only our direct Postgres connection reaches it.
+
+**4. How a finished game gets there.** The worker publishes a `game.finished` event (the game's final state) to a Redis stream when any match ends (`GameWorker.onMatchFinished`, wired in `workerMain.js`). **`apps/chess-store`** consumes it and writes the chess schema (ignoring other games). The stream entry id is unique in `chess.matches`, so a redelivered event saves nothing twice, and a database outage only delays the save: the event stays pending and is retried. Live games stay in Redis; only finished games are saved. Another game gets its own schema the same way: a migration, and a small consumer of `game.finished`.
+
+**5. Start everything** (every process reads `packages/config/.env`; nothing else needs Supabase or Postgres running):
+
+```bash
+docker start redis-stack
+cd apps/game-server && pnpm build:catalog                           # once: adds Chess
+export MACHINE_ID=local PUBLIC_WS_URL=ws://localhost:3001 TRANSPORT_MODE=webrtc   # webrtc lets players pick it
+(cd apps/game-server && WORKER_ID=worker-0 node src/workers/workerMain.js) &
+(cd apps/game-server && node src/index.js) &                        # :3001
+(cd apps/api && node src/index.js) &                                 # :3000
+(cd apps/chess-store && node src/index.js) &                         # saves finished chess games
+pnpm shell &                                                         # http://localhost:5180
+pnpm --filter chess client &                                         # http://localhost:4202 (loaded by the shell)
+```
+
+**6. Play.** Open `http://localhost:5180/auth.html` in two browsers or windows, **Sign up** (email, username, password) once per player, and pick **Chess**. One player creates a room and shares the code, the other joins, the host starts the match. Each player has their own **WebSocket | WebRTC** switch in the toolbar, also in the middle of a game. `host.html?quick` keeps the old quick login for local test users.
+
+**7. Check.** `node test/chess-e2e.mjs` does all of it in two Chrome tabs: sign up, room, a full game (fool's mate) with one player switching WebSocket ↔ WebRTC in the middle, and then checks the rows in `chess.matches` / `chess.moves` (10 checks). Look at the data in Supabase's SQL editor: `select * from chess.matches order by created_at desc;`.
+
+Notes: the `/api/auth/devs/*` routes exist only while `NODE_ENV` is not `production`; the test accounts are `chess-e2e-*@test.local`; rotate the secret key and database password if they were ever pasted anywhere.
