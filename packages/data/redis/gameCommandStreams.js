@@ -1,6 +1,7 @@
-// redis stream keys shared by the api server (producer) and the game-server main process (consumer)
-// used only for room commands the game-server must know about (CREATE_ROOM, KICK_PLAYER, ...),
-// gameplay never goes through here
+// redis stream keys shared by the api server (producer) and the game-server (consumer)
+// - room commands the game-server main process must know about (CREATE_ROOM, KICK_PLAYER, ...);
+//   realtime gameplay never goes through here
+// - async match commands (ASYNC_APPLY_MOVE, ...), read by the game workers, which run the game
 //
 // flow (like a discord interaction):
 //   api:  SET result = pending  ->  XADD command  ->  wait on its reply stream (5s)
@@ -17,6 +18,9 @@ export const GameCommandStreams = {
   // result by requestId, read by the api for deferred answers and by the game-server to drop duplicates
   result: (requestId) => `gs:result:${requestId}`,
   consumerGroup: "game-servers",
+  // async match commands: any game worker of any machine can take them (they are pure steps)
+  async: "gs:async",
+  asyncConsumerGroup: "async-workers",
 };
 
 export const COMMAND_STREAM_MAXLEN = 10000;

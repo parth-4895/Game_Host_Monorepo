@@ -90,6 +90,19 @@ export async function bootStrap(config) {
   const publisher = new StreamPublisher(redis);
   const wsTicketRepo    = new RedisWsTokenVerifierRepo(redis);
 
+  // ── Game-server commands (redis streams): rooms + async matches ────────────
+  // blocking reads of the reply stream need their own connection
+  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
+  commandReplyReader.on('error', (err) => {
+    console.error('[Redis:command-replies] connection error:', err.message);
+  });
+  const gameCommands = new GameServerCommandClient({
+    redis,
+    reader: commandReplyReader,
+    roomStateRepo,
+  });
+  gameCommands.start();
+
   // ── Services ───────────────────────────────────────────────────────────────
   const userService    = new UserService({ userRepo });
   const energyService  = new EnergyService({ userRepo });
@@ -120,6 +133,7 @@ export async function bootStrap(config) {
     gameService,
     friendService,
     publisher,
+    gameCommands, // the async game logic runs in the game-server
   });
 
   // Singleplayer runs: server-timed sessions, score submission, and the
@@ -136,19 +150,6 @@ export async function bootStrap(config) {
     eventEmitter: gameEvents,
     scoreSubmissionHandler,
   });
-
-  // ── Game-server commands (redis streams) ───────────────────────────────────
-  // blocking reads of the reply stream need their own connection
-  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
-  commandReplyReader.on('error', (err) => {
-    console.error('[Redis:command-replies] connection error:', err.message);
-  });
-  const gameCommands = new GameServerCommandClient({
-    redis,
-    reader: commandReplyReader,
-    roomStateRepo,
-  });
-  gameCommands.start();
 
   // Public matchmaking: a queue per game, matched rooms created through gameCommands.
   const matchmakingService = new MatchmakingService({

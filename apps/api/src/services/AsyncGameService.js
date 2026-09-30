@@ -1,12 +1,19 @@
 // apps/api/src/services/AsyncGameService.js
-// Async (turn-by-turn) matches. Every change runs in a transaction that
-// locks the match row, checks the caller's move was made against the
-// current version, and bumps it — so two tabs, or two players racing, can
-// never both apply a move to the same position.
+// Async (turn-by-turn) matches. The api owns them (postgres) and the platform's own checks
+// (who may play: login, the game's type and player count, friends only); the game-server owns
+// the game logic (apps/game-server/src/async/AsyncMoveProcessor.js: initial state, legal
+// moves, next state, whose turn, win / draw, what each player may see).
+//
+//   shell-async -> api: load the match -> game-server (redis stream gs:async, a game worker)
+//               <- api: save the answer (only if the match is still at the version the
+//                       game-server computed from: compare-and-set) <- answer
+//
+// The game-server keeps nothing between commands, so a command that timed out is simply
+// sent again by the client; two racing moves can't both be saved (STALE_STATE for the second).
 
 import { Streams } from '@game-portal/data';
 import { GameError } from './GameService.js';
-import { applyMove, applyResign, toMatchCompletedEvent } from './asyncMatchRules.js';
+import { toMatchCompletedEvent } from './asyncMatchEvents.js';
 
 export class AsyncGameError extends Error {
   constructor(message, code = "ASYNC_GAME_ERROR") {
@@ -17,17 +24,48 @@ export class AsyncGameError extends Error {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RESIGN_ATTEMPTS = 3; // a resign racing a move is sent again against the new version
 
-const summary = ({ state, completedAt, ...rest }) => rest;
-const publicMatch = ({ completedAt, ...rest }) => rest;
+// game-server error codes (packages/errors/errorCatalog.js) -> the SDK's async error codes
+const SDK_CODE = {
+  E3011: 'INVALID_MOVE', // the match is over
+  E3006: 'INVALID_MOVE', // the move failed the game's actionSchema
+  E3007: 'INVALID_MOVE', // the game refused it (its reason is the message)
+  E3012: 'STALE_STATE',
+  E3013: 'NOT_YOUR_TURN',
+  E3014: 'MATCH_NOT_FOUND',
+  E2013: 'PLAYER_COUNT_INVALID',
+  E6001: 'GAME_NOT_FOUND',
+  E6002: 'GAME_NOT_FOUND',
+  E6013: 'GAME_TYPE_INVALID',
+};
+
+const summary = ({ state, completedAt, gameVersion, ...rest }) => rest;
+const publicMatch = ({ completedAt, gameVersion, ...rest }) => rest;
+
+// what the game-server gets: the match as stored, without the timestamps
+const toCommandMatch = (m) => ({
+  matchId: m.matchId,
+  gameId: m.gameId,
+  gameVersion: m.gameVersion ?? null,
+  status: m.status,
+  playerIds: m.playerIds,
+  resignedIds: m.resignedIds,
+  winnerIds: m.winnerIds,
+  currentTurnUserId: m.currentTurnUserId,
+  state: m.state,
+  version: m.version,
+  moveCount: m.moveCount,
+});
 
 export class AsyncGameService {
-  constructor({ pool, asyncGameRepo, gameService, friendService, publisher }) {
+  constructor({ pool, asyncGameRepo, gameService, friendService, publisher, gameCommands }) {
     this.pool = pool;
     this.asyncGameRepo = asyncGameRepo;
     this.gameService = gameService;
     this.friendService = friendService;
     this.publisher = publisher;
+    this.gameCommands = gameCommands;
   }
 
   // -- Private helpers -------------------------------------------------------
@@ -53,13 +91,33 @@ export class AsyncGameService {
     }
   }
 
-  /** Lock the match for this transaction; hide it from non-players. */
-  async _lockOwnMatch(client, matchId, userId) {
-    const match = await this.asyncGameRepo.getForUpdate(matchId, client);
+  /** The match, hidden from non-players. */
+  async _ownMatch(matchId, userId) {
+    this._assertMatchId(matchId);
+    const match = await this.asyncGameRepo.get(matchId);
     if (!match || !match.playerIds.includes(userId)) {
       throw new AsyncGameError('Match not found', 'MATCH_NOT_FOUND');
     }
     return match;
+  }
+
+  /** One command for the game-server's async logic. → its result data; throws AsyncGameError */
+  async _gameServer(command, userId, payload) {
+    const result = await this.gameCommands.send({ command, userId, payload });
+    if (result.status === 'pending') {
+      // nothing was saved: the same request can simply be sent again
+      throw new AsyncGameError('The game server is busy, try again', 'REQUEST_TIMEOUT');
+    }
+    if (!result.ok) {
+      const { code, reason } = result.error ?? {};
+      const sdkCode = SDK_CODE[code];
+      if (!sdkCode) {
+        console.error(`[AsyncGameService] ${command} failed on the game server:`, code);
+        throw new AsyncGameError(`The game server refused it (${code})`, 'GAME_SERVER_ERROR');
+      }
+      throw new AsyncGameError(reason ?? `${sdkCode} (${code})`, sdkCode);
+    }
+    return result.data;
   }
 
   async _inTransaction(fn) {
@@ -94,22 +152,20 @@ export class AsyncGameService {
     return { games: matches.map(summary) };
   }
 
+  /** The match with the state this player may see (the game decides). */
   async getMatch(userId, matchId) {
-    this._assertMatchId(matchId);
-    const match = await this.asyncGameRepo.get(matchId);
-    if (!match || !match.playerIds.includes(userId)) {
-      throw new AsyncGameError('Match not found', 'MATCH_NOT_FOUND');
-    }
-    return publicMatch(match);
+    const match = await this._ownMatch(matchId, userId);
+    const { view } = await this._gameServer('ASYNC_VIEW', userId, { match: toCommandMatch(match) });
+    return publicMatch({ ...match, state: view });
   }
 
   // -- Write -----------------------------------------------------------------
 
   /**
-   * Start a match between the caller and their friends. The caller moves
-   * first; seat order is [caller, ...opponents].
+   * Start a match between the caller and their friends. Seat order is
+   * [caller, ...opponents]; the game builds the initial state and says who moves first.
    */
-  async createMatch(userId, { gameId, opponentIds, initialState }) {
+  async createMatch(userId, { gameId, opponentIds, settings }) {
     const game = await this._requireAsyncGame(gameId);
 
     const opponents = [...new Set(opponentIds.map((id) => id.toLowerCase()))].filter((id) => id !== userId);
@@ -129,56 +185,53 @@ export class AsyncGameService {
       throw new AsyncGameError('You can only start a match with friends', 'NOT_FRIENDS');
     }
 
+    const created = await this._gameServer('ASYNC_CREATE_MATCH', userId, { gameId, playerIds, settings });
     const match = await this.asyncGameRepo.create({
       gameId,
+      gameVersion: created.gameVersion,
       playerIds,
-      currentTurnUserId: userId,
-      state: initialState ?? {},
+      currentTurnUserId: created.currentTurnUserId,
+      state: created.state,
     });
-    return publicMatch(match);
+    return publicMatch({ ...match, state: created.view });
   }
 
-  async submitMove(userId, matchId, { move, expectedVersion, nextState }) {
-    this._assertMatchId(matchId);
+  async submitMove(userId, matchId, { move, expectedVersion }) {
+    const current = await this._ownMatch(matchId, userId);
+    const { fields, view } = await this._gameServer('ASYNC_APPLY_MOVE', userId, {
+      match: toCommandMatch(current),
+      move,
+      expectedVersion,
+    });
+
     const match = await this._inTransaction(async (client) => {
-      const current = await this._lockOwnMatch(client, matchId, userId);
-
-      if (current.status !== 'active') {
-        throw new AsyncGameError('This match is already over', 'INVALID_MOVE');
+      const saved = await this.asyncGameRepo.updateIfVersion(matchId, current.version, fields, client);
+      if (!saved) {
+        throw new AsyncGameError('Another move got in first; reload and try again', 'STALE_STATE');
       }
-      if (current.version !== expectedVersion) {
-        throw new AsyncGameError(
-          `The match is at version ${current.version}; reload and try again`,
-          'STALE_STATE',
-        );
-      }
-      if (current.currentTurnUserId !== userId) {
-        throw new AsyncGameError("It's not your turn", 'NOT_YOUR_TURN');
-      }
-
-      const next = applyMove(current, userId, { move, nextState });
-      await this.asyncGameRepo.appendMove(matchId, { seq: next.version, userId, move }, client);
-      return this.asyncGameRepo.update(matchId, next, client);
+      await this.asyncGameRepo.appendMove(matchId, { seq: fields.version, userId, move }, client);
+      return saved;
     });
 
     if (match.status === 'completed') await this._publishCompleted(match);
-    return publicMatch(match);
+    return publicMatch({ ...match, state: view });
   }
 
   async resign(userId, matchId) {
-    this._assertMatchId(matchId);
-    let justCompleted = false;
-    const match = await this._inTransaction(async (client) => {
-      const current = await this._lockOwnMatch(client, matchId, userId);
-      // Resigning twice, or from a finished match, changes nothing.
-      if (current.status !== 'active' || current.resignedIds.includes(userId)) return current;
+    for (let attempt = 1; ; attempt++) {
+      const current = await this._ownMatch(matchId, userId);
+      const { fields, view } = await this._gameServer('ASYNC_RESIGN', userId, { match: toCommandMatch(current) });
+      // resigning twice, or from a finished match, changes nothing
+      if (!fields) return publicMatch({ ...current, state: view });
 
-      const next = applyResign(current, userId);
-      justCompleted = next.status === 'completed';
-      return this.asyncGameRepo.update(matchId, next, client);
-    });
-
-    if (justCompleted) await this._publishCompleted(match);
-    return publicMatch(match);
+      const match = await this.asyncGameRepo.updateIfVersion(matchId, current.version, fields);
+      if (match) {
+        if (match.status === 'completed') await this._publishCompleted(match);
+        return publicMatch({ ...match, state: view });
+      }
+      if (attempt >= RESIGN_ATTEMPTS) {
+        throw new AsyncGameError('The match keeps changing; try again', 'STALE_STATE');
+      }
+    }
   }
 }

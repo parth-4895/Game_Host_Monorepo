@@ -30,13 +30,28 @@ export class StreamCommandConsumer {
   #loop = null;
   #lastClaimAt = 0;
 
-  constructor({ redis, reader, machineId, commandHandler, claimMinIdleMs = CLAIM_MIN_IDLE_MS, claimIntervalMs = CLAIM_INTERVAL_MS }) {
+  // defaults: the room commands of the main process. The game workers use it for the async
+  // commands: streams [gs:async], group async-workers, claimStream gs:async, consumerName per worker
+  constructor({
+    redis,
+    reader,
+    machineId,
+    commandHandler,
+    streams = [GameCommandStreams.shared, GameCommandStreams.machine(machineId)],
+    group = GameCommandStreams.consumerGroup,
+    consumerName = machineId,
+    claimStream = GameCommandStreams.shared,
+    claimMinIdleMs = CLAIM_MIN_IDLE_MS,
+    claimIntervalMs = CLAIM_INTERVAL_MS,
+  }) {
     this.redis = redis; // normal connection: GET / MULTI
     this.reader = reader; // dedicated connection for the blocking XREADGROUP
     this.machineId = machineId;
     this.commandHandler = commandHandler;
-    this.streams = [GameCommandStreams.shared, GameCommandStreams.machine(machineId)];
-    this.group = GameCommandStreams.consumerGroup;
+    this.streams = streams;
+    this.group = group;
+    this.consumerName = consumerName;
+    this.claimStream = claimStream;
     this.claimMinIdleMs = claimMinIdleMs;
     this.claimIntervalMs = claimIntervalMs;
   }
@@ -80,7 +95,7 @@ export class StreamCommandConsumer {
   // id "0" = own pending entries (no blocking), ">" = new entries
   async #drain(id, blockMs) {
     while (this.#running) {
-      const args = ["GROUP", this.group, this.machineId, "COUNT", BATCH];
+      const args = ["GROUP", this.group, this.consumerName, "COUNT", BATCH];
       if (blockMs) args.push("BLOCK", blockMs);
       const res = await this.reader.xreadgroup(
         ...args,
@@ -101,12 +116,12 @@ export class StreamCommandConsumer {
 
   // takes over shared-stream commands left pending by a consumer that stopped (runs them here)
   async claimAbandoned() {
-    const stream = GameCommandStreams.shared;
+    const stream = this.claimStream;
     let cursor = "0-0";
     let claimed = 0;
     do {
       const [next, list] = await this.redis.xautoclaim(
-        stream, this.group, this.machineId, this.claimMinIdleMs, cursor, "COUNT", BATCH,
+        stream, this.group, this.consumerName, this.claimMinIdleMs, cursor, "COUNT", BATCH,
       );
       for (const [entryId, fields] of list ?? []) {
         claimed++;
@@ -167,7 +182,9 @@ export class StreamCommandConsumer {
       // only the code goes back to the api
       const error = toAppError(err, Errors.COMMAND_FAILED, { command: cmd.command });
       log.fail(error, "command failed", { requestId: cmd.requestId, command: cmd.command, userId: cmd.userId }, error.status >= 500 ? "error" : "debug");
-      return { ...base, ok: false, error: { code: error.code }, finishedAt: Date.now() };
+      // only the code goes back, plus the game's own text for a rejected move (E3007)
+      const reason = error.code === Errors.INVALID_ACTION.code ? error.details?.reason : undefined;
+      return { ...base, ok: false, error: { code: error.code, ...(reason ? { reason } : {}) }, finishedAt: Date.now() };
     }
   }
 }

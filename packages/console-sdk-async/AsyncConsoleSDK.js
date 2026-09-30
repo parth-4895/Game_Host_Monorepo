@@ -97,18 +97,22 @@ export class AsyncConsoleSDK {
     return this.#send(AsyncCommand.LOAD_GAME_STATE, { matchId });
   }
 
-  /** → AsyncGameState for the new match. The creator moves first. */
-  createGame(opponentIds, initialState) {
-    return this.#send(AsyncCommand.CREATE_GAME, { opponentIds, initialState });
+  /**
+   * → AsyncGameState for the new match. The game's server plugin builds the initial state
+   * (from `settings`, optional) and decides who moves first (usually the creator).
+   */
+  createGame(opponentIds, settings) {
+    return this.#send(AsyncCommand.CREATE_GAME, { opponentIds, ...(settings ? { settings } : {}) });
   }
 
   /**
    * Submit a move made against `expectedVersion`. Rejects with code
-   * STALE_STATE if an opponent moved first — reload and try again.
-   * → AsyncGameState after the move
+   * STALE_STATE if an opponent moved first — reload and try again — NOT_YOUR_TURN, or
+   * INVALID_MOVE (the game's server rules refused it; the message says why).
+   * The game-server computes the new state: → AsyncGameState after the move
    */
-  submitMove(matchId, move, expectedVersion, nextState) {
-    return this.#send(AsyncCommand.SUBMIT_MOVE, { matchId, move, expectedVersion, nextState });
+  submitMove(matchId, move, expectedVersion) {
+    return this.#send(AsyncCommand.SUBMIT_MOVE, { matchId, move, expectedVersion });
   }
 
   /** → AsyncGameState after resigning */

@@ -215,6 +215,45 @@ It's controlled by **`packages/config/logging.json`** (or the file in `LOG_CONFI
 
 ---
 
+## 3.12 Async (turn-by-turn) matches
+
+Async games (manifest `executionModel: "async"`) run their rules on the game-server like every other game, but a match lasts hours or days, so it lives in **postgres, owned by the api**. The game-server keeps nothing between commands.
+
+```
+shell-async ──REST──▶ apps/api (AsyncGameService)
+                        1. login, game type + player count (games table), friends only
+                        2. loads the match (async_matches)
+                        3. XADD gs:async {command, userId, payload: {match, move, ...}}
+                                              │  consumer group async-workers
+                                              ▼
+                      game worker (any machine): StreamCommandConsumer -> AsyncCommandHandler
+                        -> AsyncMoveProcessor + the game's plugin:
+                           turn / version / payload checks, applyAction, checkWinCondition,
+                           getCurrentTurn (or seat order), getPlayerView
+                        <- result (fields to write, the player's view) on the api's reply stream
+                        4. UPDATE ... WHERE version = <the version the worker computed from>
+                           (+ the move log), in one transaction; 0 rows -> STALE_STATE
+                        5. match.completed when it ended (after the commit)
+shell-async ◀──────── the match with the player's view
+```
+
+| Command (`gs:async`) | Payload | Answer |
+|---|---|---|
+| `ASYNC_CREATE_MATCH` | `{gameId, playerIds, settings?}` | `{gameVersion, state, currentTurnUserId, view}` |
+| `ASYNC_APPLY_MOVE` | `{match, move, expectedVersion}` | `{fields, events, result, view}` |
+| `ASYNC_RESIGN` | `{match}` | `{fields \| null, result, view}` (the game's `onPlayerConnectionChange(..., "left")`, then its win check; else the last player standing wins) |
+| `ASYNC_VIEW` | `{match}` | `{view}` |
+
+- **Game code runs in the workers only**, like realtime games: they read `gs:async` (consumer group `async-workers`, one consumer per worker `<machine>:<worker>`, stalled entries claimed after 30s).
+- **Pinned version:** a match stays on the game version it was created with (`async_matches.game_version`, migration 016).
+- **Retries are safe:** the worker's step is pure and the api saves only with the version check, so a command that timed out (`REQUEST_TIMEOUT`, nothing saved) is simply sent again.
+- **Errors:** `E3011` over, `E3012` stale, `E3013` not your turn, `E3014` not a player, `E3006`/`E3007` bad or illegal move (with the game's reason), `E6013` not an async game (`E6014`: a room for an async game). The api turns them into the SDK codes (`INVALID_MOVE`, `STALE_STATE`, `NOT_YOUR_TURN`, `MATCH_NOT_FOUND`, ...).
+- **Clients send moves only.** `nextState` / `initialState` are gone from the async SDK; `createGame(opponentIds, settings?)`.
+- Example game: `games/async-tic-tac-toe` (its gameId must also be in the `games` table with `game_type = 'async'`).
+- Not built yet: turn timeouts / abandonment (`asyncConfig`, `async/TurnNotifier.js`, `async/AbandonmentHandler.js` are empty).
+
+---
+
 ## 4. Files
 
 `N` = new file, `R` = rewritten or filled in (was empty or broken), `M` = modified.
@@ -378,7 +417,7 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 
 ## 6. Built vs planned
 
-**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client) · multiplayer `session.events` + `match.completed` for the analytics / anomaly workers (`events/MatchEventReporter.js`) · `XAUTOCLAIM` of shared-stream commands left pending by a machine that stopped (idle 30s, checked every 10s).
+**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client) · multiplayer `session.events` + `match.completed` for the analytics / anomaly workers (`events/MatchEventReporter.js`) · `XAUTOCLAIM` of shared-stream commands left pending by a machine that stopped (idle 30s, checked every 10s). · async (turn-by-turn) game logic in the game workers over `gs:async`, the api keeping the matches in postgres (3.12).
 
 **Planned / not built yet**
 - Commands on a dead machine's own stream (`gs:commands:{machineId}`) stay pending: the rooms they are about died with it.

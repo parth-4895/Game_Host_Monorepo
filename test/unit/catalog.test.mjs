@@ -81,7 +81,9 @@ test("plugin contract: missing methods, wrong execution model, no onTick, no act
   refuse({ ...good, getExecutionModel: () => "sync_tick" }, schema, tttManifest);
   refuse({ ...good, getExecutionModel: () => "sync_tick" }, schema, { ...tttManifest, executionModel: "sync_tick" }); // no onTick
   refuse(good, undefined, tttManifest);
-  refuse({ ...good, getExecutionModel: () => "async" }, schema, { ...tttManifest, executionModel: "async" }); // not run by workers
+  refuse({ ...good, getExecutionModel: () => "singleplayer" }, schema, { ...tttManifest, executionModel: "singleplayer" }); // not run by workers
+  // async games run in the workers too (one command at a time from gs:async)
+  assert.doesNotThrow(() => v.validate({ ...good, getExecutionModel: () => "async" }, schema, { ...tttManifest, executionModel: "async" }));
 });
 
 test("the loader loads both example games and validates payloads with the game's schema", async () => {

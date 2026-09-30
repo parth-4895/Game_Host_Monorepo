@@ -1,0 +1,165 @@
+// async (turn-by-turn) matches: all the game logic, run in the game worker.
+//
+// The api owns the match (postgres) and sends it here with each command (async command stream,
+// AsyncCommandHandler.js); this class decides and answers, and keeps nothing: every call is a
+// pure step "match + command -> new fields", so a retried command is harmless and nothing needs
+// recovering after a restart. The api saves the answer only if the match did not change meanwhile.
+//
+// The game's plugin (manifest executionModel "async", game-plugin-sdk GamePluginContract):
+//   getInitialState(playerIds, settings)      the state a match starts from
+//   applyAction(state, { actionId, payload }, playerId) -> { newState, events }
+//                                             InvalidActionError for an illegal move
+//   checkWinCondition(state)                  { ended, result: { winnerId, reason, scores } }
+//   getPlayerView(state, playerId)            what one player may see (hidden hands, ...)
+//   onPlayerConnectionChange(state, id, "left") -> { newState } | null   (on resign, optional)
+//   getCurrentTurn(state) -> userId           optional: whose turn it is; default: seat order
+// The move payload is checked against the game's exported actionSchema first.
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+import { applyResign, nextTurn } from "./asyncRules.js";
+
+const log = getLogger("async");
+
+export class AsyncMoveProcessor {
+  constructor({ gameLoader }) {
+    this.gameLoader = gameLoader;
+  }
+
+  // -> { version, manifest, plugin, validatePayload }; version null = the latest
+  async #game(gameId, version = null) {
+    const game = await this.gameLoader.get(gameId, version ?? undefined);
+    if (game.manifest.executionModel !== "async") {
+      throw new AppError(Errors.GAME_NOT_ASYNC, { gameId, executionModel: game.manifest.executionModel });
+    }
+    return game;
+  }
+
+  // plugin code is the game's: anything but an InvalidActionError is a bug of the game
+  #call(ctx, fn) {
+    try {
+      return fn();
+    } catch (err) {
+      if (err?.name === "InvalidActionError") throw new AppError(Errors.INVALID_ACTION, { ...ctx, reason: err.message });
+      throw new AppError(Errors.GAME_ERROR, ctx, err);
+    }
+  }
+
+  #turnAfter(plugin, state, match, userId, resignedIds) {
+    const byGame = typeof plugin.getCurrentTurn === "function" ? plugin.getCurrentTurn(state) : undefined;
+    return byGame ?? nextTurn(match.playerIds, resignedIds, userId);
+  }
+
+  #view(plugin, state, userId, ctx) {
+    return this.#call(ctx, () => plugin.getPlayerView(state, userId));
+  }
+
+  #assertPlayer(match, userId) {
+    if (!match.playerIds.includes(userId)) {
+      throw new AppError(Errors.ASYNC_NOT_A_PLAYER, { matchId: match.matchId, userId });
+    }
+  }
+
+  /**
+   * A new match; seat order is playerIds (the creator first).
+   * → { gameVersion, state, currentTurnUserId, view }
+   */
+  async createMatch({ userId, gameId, playerIds, settings = {} }) {
+    const { version, manifest, plugin } = await this.#game(gameId);
+    const { minPlayers, maxPlayers } = manifest.playerConfig;
+    if (playerIds.length < minPlayers || playerIds.length > maxPlayers) {
+      throw new AppError(Errors.PLAYER_LIMITS_INVALID, {
+        gameId, players: playerIds.length, allowed: `${minPlayers}-${maxPlayers}`,
+      });
+    }
+    const ctx = { gameId, version, step: "getInitialState" };
+    const state = this.#call(ctx, () => plugin.getInitialState(playerIds, settings));
+    const currentTurnUserId =
+      (typeof plugin.getCurrentTurn === "function" ? plugin.getCurrentTurn(state) : undefined) ?? playerIds[0];
+    log.debug({ gameId, version, players: playerIds.length }, "async match created");
+    return { gameVersion: version, state, currentTurnUserId, view: this.#view(plugin, state, userId, ctx) };
+  }
+
+  /**
+   * One move of the player whose turn it is, made against match.version.
+   * → { fields, events, result, view }   fields: what the api writes back (version + 1)
+   */
+  async applyMove({ userId, match, move, expectedVersion }) {
+    this.#assertPlayer(match, userId);
+    if (match.resignedIds.includes(userId)) {
+      throw new AppError(Errors.ASYNC_NOT_A_PLAYER, { matchId: match.matchId, userId, resigned: true });
+    }
+    if (match.status !== "active") throw new AppError(Errors.ASYNC_MATCH_OVER, { matchId: match.matchId });
+    if (match.version !== expectedVersion) {
+      throw new AppError(Errors.ASYNC_STALE_STATE, { matchId: match.matchId, version: match.version, expectedVersion });
+    }
+    if (match.currentTurnUserId !== userId) {
+      throw new AppError(Errors.ASYNC_NOT_YOUR_TURN, { matchId: match.matchId, userId, turn: match.currentTurnUserId });
+    }
+
+    const { version, plugin, validatePayload } = await this.#game(match.gameId, match.gameVersion);
+    const check = validatePayload(move);
+    if (!check.valid) {
+      throw new AppError(Errors.INVALID_ACTION_PAYLOAD, { matchId: match.matchId, issues: check.error });
+    }
+
+    const ctx = { matchId: match.matchId, gameId: match.gameId, version, userId };
+    const action = { actionId: `${match.matchId}:${match.version + 1}`, payload: check.data };
+    const { newState, events = [] } = this.#call({ ...ctx, step: "applyAction" }, () => plugin.applyAction(match.state, action, userId));
+    const win = this.#call({ ...ctx, step: "checkWinCondition" }, () => plugin.checkWinCondition(newState));
+
+    const fields = {
+      status: win.ended ? "completed" : "active",
+      resignedIds: match.resignedIds,
+      winnerIds: win.ended ? (win.result?.winnerId ? [win.result.winnerId] : []) : match.winnerIds,
+      currentTurnUserId: win.ended ? null : this.#turnAfter(plugin, newState, match, userId, match.resignedIds),
+      state: newState,
+      version: match.version + 1,
+      moveCount: match.moveCount + 1,
+    };
+    return {
+      fields,
+      events,
+      result: win.ended ? win.result ?? null : null,
+      view: this.#view(plugin, newState, userId, ctx),
+    };
+  }
+
+  /**
+   * The player leaves the match. The game may update its state (onPlayerConnectionChange "left")
+   * and decide the result; otherwise the last player standing wins.
+   * → { fields | null (nothing changes: already over or resigned), result, view }
+   */
+  async resign({ userId, match }) {
+    this.#assertPlayer(match, userId);
+    const { version, plugin } = await this.#game(match.gameId, match.gameVersion);
+    const ctx = { matchId: match.matchId, gameId: match.gameId, version, userId };
+    if (match.status !== "active" || match.resignedIds.includes(userId)) {
+      return { fields: null, result: null, view: this.#view(plugin, match.state, userId, ctx) };
+    }
+
+    const platform = applyResign(match, userId);
+    const changed =
+      typeof plugin.onPlayerConnectionChange === "function"
+        ? this.#call({ ...ctx, step: "onPlayerConnectionChange" }, () => plugin.onPlayerConnectionChange(match.state, userId, "left"))
+        : null;
+    const state = changed?.newState ?? match.state;
+    const win = this.#call({ ...ctx, step: "checkWinCondition" }, () => plugin.checkWinCondition(state));
+
+    const fields = win.ended
+      ? { ...platform, state, status: "completed", currentTurnUserId: null, winnerIds: win.result?.winnerId ? [win.result.winnerId] : [] }
+      : {
+          ...platform,
+          state,
+          currentTurnUserId:
+            platform.status === "completed" ? null : this.#turnAfter(plugin, state, match, userId, platform.resignedIds),
+        };
+    return { fields, result: win.ended ? win.result ?? null : null, view: this.#view(plugin, state, userId, ctx) };
+  }
+
+  /** What one player may see of the match state. → { view } */
+  async view({ userId, match }) {
+    this.#assertPlayer(match, userId);
+    const { version, plugin } = await this.#game(match.gameId, match.gameVersion);
+    return { view: this.#view(plugin, match.state, userId, { matchId: match.matchId, version, userId }) };
+  }
+}
