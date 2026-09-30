@@ -256,6 +256,22 @@ shell-async ◀──────── the match with the player's view
 
 ---
 
+## 3.13 Turn clock (sync_state games)
+
+A `sync_state` game whose manifest has `turnConfig` and whose plugin has `getCurrentTurn(state)` gets a clock in the worker (`turn/TurnTimer.js`, `RoomRuntime.turnTimeout`, `GameWorker`). Every committed state change starts it again for whoever is on turn; after `turnTimeOutSeconds`:
+
+| `turnTimeOutAction` | What happens |
+|---|---|
+| `skip` | the game's `onTurnTimeout(state, playerId, "skip", warnings)` (eg. tic-tac-toe passes the turn) |
+| `forefit` (schema spelling) | the player is out: `onPlayerConnectionChange(state, playerId, "left")`, their later actions are refused (`E3004`); a win ends the match as `forfeit` |
+| `afk_warning` | `onTurnTimeout(..., "afk_warning", warnings)`; after `afkWarningBeforeForeFit` (default 2) missed turns in a row, a forfeit. Playing resets the count |
+
+- A timeout that changes the state is published like a move, with `TURN_TIMEOUT {playerId, action, warnings}` first in its events. One that changes nothing restarts the clock for the same player.
+- The game decides what a timeout means; without `onTurnTimeout`, `skip` / `afk_warning` change nothing.
+- After a worker restart the clock starts fresh (the downtime is not charged to the player). A soft ghost does not pause it.
+
+---
+
 ## 4. Files
 
 `N` = new file, `R` = rewritten or filled in (was empty or broken), `M` = modified.
@@ -419,14 +435,14 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 
 ## 6. Built vs planned
 
-**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client) · multiplayer `session.events` + `match.completed` for the analytics / anomaly workers (`events/MatchEventReporter.js`) · `XAUTOCLAIM` of shared-stream commands left pending by a machine that stopped (idle 30s, checked every 10s). · async (turn-by-turn) game logic in the game workers over `gs:async`, the api keeping the matches in postgres (3.12).
+**Built:** WS connection path · ticket and resume auth · room manager with Redis write-through · main↔worker Redis pub/sub bus · worker process + game loader + catalog · matches (start, actions, per-player views, win/draw/forfeit, tick games) · WebSocket command allowlist · API↔game-server Redis Streams (create/leave/kick/delete, deferred results, idempotency, crash safety) · heartbeat + soft/hard ghost + reconnect · leaving a match · worker crash recovery (snapshots, restore, `LOADING`/`LOADED`) · central error catalog (codes only to clients) · Pino logging with a live on/off switch file · switchable WebRTC DataChannel transport (server + shell client) · multiplayer `session.events` + `match.completed` for the analytics / anomaly workers (`events/MatchEventReporter.js`) · `XAUTOCLAIM` of shared-stream commands left pending by a machine that stopped (idle 30s, checked every 10s). · async (turn-by-turn) game logic in the game workers over `gs:async`, the api keeping the matches in postgres (3.12) · turn clock for sync_state games (3.13).
 
 **Planned / not built yet**
 - Commands on a dead machine's own stream (`gs:commands:{machineId}`) stay pending: the rooms they are about died with it.
 - More than one worker: room placement (`RoomScheduler`/`HandleWorker.assignWorker`), load-based assignment, and room migration on tick-budget overruns.
 - A `CLIENT_SUSPENDED` signal (app backgrounded) as a soft-ghost trigger. It needs adding to the shared command schemas.
 - Host hand-over when the host leaves a waiting room (right now the room closes).
-- Matchmaking / public rooms (`matchmaking/*` is empty) and turn timers (`turn/*` is empty).
+- Game-server side matchmaking (`matchmaking/*` is empty): public matchmaking is built in the api instead (a queue per game, `/api/matchmaking`, docs/SHELL_HOST.md).
 - Main-process restart recovery: rooms, ghost timers and tokens are in main's memory.
 - Isolating game code (`isolated-vm` or per-game workers) before third-party games.
 - The rest of the api (`InviteService`, `CircleService`, `UserService`, `EnergyService`, users route, `bootStrap.js`) and the postgres repos still use their own errors / `console` - move them to the catalog and logger next.

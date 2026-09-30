@@ -1,4 +1,5 @@
 import { Errors } from "@game-portal/errors";
+import { timeoutStep, turnClockOf } from "../turn/TurnTimer.js";
 
 // the running game of one room inside the worker
 // owns the game state, its version counter and the per player sequence numbers
@@ -17,6 +18,12 @@ export class RoomRuntime {
     this.lastTickAt = Date.now();
     this.lastSnapshotAt = 0;
     this.tickTimer = null;
+    // turn clock (sync_state games that expose getCurrentTurn, see turn/TurnTimer.js)
+    this.turnClock = turnClockOf(game.manifest, game.plugin);
+    this.afkWarnings = { ...snapshot?.afkWarnings }; // missed turns in a row per player
+    this.turn = null; // { playerId, stateVersion, startedAt }: started fresh, also after a restore
+    this.turnTimer = null; // run by the worker
+    this.#startTurn();
   }
 
   // everything needed to continue the match on a restarted worker
@@ -31,6 +38,7 @@ export class RoomRuntime {
       stateVersion: this.stateVersion,
       lastSeqByPlayer: this.lastSeqByPlayer,
       playerStatus: this.playerStatus,
+      afkWarnings: this.afkWarnings,
       savedAt: Date.now(),
     };
   }
@@ -74,7 +82,37 @@ export class RoomRuntime {
       throw err;
     }
 
+    this.afkWarnings[userId] = 0; // played: the missed turns in a row start over
     return { accepted: true, sequence, ...this.#commit(outcome) };
+  }
+
+  /**
+   * The player on turn ran out of time (the worker's clock for this.turn).
+   * → { stateVersion, views, events, win, action } when the game state changed (events start
+   *   with TURN_TIMEOUT), or null (nothing changed; the clock starts again for the same player)
+   * throws only when the plugin itself breaks
+   */
+  turnTimeout() {
+    const turn = this.turn;
+    if (!turn) return null;
+    const { playerId } = turn;
+    const step = timeoutStep(this.turnClock, this.afkWarnings[playerId] ?? 0);
+    this.afkWarnings[playerId] = step.warnings;
+
+    let outcome;
+    if (step.action === "forfeit") {
+      this.playerStatus[playerId] = "left";
+      outcome = this.game.plugin.onPlayerConnectionChange?.(this.state, playerId, "left");
+    } else {
+      outcome = this.game.plugin.onTurnTimeout?.(this.state, playerId, step.action, step.warnings);
+    }
+    if (!outcome) {
+      this.turn = { ...turn, startedAt: Date.now() };
+      return null;
+    }
+    const committed = this.#commit(outcome);
+    const event = { type: "TURN_TIMEOUT", data: { playerId, action: step.action, warnings: step.warnings } };
+    return { ...committed, events: [event, ...committed.events], action: step.action };
   }
 
   // only for sync_tick games -> { stateVersion, views, events, win }
@@ -108,10 +146,19 @@ export class RoomRuntime {
     );
   }
 
+  // every state change starts the clock again for whoever is on turn now
+  #startTurn() {
+    if (!this.turnClock) return;
+    const playerId = this.game.plugin.getCurrentTurn(this.state) ?? null;
+    const onTurn = playerId && this.playerIds.includes(playerId) && this.playerStatus[playerId] !== "left";
+    this.turn = onTurn ? { playerId, stateVersion: this.stateVersion, startedAt: Date.now() } : null;
+  }
+
   // version and views are captured right away so a later tick cannot change what is published
   #commit({ newState, events = [] }) {
     this.state = newState;
     this.stateVersion++;
+    this.#startTurn();
     return {
       stateVersion: this.stateVersion,
       views: this.views(),
