@@ -1,61 +1,12 @@
-import axios from "axios";
-import { sessions } from "../session/sessionStore";
-import { ResponseSchemas } from "../../../../packages/shared/schema";
-import { postToFrame } from "../utils/postToFrame";
+import { ResponseSchemas } from "@console/sdk-shared";
+import { runRestCommand } from "@console/shell-core";
+import { api } from "../api/clients.js";
 
-export default async function getLobbyStateHandler(frameId, args, origin, nonce) {
-  const session = sessions.get(frameId);
-
-  if (!session) {
-    console.log("No session found for frameId " + frameId);
-    return;
-  }
-
-  try {
-    const response = await axios.get(process.env.BACKEND_URL + `/api/lobbies/${session.clientId}/getState`); //Here we can use the client id as a url parameter or we can also pass it to the backend normally like we do so. What should we do?
-
-    const validatedResponse = ResponseSchemas["GET_LOBBY_STATE"].safeParse(response.data);
-
-    if(!validatedResponse.success){
-      return postToFrame(session.iframeWindow,{
-        cmd:"GET_LOBBY_STATE",
-        nonce,
-        data:null,
-        error:{
-          code: 'INVALID_SCHEMA',
-          message: 'Unexpected server response shape',
-          category: 'PROTOCOL',
-          retryable: false
-        }
-      }, origin);
-    }
-
-    postToFrame(session.iframeWindow,{
-      cmd: "GET_LOBBY_STATE",
-      nonce,
-      data: validatedResponse.data,
-      error:null
-    }, origin);
-
-
-  } catch (error) {
-    const isNetworkError= !error.response;
-
-    postToFrame(session.iframeWindow,{
-      cmd:"GET_LOBBY_STATE",
-      nonce,
-      data:null,
-      error: {
-        code: isNetworkError ? 'SHELL_TIMEOUT' : 'SESSION_EXPIRED',
-        message: error.message,
-        category: isNetworkError ? 'NETWORK' : 'APPLICATION',
-        retryable: isNetworkError
-      }
-    }, origin);
-  }
-
-  
+// Endpoint per 1.HandlerPlan.md; the API doesn't serve lobbies yet.
+export default function getLobbyStateHandler({ frameId, session, nonce, cmd }) {
+  return runRestCommand({
+    frameId, cmd, nonce,
+    schema: ResponseSchemas.GET_LOBBY_STATE,
+    request: () => api.get(`/api/lobbies/${encodeURIComponent(session.gameId)}/state`),
+  });
 }
-
-
-

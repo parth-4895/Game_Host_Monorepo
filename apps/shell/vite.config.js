@@ -13,6 +13,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // Served under apps/web's origin at /play/ so it shares web's Supabase
+    // session (localStorage is per origin): no token ever changes hands.
+    // In dev, web's Vite server proxies /play/ to this server on 5174.
+    base: '/play/',
+    server: { port: 5174, strictPort: true },
     define: {
       'process.env': processEnv,
       'process': { env: processEnv }

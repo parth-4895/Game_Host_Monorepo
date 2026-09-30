@@ -10,11 +10,18 @@ const config = {
   SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY,
   DATABASE_URL: env.DATABASE_URL,
   REDIS_URL: env.REDIS_URL,
-  NODE_ENV: "DEVELOPMENT",
-  PORT: 3000,
+  NODE_ENV: env.NODE_ENV,
+  PORT: env.API_PORT,
+  CORS_ORIGINS: env.CORS_ORIGINS,
+  TRUST_PROXY: env.NODE_ENV === "PRODUCTION" ? 1 : false,
 };
 
-console.log(config);
+// Never log the secrets themselves.
+console.log("[api] config:", {
+  NODE_ENV: config.NODE_ENV,
+  PORT: config.PORT,
+  CORS_ORIGINS: config.CORS_ORIGINS,
+});
 
 async function main() {
   let deps = await bootStrap(config);

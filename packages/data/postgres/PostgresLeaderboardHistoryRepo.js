@@ -2,11 +2,30 @@
 
 import { LeaderboardRepository } from '../interfaces/LeaderboardRepository.js';
 
-class PostgresLeaderboardRepo extends LeaderboardRepository {
+export class PostgresLeaderboardRepo extends LeaderboardRepository {
   constructor(pool, redis) {
     super();
     this.pool = pool;
     this.redis = redis;
+  }
+
+  _key(gameId, type) {
+    return `lb:${gameId}:${type}`;
+  }
+
+  /**
+   * Make sure the Redis sorted set for a board exists before reading it or
+   * adding to it. A missing key (cold start, eviction, Redis restart) is
+   * rebuilt from Postgres — otherwise reads would show an empty board and a
+   * ZADD would create a partial set containing only one player.
+   */
+  async _ensureCache(gameId, type) {
+    try {
+      if (await this.redis.exists(this._key(gameId, type))) return;
+      await this.rebuildCache(gameId, type);
+    } catch (err) {
+      console.warn(`[PostgresLeaderboardRepo] cache warm failed for ${gameId}:${type}`, err);
+    }
   }
 
   async returnMaxLimit(){
@@ -61,10 +80,16 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
     const storedScore = result.rows[0].score;
     const scoreImproved = storedScore === value;  // means insert or actual improvement
 
-    // Update Redis cache only if the personal best really changed
+    // Update Redis cache only if the personal best really changed.
+    // If the board isn't cached yet, a rebuild (which already includes this
+    // row) replaces the ZADD so we never create a one-player partial set.
     if (scoreImproved) {
       try {
-        await this.redis.zadd(`lb:${gameId}:${type}`, redisScore, userId);
+        if (await this.redis.exists(this._key(gameId, type))) {
+          await this.redis.zadd(this._key(gameId, type), redisScore, userId);
+        } else {
+          await this.rebuildCache(gameId, type);
+        }
       } catch (err) {
         // Redis failure is non‑fatal; the score is safely in Postgres
         console.warn(`Redis leaderboard update failed for ${userId} in ${gameId}:${type}`, err);
@@ -79,6 +104,7 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   //     Ranks are 1‑based global positions
   // ──────────────────────────────────────────────
   async getGlobal(gameId, type, limit = 20, offset = 0) {
+    await this._ensureCache(gameId, type);
     const key = `lb:${gameId}:${type}`;
     // Highest score = best; for time we already stored negative values
     const userIds = await this.redis.zrevrange(key, offset, offset + limit - 1);
@@ -121,6 +147,7 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   // ──────────────────────────────────────────────
   async getFriendRanking(gameId, type, friendUserIds) {
     if (friendUserIds.length === 0) return [];
+    await this._ensureCache(gameId, type);
 
     const key = `lb:${gameId}:${type}`;
     // Fetch all friends' scores from Redis in one round‑trip
@@ -182,6 +209,7 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   //  4. Global rank of a single user
   // ──────────────────────────────────────────────
   async getUserRank(userId, gameId, type) {
+    await this._ensureCache(gameId, type);
     const key = `lb:${gameId}:${type}`;
     // ZREVRANK: highest score → rank 0 (so add 1)
     const rank = await this.redis.zrevrank(key, userId);
@@ -224,7 +252,67 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   }
 
   // ──────────────────────────────────────────────
-  //  7. Optional helper: rebuild cache from Postgres
+  //  7. Undo a flagged personal best (anomaly-worker)
+  // ──────────────────────────────────────────────
+  /**
+   * If the stored best is still exactly `flaggedValue`, replace it with
+   * `replacement` ({ value, metadata, submittedAt } from the submissions
+   * log) or delete the row when there's nothing to fall back to. If the
+   * stored best is something else (a later legit score beat it, or it was
+   * already reverted) nothing changes.
+   *
+   * Runs on the caller's transaction client; call syncCacheEntry after commit.
+   * @returns {Promise<{ changed: boolean }>}
+   */
+  async revertBestIfMatches(userId, gameId, type, flaggedValue, replacement, db = this.pool) {
+    const { rows } = await db.query(
+      `SELECT score FROM leaderboard_scores
+       WHERE user_id = $1 AND game_id = $2 AND leaderboard_type = $3
+       FOR UPDATE`,
+      [userId, gameId, type]
+    );
+    if (rows.length === 0 || rows[0].score !== flaggedValue) return { changed: false };
+
+    if (replacement) {
+      await db.query(
+        `UPDATE leaderboard_scores
+         SET score = $4, metadata = $5, played_at = $6, updated_at = NOW()
+         WHERE user_id = $1 AND game_id = $2 AND leaderboard_type = $3`,
+        [userId, gameId, type, replacement.value, JSON.stringify(replacement.metadata ?? {}), replacement.submittedAt]
+      );
+    } else {
+      await db.query(
+        `DELETE FROM leaderboard_scores
+         WHERE user_id = $1 AND game_id = $2 AND leaderboard_type = $3`,
+        [userId, gameId, type]
+      );
+    }
+    return { changed: true };
+  }
+
+  /**
+   * Copy one user's current Postgres best into the Redis board (or remove
+   * them if they have none). Reads Postgres every time, so calling it again
+   * after a crash is always safe. A board that isn't cached is left alone;
+   * the next read rebuilds it from Postgres anyway.
+   */
+  async syncCacheEntry(userId, gameId, type) {
+    const key = this._key(gameId, type);
+    try {
+      if (!(await this.redis.exists(key))) return;
+      const best = await this.getUserBest(userId, gameId, type);
+      if (!best) {
+        await this.redis.zrem(key, userId);
+      } else {
+        await this.redis.zadd(key, type === 'time' ? -best.value : best.value, userId);
+      }
+    } catch (err) {
+      console.warn(`[PostgresLeaderboardRepo] cache sync failed for ${userId} in ${gameId}:${type}`, err);
+    }
+  }
+
+  // ──────────────────────────────────────────────
+  //  8. Optional helper: rebuild cache from Postgres
   // ──────────────────────────────────────────────
   async rebuildCache(gameId, type) {
     const lowerIsBetter = (type === 'time');
@@ -246,4 +334,3 @@ class PostgresLeaderboardRepo extends LeaderboardRepository {
   }
 }
 
-module.exports = PostgresLeaderboardRepo;

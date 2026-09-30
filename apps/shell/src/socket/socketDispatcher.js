@@ -1,5 +1,5 @@
-import { postToFrame } from "../utils/postToFrame";
-import { Opcode } from "@console/sdk-Shared";
+import { emitToFrame } from "@console/shell-core";
+import { Phase } from "../session/sessionStore.js";
 
 const ShellScopedEvents = new Set([
   "LOBBY_JOINED",
@@ -19,7 +19,7 @@ const ShellScopedEvents = new Set([
 
 const InternalMessageTypes = new Set(["RECONNECTING", "DISCONNECTED"]);
 
-class socketDispatcher {
+class SocketDispatcher {
   constructor({ sessionStore, onShellEvent }) {
     if (typeof onShellEvent !== "function") {
       throw new Error("[socketdispatcher]: onshellevnet should be an function"); // we are throwing error we have to see where we are handling them
@@ -31,7 +31,7 @@ class socketDispatcher {
     this.onShellEvent = onShellEvent;
   }
 
-  dipatch(message) {
+  dispatch(message) {
     if (!message || typeof message !== "object") {
       console.error("[socketDispatcher]: recived non object  messages ");
       return;
@@ -66,14 +66,14 @@ class socketDispatcher {
       console.error("[socketDispatcher]: invalid internal message ");
       return;
     }
-    this.onShellEvent({ type: type, data: data });
+    this.onShellEvent(type, data);
     this.#relayToIframe({ type: type, data: data }); // for custom reconnect and disconnect
   }
 
   #handleMatchJoined(message) {
     const { data } = message;
     if (data?.roomCode) {
-      this.sessionStore.updatePhaseByMatchId(data.roomCode, "in_match");
+      this.sessionStore.updatePhaseByRoomCode(data.roomCode, Phase.IN_MATCH);
     }
     this.onShellEvent("MATCH_JOINED", data);
     this.#relayToIframe(message);
@@ -92,17 +92,14 @@ class socketDispatcher {
       sessions = this.sessionStore.getAll();
     }
 
-    const payload = { type, data };
     for (const session of sessions) {
-      if (session.iframeWindow) {
-        postToFrame(session.iframeWindow, payload);
-      }
+      emitToFrame(session.frameId, type, data);
     }
   }
   #isShellScopedEvent(type) {
-    return SHELL_SCOPED_EVENTS.has(type);
+    return ShellScopedEvents.has(type);
   }
 
 }
 
-export {socketDispatcher}
+export { SocketDispatcher };

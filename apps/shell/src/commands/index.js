@@ -18,7 +18,12 @@ import sendActionHandler from "./sendActionHandler.js";
 import showAdBreakHandler from "./showAdBreakHandler.js";
 import closeAdHandler from "./closeAdHandler.js";
 import purchaseItemHandler from "./purchaseItemHandler.js";
+import sendInviteHandler from "./sendInviteHandler.js";
+import startSessionHandler from "./startSessionHandler.js";
+import endSessionHandler from "./endSessionHandler.js";
 
+// Every handler receives { frameId, session, args, nonce, cmd } with args
+// already validated against CommandSchemas[cmd], and must reply exactly once.
 export const commandRegistry = {
   GET_USER: getUserHandler,
   ENERGY_STATUS: energyStatusHandler,
@@ -40,4 +45,7 @@ export const commandRegistry = {
   SHOW_AD_BREAK: showAdBreakHandler,
   CLOSE_AD: closeAdHandler,
   PURCHASE_ITEM: purchaseItemHandler,
+  SEND_INVITE: sendInviteHandler,
+  START_SESSION: startSessionHandler,
+  END_SESSION: endSessionHandler,
 };

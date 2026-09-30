@@ -1,5 +1,13 @@
 // apps/api/src/bootStrap.js
-import { SupabaseAuthAdapter } from '@game-portal/data';
+import {
+  SupabaseAuthAdapter,
+  StreamPublisher,
+  PostgresPlatformScoreRepo,
+  PostgresStreakRepo,
+  PostgresScoreSubmissionRepo,
+  PostgresAnomalyFlagRepo,
+  PostgresAsyncGameStateRepo,
+} from '@game-portal/data';
 import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
 import Redis from 'ioredis';
@@ -11,6 +19,7 @@ import { PostgresFriendGraphRepo } from '@game-portal/data/postgres/PostgresFrie
 import { PostgresUserRepo } from '@game-portal/data/postgres/PostgresUserRepo.js';
 import { RedisRoomManager } from '@game-portal/data/redis/RedisRoomManager.js';
 import { PostgresGameRepo } from '@game-portal/data/postgres/PostgresGameRepo.js';
+import { PostgresLeaderboardRepo } from '@game-portal/data/postgres/PostgresLeaderboardHistoryRepo.js';
 
 // Services
 import { UserService } from './services/UserService.js';
@@ -18,6 +27,11 @@ import { EnergyService } from './services/EnergyService.js';
 import { InviteService } from './services/InviteService.js';
 import { CircleService } from './services/CircleService.js';
 import { GameService } from './services/GameService.js';
+import { FriendService } from './services/FriendService.js';
+import { LeaderBoardService } from './services/LeaderboardService.js';
+import { PlatformScoreService } from './services/PlatformScoreService.js';
+import { ScoreService } from './services/ScoreService.js';
+import { AsyncGameService } from './services/AsyncGameService.js';
 
 const { Pool } = pg;
 
@@ -57,6 +71,16 @@ export async function bootStrap(config) {
   const userRepo        = new PostgresUserRepo(pool, redis);
   const roomStateRepo   = new RedisRoomManager(redis);
   const gameRepo        = new PostgresGameRepo(pool, redis);
+  const leaderboardRepo = new PostgresLeaderboardRepo(pool, redis);
+  const platformScoreRepo   = new PostgresPlatformScoreRepo(pool, redis);
+  const streakRepo          = new PostgresStreakRepo(pool);
+  const scoreSubmissionRepo = new PostgresScoreSubmissionRepo(pool);
+  const anomalyFlagRepo     = new PostgresAnomalyFlagRepo(pool);
+  const asyncGameRepo       = new PostgresAsyncGameStateRepo(pool);
+
+  // Finished async matches go to the same match.completed stream the
+  // game-server writes, so the analytics-worker scores them too.
+  const publisher = new StreamPublisher(redis);
 
   // ── Services ───────────────────────────────────────────────────────────────
   const userService    = new UserService({ userRepo });
@@ -73,6 +97,22 @@ export async function bootStrap(config) {
     userService,
   });
   const gameService    = new GameService({ gameRepo });
+  const friendService  = new FriendService({ friendGraphRepo, userService });
+  const leaderboardService = new LeaderBoardService({
+    leaderboardRepo,
+    userService,
+    gameService,
+    friendService,
+  });
+  const platformScoreService = new PlatformScoreService({ platformScoreRepo, userRepo });
+  const scoreService = new ScoreService({ streakRepo, scoreSubmissionRepo, anomalyFlagRepo, gameService });
+  const asyncGameService = new AsyncGameService({
+    pool,
+    asyncGameRepo,
+    gameService,
+    friendService,
+    publisher,
+  });
 
   // ── Return dep container ───────────────────────────────────────────────────
   return {
@@ -81,10 +121,16 @@ export async function bootStrap(config) {
     supabasePublic,
     pool,
     redis,
+    userRepo,
     userService,
     energyService,
     inviteService,
     circleService,
     gameService,
+    friendService,
+    leaderboardService,
+    platformScoreService,
+    scoreService,
+    asyncGameService,
   };
 }

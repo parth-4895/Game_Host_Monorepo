@@ -4,9 +4,19 @@ import { usersRoutes } from './routes/users.js';
 import { createInviteRouter } from './routes/invites.js';
 import { createCircleRouter } from './routes/circles.js';
 import { createGameRouter } from './routes/games.js';
+import { friendsRoutes } from './routes/friends.js';
+import { createLeaderboardRouter } from './routes/leaderboard.js';
+import { createPlatformScoreRouter } from './routes/platform-score.js';
+import { createScoresRouter } from './routes/scores.js';
+import { createAsyncGamesRouter } from './routes/async-games.js';
+import { rateLimit } from './middleware/rateLimit.js';
 
 export function mountRoutes(app, deps) {
-  const { authMiddleware, userService, energyService } = deps;
+  const { authMiddleware, userService, energyService, redis } = deps;
+
+  // Per-IP ceilings, checked before auth. Login/signup get a much lower one.
+  app.use('/api/auth', rateLimit(redis, { name: 'auth', limit: 20, windowSec: 60 }));
+  app.use('/api', rateLimit(redis, { name: 'api', limit: 600, windowSec: 60 }));
 
   // ── Dev-only routes (not in PRODUCTION) ───────────────────────────────────
   if (deps.NODE_ENV !== 'PRODUCTION') {
@@ -22,5 +32,13 @@ export function mountRoutes(app, deps) {
   app.use('/api/circles', createCircleRouter({ authMiddleware, circleService: deps.circleService }));
 
   app.use('/api/games', createGameRouter({ authMiddleware, gameService: deps.gameService, NODE_ENV: deps.NODE_ENV }));
-  // app.use('/api/friends', friendRoutes({ authMiddleware, friendGraphRepo }));
+  app.use('/api/friends', friendsRoutes({ authMiddleware, friendService: deps.friendService }));
+
+  app.use('/api/leaderboard', createLeaderboardRouter({ authMiddleware, leaderboardService: deps.leaderboardService }));
+
+  app.use('/api/platform-score', createPlatformScoreRouter({ authMiddleware, platformScoreService: deps.platformScoreService }));
+
+  app.use('/api/scores', createScoresRouter({ authMiddleware, scoreService: deps.scoreService, NODE_ENV: deps.NODE_ENV }));
+
+  app.use('/api/async-games', createAsyncGamesRouter({ authMiddleware, asyncGameService: deps.asyncGameService, redis }));
 }

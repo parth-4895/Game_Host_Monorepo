@@ -1,9 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-import dotenv from "dotenv";
-
-export function authController({ supabasePublic, supabaseAdmin }) {
-  console.log("supabasePublic:", supabasePublic);
-  console.log("supabaseAdmin:", supabaseAdmin);
+export function authController({ supabasePublic, supabaseAdmin, userRepo }) {
   async function login(req, res) {
     const { email, password } = req.body;
     const { data, error } = await supabasePublic.auth.signInWithPassword({
@@ -27,24 +22,41 @@ export function authController({ supabasePublic, supabaseAdmin }) {
     res.json({ message: "loggin successfull", user: data.user });
   }
 
+  // Creates the Supabase auth user AND the matching users row (same id), so the
+  // account works with every /api endpoint immediately.
   async function signup(req, res) {
-    const { email, password } = req.body;
-    const { data, error } = await supabaseAdmin.auth.createClient(
-      email,
-      password,
-      (email_confirm = true),
-    );
-
-    if (error) {
-      return res.status(401).json({ error: error.message });
+    const { email, password, username, displayName } = req.body;
+    if (!email || !password || !username) {
+      return res.status(400).json({ error: "email, password and username are required" });
     }
 
-    res.json({ user: data.user });
+    const { data, error } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (error) {
+      return res.status(400).json({ error: error.message });
+    }
+
+    try {
+      const profile = await userRepo.createFromOAuth({
+        id: data.user.id,
+        email,
+        username,
+        displayName: displayName ?? username,
+      });
+      return res.status(201).json({ user: data.user, profile });
+    } catch (err) {
+      // Don't leave an auth user with no profile behind.
+      await supabaseAdmin.auth.admin.deleteUser(data.user.id).catch(() => {});
+      const status = err.name === "UserRepoConflictError" ? 409 : 500;
+      return res.status(status).json({ error: err.message });
+    }
   }
 
   async function verify(req, res) {
-    let token = req.cookies.access_token;
-    console.log(token);
+    const token = req.cookies.access_token;
     const {
       data: { user },
       error,

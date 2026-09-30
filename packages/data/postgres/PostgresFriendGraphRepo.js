@@ -22,6 +22,19 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
     }
   }
 
+  /**
+   * Drop both users' cached friend sets. We invalidate rather than SADD/SREM:
+   * mutating a key that was never fully populated would create a partial set
+   * that fetchFriendIds then trusts as the complete friend list.
+   */
+  async _invalidateFriendSets(userA, userB) {
+    try {
+      await this.redis.del(this._friendSetKey(userA), this._friendSetKey(userB));
+    } catch (err) {
+      console.error(`Failed to invalidate friend sets for ${userA}/${userB}`, err);
+    }
+  }
+
   async addFriendship(userA, userB, initiator) {
     const client = await this.pool.connect();
     try {
@@ -37,9 +50,6 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
   }
 
   async acceptFriendship(userA, userB) {
-    const keyA = this._friendSetKey(userA);
-    const keyB = this._friendSetKey(userB);
-
     const [first, second] = userA < userB ? [userA, userB] : [userB, userA];
 
     const client = await this.pool.connect();
@@ -49,11 +59,10 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
         WHERE user_first_id=$1 AND user_second_id=$2`,
         [first, second],
       );
-
-      await Promise.all([this.redis.sadd(keyA, userB), this.redis.sadd(keyB, userA)]);
     } finally {
       client.release();
     }
+    await this._invalidateFriendSets(userA, userB);
   }
 
   /**
@@ -78,14 +87,10 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
          DO UPDATE SET type = 'friends'`,
         [first_user, second_user, initiator],
       );
-
-      await Promise.all([
-        this.redis.sadd(this._friendSetKey(userA), userB),
-        this.redis.sadd(this._friendSetKey(userB), userA),
-      ]);
     } finally {
       client.release();
     }
+    await this._invalidateFriendSets(userA, userB);
   }
 
   async removeFriendship(userA, userB) {
@@ -98,14 +103,10 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
         WHERE user_first_id=$1 AND user_second_id=$2`,
         [first_user, second_user],
       );
-
-      await Promise.all([
-        this.redis.srem(this._friendSetKey(userA), userB),
-        this.redis.srem(this._friendSetKey(userB), userA),
-      ]);
     } finally {
       client.release();
     }
+    await this._invalidateFriendSets(userA, userB);
   }
 
   async _fetchFriendIdsFromDb(userId) {
@@ -134,7 +135,9 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
       console.error(`Redis lookup failed for ${key}, falling back to Postgres`, err);
     }
 
-    return this._fetchFriendIdsFromDb(userId);
+    const ids = await this._fetchFriendIdsFromDb(userId);
+    await this._cacheFriendSet(userId, ids);
+    return ids;
   }
 
   async getMutualFriends(userA, userB) {
@@ -165,7 +168,7 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
       const { rows } = await client.query(
         `SELECT id, username, avatar_url, last_active_at 
         FROM users
-        WHERE id = ANY($1::uuid[])`,
+        WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`,
         [ids],
       );
       return rows;
@@ -209,6 +212,7 @@ export class PostgresFriendGraphRepo extends FriendGraphRepository {
         `SELECT id, username, avatar_url, last_active_at
          FROM users
          WHERE id = ANY($1::uuid[])
+           AND deleted_at IS NULL
            AND last_active_at >= NOW() - ($2 || ' milliseconds')::interval`,
         [ids, windowMs],
       );

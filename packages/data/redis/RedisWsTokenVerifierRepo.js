@@ -1,4 +1,4 @@
-export class ReddisWsTokenVerifierRepo {
+export class RedisWsTokenVerifierRepo {
   constructor(reddisclient) {
     this.redis = reddisclient;
   }
@@ -6,7 +6,7 @@ export class ReddisWsTokenVerifierRepo {
     try {
       if (!userId || !roomId || !token) {
         throw new Error(
-          "[ReddisWsTokenVerifierRepo ]: userId roomId and token cannot be empty",
+          "[RedisWsTokenVerifierRepo ]: userId roomId and token cannot be empty",
         );
       }
       const key = `wsAuthToken:${token}`;
@@ -19,31 +19,31 @@ export class ReddisWsTokenVerifierRepo {
       );
       if (result != "OK" || !result) {
         throw Error(
-          "[ReddisWsTokenVerifierRepo]: token has not been save to the db",
+          "[RedisWsTokenVerifierRepo]: token has not been save to the db",
         );
       }
     } catch (error) {
       throw new Error(
-        `"[ReddisWsTokenVerifierRepo ]: some error occured"${error}`,
+        `"[RedisWsTokenVerifierRepo ]: some error occured"${error}`,
       );
     }
   }
 
   async consumeToken(token) {
     if (!token) {
-      throw new Error("[ReddisWsTokenVerifierRepo ]:token cannot be empty");
+      throw new Error("[RedisWsTokenVerifierRepo ]:token cannot be empty");
     }
     const key = `wsAuthToken:${token}`;
     const result = await this.redis.getdel(key);
     if (!result) {
       throw new Error(
-        "[ReddisWsTokenVerifierRepo]:either the token is expired or not valid",
+        "[RedisWsTokenVerifierRepo]:either the token is expired or not valid",
       );
     }
     const output = JSON.parse(output);
     if (!output.userId || !output.roomId) {
       throw new Error(
-        "[ReddisWsTokenVerifierRepo]: the output data from the db is invlaid ",
+        "[RedisWsTokenVerifierRepo]: the output data from the db is invlaid ",
       );
     }
     return output;

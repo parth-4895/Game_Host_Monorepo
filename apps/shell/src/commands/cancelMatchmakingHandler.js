@@ -1,61 +1,22 @@
-import axios from "axios";
-import { sessions } from "../session/sessionStore";
-import { ResponseSchemas } from "../../../../packages/shared/schema";
-import { postToFrame } from "../utils/postToFrame";
+import { ResponseSchemas, SDKErrorCode, sdkError } from "@console/sdk-shared";
+import { runRestCommand, replyToFrame } from "@console/shell-core";
+import { api } from "../api/clients.js";
+import { sessions } from "../session/sessionStore.js";
 
-export default async function cancelMatchmakingHandler(frameId, args, origin, nonce)  {
-  const session = sessions.get(frameId);
-
-  if (!session) {
-    console.log("No session found for frameId " + frameId);
-    return;
-  }
-
-  try {
-    const response = await axios.get(process.env.BACKEND_URL + "/api/matchmaking/cancel", {
-      params: { ticketId: session.ticketId }
+// Endpoint per 1.HandlerPlan.md; matchmaking isn't built on the server yet.
+// Open question from the plan: whether to close the socket here if no room
+// was joined. Decide when matchmaking and the socket are wired up.
+export default async function cancelMatchmakingHandler({ frameId, session, nonce, cmd }) {
+  if (!session.ticketId) {
+    return replyToFrame(frameId, {
+      cmd, nonce,
+      error: sdkError(SDKErrorCode.NOT_READY, "Not currently matchmaking"),
     });
-
-    const validatedResponse = ResponseSchemas["CANCEL_MATCHMAKING"].safeParse(response.data);
-
-    if(!validatedResponse.success){
-      return postToFrame(session.iframeWindow,{
-        cmd:"CANCEL_MATCHMAKING",
-        nonce,
-        data:null,
-        error:{
-          code: 'INVALID_SCHEMA',
-          message: 'Unexpected server response shape',
-          category: 'PROTOCOL',
-          retryable: false
-        }
-      }, origin);
-    }
-
-    postToFrame(session.iframeWindow,{
-      cmd: "CANCEL_MATCHMAKING",
-      nonce,
-      data: validatedResponse.data,
-      error:null
-    }, origin);
-
-
-  } catch (error) {
-    const isNetworkError= !error.response;
-
-    postToFrame(session.iframeWindow,{
-      cmd:"CANCEL_MATCHMAKING",
-      nonce,
-      data:null,
-      error: {
-        code: isNetworkError ? 'SHELL_TIMEOUT' : 'SESSION_EXPIRED',
-        message: error.message,
-        category: isNetworkError ? 'NETWORK' : 'APPLICATION',
-        retryable: isNetworkError
-      }
-    }, origin);
   }
+  const result = await runRestCommand({
+    frameId, cmd, nonce,
+    schema: ResponseSchemas.CANCEL_MATCHMAKING,
+    request: () => api.post("/api/matchmaking/cancel", { ticketId: session.ticketId }),
+  });
+  if (result) sessions.patch(frameId, { ticketId: null });
 }
-
-//---------------------TODO----------------------------------
-//Decide whether to close the socket connection here itself. I don't think there is any merit in keeping it open. It is inconsistent like that.
