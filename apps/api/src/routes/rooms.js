@@ -7,6 +7,7 @@ import crypto from "crypto";
 import { Router } from "express";
 import { AppError, Errors, isAppError, statusOf } from "@game-portal/errors";
 import { getLogger } from "@game-portal/observability";
+import { issueWsTicket } from "../services/wsTickets.js";
 
 const log = getLogger("api-rooms");
 
@@ -49,12 +50,7 @@ export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo,
   const router = Router();
   router.use(authMiddleware);
 
-  // one time ws ticket (20s) for the machine that holds the room
-  async function issueTicket(userId, roomId, wsUrl) {
-    const token = crypto.randomBytes(32).toString("hex");
-    await wsTicketRepo.saveToken(userId, roomId, token);
-    return `${wsUrl}/ws?token=${token}`;
-  }
+  const issueTicket = (userId, roomId, wsUrl) => issueWsTicket(wsTicketRepo, userId, roomId, wsUrl);
 
   // POST /api/rooms  { gameId, settings? } -> room + ws ticket for the host
   router.post("/", async (req, res) => {

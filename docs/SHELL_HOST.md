@@ -73,6 +73,8 @@ The handshake can arrive before the iframe's `load` event, so binding happens on
 | `GET_USER` | `GET /api/users/getUser` (the platform profile) | the api answers |
 | `ENERGY_STATUS` | `GET /api/users/getEnergy` | the api answers |
 | `SEND_INVITE` | `POST /api/invites/room {targetUserId, roomCode}` for the current room | the api answers |
+| `START_MATCHMAKING` | `POST /api/matchmaking/join {gameId, criteria}`, then polls `GET /api/matchmaking/:ticketId`; when matched it joins the room like `JOIN_ROOM` and emits `ROOM_JOINED` + `ROOM_STATE_UPDATE`. A failed or expired ticket is queued again (3 times in a row at most) | the api answers (the match comes later) |
+| `CANCEL_MATCHMAKING` | stops polling, `POST /api/matchmaking/cancel {ticketId}` (`success: false` once matched) | the api answers |
 | `START_SESSION` | `POST /api/singleplayer/sessions {gameId}`; an open run is abandoned first | the api answers |
 | `END_SESSION` | `POST /api/singleplayer/sessions/:id/end {completed, score?, metadata?}`; closing the game abandons an open run | the api answers |
 | `CREATE_ROOM` | `POST /api/rooms {gameId}` (+ ticket if deferred), connects the socket | `ROOM_JOINED` arrives |
@@ -123,5 +125,6 @@ Players are sent as the SDK's full `PlayerProfile`. The platform has no public p
 ## Not covered yet
 
 - **Other commands:** the lobby, ads and purchases (`JOIN_LOBBY`, `SHOW_AD_BREAK`, `PURCHASE_ITEM`, …) are answered `UNKNOWN_COMMAND`; the api has no endpoints for them yet.
+- **Matchmaking failures:** the SDK has no event for "matchmaking gave up", so after 3 failed tickets the shell only logs it; the game still thinks it is queued (it can cancel and start again).
 - **STUN/TURN on `/play/`:** only the dev page's server (`/host/ice`) hands out TURN credentials; `/play/` uses the transport's default STUN servers until the api serves them.
 - **Rematch:** the game-server leaves a room `ENDED` after a match, so a rematch means a new room.

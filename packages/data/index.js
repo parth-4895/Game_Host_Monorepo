@@ -57,6 +57,7 @@ export { RedisGameStateRepo } from "./redis/RedisGameStateRepo.js";
 export { RedisRecconectToken } from "./redis/RedisRecconectToken.js";
 export { RedisRoomManager } from "./redis/RedisRoomManager.js";
 export { RedisWsTokenVerifierRepo } from "./redis/RedisWsTokenVerifierRepo.js";
+export { RedisMatchmakingQueue } from "./redis/RedisMatchmakingQueue.js";
 
 // Redis Streams (event pipeline between game-server and the workers)
 export { Streams, SessionEventType, deadLetterStream } from "./streams/StreamNames.js";

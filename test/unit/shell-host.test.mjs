@@ -273,3 +273,45 @@ test("ENERGY_STATUS comes from the api; SEND_INVITE needs a room and invites int
   assert.deepEqual(r.data, { success: true, inviteId: "inv-1" });
   assert.deepEqual(t2.api.calls.at(-1), ["inviteToRoom", "ROOM01", "u-bob"]);
 });
+
+test("START_MATCHMAKING: queued, polled until matched, then the room is joined and the game told (ROOM_JOINED)", async () => {
+  const t = setup();
+  const polls = [{ status: "waiting" }, { status: "matched", roomId: "ROOM01", wsAuthUrl: "ws://gs:3001/ws?token=t3" }];
+  t.api.startMatchmaking = async (gameId, criteria) => { t.api.calls.push(["startMatchmaking", gameId, criteria]); return { ticketId: "tk1", estimatedWaitSeconds: null, pollIntervalMs: 1 }; };
+  t.api.pollMatchmaking = async (id) => { t.api.calls.push(["pollMatchmaking", id]); return polls.shift() ?? { status: "waiting" }; };
+  t.handshake();
+
+  const r = await t.command("START_MATCHMAKING", { criteria: { mode: "duel" } });
+  assert.deepEqual(r.data, { ticketId: "tk1", estimatedWaitSeconds: null });
+  assert.ok(ResponseSchemas.START_MATCHMAKING.safeParse(r.data).success);
+  assert.deepEqual(t.api.calls.at(0), ["startMatchmaking", GAME.gameId, { mode: "duel" }]);
+
+  const busy = await t.command("JOIN_ROOM", { roomCode: "abcd12" });
+  assert.equal(busy.error.code, "GAME_ALREADY_STARTED", "no own room while queued");
+
+  for (let i = 0; i < 50 && t.sockets.length === 0; i++) await new Promise((res) => setTimeout(res, 5));
+  const sock = t.sockets.at(-1);
+  assert.equal(sock.wsUrl, "ws://gs:3001/ws?token=t3");
+  sock.server("ROOM_JOINED", { roomId: "ROOM01", room: room([ME.id, "u-bob"]), timestamp: 1 });
+  await tick();
+
+  const [joined] = t.events("ROOM_JOINED");
+  assert.ok(EventSchemas.ROOM_JOINED.safeParse(joined).success);
+  assert.equal(joined.roomId, "ROOM01");
+  assert.ok(EventSchemas.ROOM_STATE_UPDATE.safeParse(t.events("ROOM_STATE_UPDATE").at(-1)).success);
+  assert.equal(t.session.matchmaking, null);
+});
+
+test("CANCEL_MATCHMAKING stops polling and cancels the ticket; without one it answers success false", async () => {
+  const t = setup();
+  t.api.startMatchmaking = async () => ({ ticketId: "tk1", estimatedWaitSeconds: null, pollIntervalMs: 60_000 });
+  t.api.cancelMatchmaking = async (id) => { t.api.calls.push(["cancelMatchmaking", id]); return { success: true }; };
+  t.handshake();
+
+  assert.deepEqual((await t.command("CANCEL_MATCHMAKING")).data, { success: false });
+  await t.command("START_MATCHMAKING", {});
+  const r = await t.command("CANCEL_MATCHMAKING");
+  assert.deepEqual(r.data, { success: true });
+  assert.deepEqual(t.api.calls.at(-1), ["cancelMatchmaking", "tk1"]);
+  assert.equal(t.session.matchmaking, null);
+});

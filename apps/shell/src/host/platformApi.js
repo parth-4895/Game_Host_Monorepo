@@ -112,6 +112,11 @@ export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAcc
     energy: () => call("GET", "/api/users/getEnergy"),
     inviteToRoom: (roomCode, targetUserId) => call("POST", "/api/invites/room", { targetUserId, roomCode }),
 
+    // public matchmaking
+    startMatchmaking: (gameId, criteria) => call("POST", "/api/matchmaking/join", { gameId, criteria }),
+    pollMatchmaking: (ticketId) => call("GET", `/api/matchmaking/${encodeURIComponent(ticketId)}`),
+    cancelMatchmaking: (ticketId) => call("POST", "/api/matchmaking/cancel", { ticketId }),
+
     // singleplayer runs
     startSession: (gameId) => call("POST", "/api/singleplayer/sessions", { gameId }),
     endSession: (sessionId, body) => call("POST", `/api/singleplayer/sessions/${encodeURIComponent(sessionId)}/end`, body),
