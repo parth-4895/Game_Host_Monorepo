@@ -49,13 +49,16 @@ export class GameSession {
    * @param {object} o
    * @param {{gameId, name, url}} o.game          the hosted game (games.js)
    * @param {{id, email}} o.user                  the logged-in platform user
-   * @param {object} o.api                        platformApi.js (createRoom, ticket, leaveRoom, kick)
+   * @param {object} o.api                        platformApi.js (rooms: createRoom, ticket, leaveRoom, kick;
+   *                                              getUser, energy, inviteToRoom, startSession, endSession)
    * @param {(opts) => SocketManager} o.createSocket
    * @param {"websocket"|"webrtc"} [o.transport]  the player's choice (switchable any time)
+   * @param {string|null} [o.roomCode]            opened from a room invite (passed to the game's url)
    * @param {(status) => void} [o.onStatus]       for the shell's ui (connection, transport, ping)
    */
-  constructor({ game, user, api, createSocket, transport = "webrtc", iceConfig = null, onStatus = () => {}, log = console }) {
+  constructor({ game, user, api, createSocket, transport = "webrtc", iceConfig = null, roomCode = null, onStatus = () => {}, log = console }) {
     this.game = game;
+    this.roomCode = roomCode; // opened from an invite: the game reads it from its url and joins
     this.user = user;
     this.api = api;
     this.createSocket = createSocket;
@@ -76,6 +79,7 @@ export class GameSession {
     this.latestState = null;
     this.closeReason = null;
     this.loadingSince = null;
+    this.playSessionId = null; // the open singleplayer run (START_SESSION .. END_SESSION)
     this.waiters = new Map(); // key -> { resolve, reject, timer }
     this.errorable = []; // keys of commands a server ERROR may belong to (oldest first)
     this.status = { connection: "idle", rtc: "off", via: null, ping: null };
@@ -83,10 +87,11 @@ export class GameSession {
 
   // ---------------------------------------------------------------- the frame
   launchUrl() {
-    const launch = FrameLaunchSchema.parse({ frameId: this.frameId, token: this.token, roomCode: null });
+    const launch = FrameLaunchSchema.parse({ frameId: this.frameId, token: this.token, roomCode: this.roomCode });
     const url = new URL(this.game.url);
     url.searchParams.set("frameId", launch.frameId);
     url.searchParams.set("token", launch.token);
+    if (launch.roomCode) url.searchParams.set("roomCode", launch.roomCode);
     return url.toString();
   }
 
@@ -175,7 +180,34 @@ export class GameSession {
   }
 
   #handlers = {
-    GET_USER: async () => ({ player: this.#profile(this.user.id) }),
+    // the platform profile (apps/api); falls back to the login's own when the api has none
+    GET_USER: async () => ({ player: (await this.api.getUser?.()) ?? this.#profile(this.user.id) }),
+
+    ENERGY_STATUS: async () => this.api.energy(),
+
+    // invite a friend into the room the player is in (a single-use room invite)
+    SEND_INVITE: async ({ friendUserId }) => {
+      if (!this.room) throw new ShellError("PLAYER_NOT_IN_ROOM", "join or create a room before inviting");
+      const { invite } = await this.api.inviteToRoom(this.room.roomId, friendUserId);
+      return { success: true, ...(invite?.id ? { inviteId: invite.id } : {}) };
+    },
+
+    // singleplayer runs: the api stamps the start, so the duration can't be inflated by the game
+    START_SESSION: async () => {
+      // a run still open was walked away from
+      if (this.playSessionId) this.#abandonPlaySession();
+      const started = await this.api.startSession(this.game.gameId);
+      this.playSessionId = started.sessionId;
+      return started;
+    },
+
+    END_SESSION: async (args) => {
+      if (!this.playSessionId) throw new ShellError("SESSION_NOT_FOUND", "no session in progress: call startSession first");
+      // on failure the id is kept so the game can retry; the api expires it if it never does
+      const ended = await this.api.endSession(this.playSessionId, args);
+      this.playSessionId = null;
+      return ended;
+    },
 
     CREATE_ROOM: async () => {
       this.#assertNoRoom();
@@ -254,6 +286,13 @@ export class GameSession {
       };
     },
   };
+
+  // best effort, never throws: the run is recorded as not completed
+  #abandonPlaySession() {
+    const id = this.playSessionId;
+    this.playSessionId = null;
+    this.api.endSession(id, { completed: false }).catch((err) => this.log.warn("[shell] could not close an abandoned run", err));
+  }
 
   #assertNoRoom() {
     if (this.room) throw new ShellError("GAME_ALREADY_STARTED", `already in room ${this.room.roomId}: leave it first`);
@@ -511,6 +550,7 @@ export class GameSession {
 
   dispose(reason = "shell closed the game") {
     this.#rejectAll(new ShellError("SOCKET_DISCONNECTED", reason));
+    if (this.playSessionId) this.#abandonPlaySession();
     if (this.match) clearTimeout(this.match.timer);
     this.socket?.disconnect();
     this.socket = null;

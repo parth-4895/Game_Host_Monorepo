@@ -34,14 +34,20 @@ To play:
 
 For STUN/TURN, start the shell with `TURN_URLS`/`TURN_SECRET` (see below and `docs/SETUP.md` 15).
 
-## Files (all new; nothing existing in `apps/shell` was changed)
+## Files
+
+`apps/shell` has two pages on the same bridge:
+- **`/play/`** (`index.html`, `src/play/PlayApp.jsx`): what `apps/web` opens (`/play/?gameId=<uuid>[&roomCode=…]`). Served under web's origin, it uses web's Supabase login (a Bearer token to the api) and loads the game from the api catalog (`games.metadata.frameUrl`; `?frameUrl=` overrides it in dev).
+- **`host.html`**: the dev host page below (its own logins, two tabs = two players, a fixed game list). The tests use it.
 
 | File | What |
 |---|---|
 | `apps/shell/host.html`, `src/host/main.jsx` | the host page's entry |
-| `apps/shell/src/host/HostApp.jsx`, `host.css` | login, game list, game view: the iframe, transport switch, status badge |
+| `apps/shell/src/host/HostApp.jsx`, `host.css` | the dev page: login, game list |
+| `apps/shell/src/host/GameView.jsx` | one hosted game: its GameSession, the iframe, transport switch, status badges (both pages) |
+| `apps/shell/index.html`, `src/main.jsx`, `src/play/PlayApp.jsx` | the `/play/` page |
 | `apps/shell/src/host/GameSession.js` | **the bridge**: the SDK protocol ⇄ platform api + game-server socket |
-| `apps/shell/src/host/platformApi.js` | api calls (rooms, tickets, leave, kick), per-tab session, 202 polling |
+| `apps/shell/src/host/platformApi.js` | api calls (rooms, tickets, leave, kick, profile, energy, invites, singleplayer runs, the game catalog), 202 polling; a per-tab session (dev page) or a Bearer token (`/play/`) |
 | `apps/shell/src/host/games.js` | the games the shell can host (catalog id + where the client is served) |
 | `apps/shell/vite.host.config.js` | dev server: the host page plus its server side (`/host/session/*` login, `/host/ice` STUN/TURN, `/api/*` proxy) |
 | `packages/shared/serverSchemas.js` | **new zod schemas**: the game-server's messages to clients (`ROOM_JOINED`, `MATCH_STATE_UPDATE`, `ACTION_RESULT`, …), the frame launch parameters, a hosted game |
@@ -64,7 +70,11 @@ The handshake can arrive before the iframe's `load` event, so binding happens on
 
 | SDK command | The shell does | Answers when |
 |---|---|---|
-| `GET_USER` | its logged-in user | at once |
+| `GET_USER` | `GET /api/users/getUser` (the platform profile) | the api answers |
+| `ENERGY_STATUS` | `GET /api/users/getEnergy` | the api answers |
+| `SEND_INVITE` | `POST /api/invites/room {targetUserId, roomCode}` for the current room | the api answers |
+| `START_SESSION` | `POST /api/singleplayer/sessions {gameId}`; an open run is abandoned first | the api answers |
+| `END_SESSION` | `POST /api/singleplayer/sessions/:id/end {completed, score?, metadata?}`; closing the game abandons an open run | the api answers |
 | `CREATE_ROOM` | `POST /api/rooms {gameId}` (+ ticket if deferred), connects the socket | `ROOM_JOINED` arrives |
 | `JOIN_ROOM` | `POST /api/rooms/:code/ticket`, connects; refuses a room of another game | `ROOM_JOINED` arrives |
 | `GET_ROOM_STATE` | from the last room | at once |
@@ -74,7 +84,7 @@ The handshake can arrive before the iframe's `load` event, so binding happens on
 | `SEND_ACTION` | socket `SEND_ACTION {actionId, sequence, payload}` (over the DataChannel when WebRTC is on) | `ACTION_RESULT` with that sequence |
 | `LEAVE_MATCH` | socket `LEAVE_MATCH` | `MATCH_LEFT` |
 | `GET_MATCH` | socket `GET_MATCH` | the snapshot `MATCH_STATE_UPDATE` |
-| others (lobby, matchmaking, ads, purchases, invites) | answered `UNKNOWN_COMMAND` | – |
+| others (lobby, ads, purchases) | answered `UNKNOWN_COMMAND` | – |
 
 **Game-server messages → SDK events.** Each message is validated with `serverSchemas.js` first; invalid ones are dropped with a warning. Messages of another room are ignored.
 
@@ -112,20 +122,6 @@ Players are sent as the SDK's full `PlayerProfile`. The platform has no public p
 
 ## Not covered yet
 
-- **Other commands:** the lobby, matchmaking, ads, purchases and invites (`JOIN_LOBBY`, `START_MATCHMAKING`, `SHOW_AD_BREAK`, `PURCHASE_ITEM`, `SEND_INVITE`, …) are answered `UNKNOWN_COMMAND`; the api has no endpoints for them yet.
-- **Server side in production:** the host's server side lives in the Vite dev server (`vite.host.config.js`). A production deployment needs the same four routes in a real server, or the api has to take them over (login returning a session, `/ice`).
+- **Other commands:** the lobby, ads and purchases (`JOIN_LOBBY`, `SHOW_AD_BREAK`, `PURCHASE_ITEM`, …) are answered `UNKNOWN_COMMAND`; the api has no endpoints for them yet.
+- **STUN/TURN on `/play/`:** only the dev page's server (`/host/ice`) hands out TURN credentials; `/play/` uses the transport's default STUN servers until the api serves them.
 - **Rematch:** the game-server leaves a room `ENDED` after a match, so a rematch means a new room.
-
-## Notes on the existing shell and SDK code (found while building this, not changed)
-
-These files are someone else's work and were left as they are. They are listed here so their owner can decide.
-- `apps/shell/src/App.jsx` is the Vite template, and `frame/GameFrame.jsx` is empty. The host above uses its own entry (`host.html`).
-- `bridge/messageRouter.js` imports `@console/shared/constants`, which is not a package; the package is `@console/sdk-shared`.
-- `utils/postToFrame.js` assigns `OPCODE_FRAME = 1` without a declaration, which throws in an ES module.
-- `session/sessionStore.js` uses the undefined `session`, `_sessions` and `VALID_PHASES`, and does not export the `sessions` object that `bridge/*` imports.
-- `commands/*Handler.js` call endpoints the api does not have (`/api/commands/createRoom`, `/api/rooms/join`), with `axios` and `dotenv` (Node-only) in the browser.
-- `socket/socketDispatcher.js` (mixed authorship; the host does not use it, GameSession dispatches) imports `@console/sdk-Shared` (wrong case) and uses `SHELL_SCOPED_EVENTS`, whose constant is named `ShellScopedEvents`.
-- `packages/shared/constants.js` `ALLOWED_ORIGINS` reads `process.env.NODE_ENV` at load time, which throws in a browser unless the bundler defines it (both new Vite configs do).
-- `schema.js` suggestions:
-  - add `"deleted_by_host"` to `EventSchemas.ROOM_CLOSED.reason`
-  - consider optional `events` and `snapshot` in `EventSchemas.MATCH_STATE_UPDATE`, so games can get them (Flappy Duel derives its wing animation from the speed instead)
