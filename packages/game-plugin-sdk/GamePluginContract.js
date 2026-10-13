@@ -1,7 +1,7 @@
-// every server side game extends this class (see files/04-PLUGIN-CONTRACT.md)
-// the game module must `export default` the plugin class and `export const actionSchema`
-// (a zod schema for the SEND_ACTION payload)
-// all methods must be pure: same input -> same output, no side effects, no async
+/**every server side game extends this class (see files/04-PLUGIN-CONTRACT.md)
+the game module must `export default` the plugin class and `export const actionSchema`
+(a zod schema for the SEND_ACTION payload)
+all methods must be pure: same input -> same output, no side effects, no async*/
 export class GamePluginContract {
   // returns the initial JSON-serializable state when the match starts
   getInitialState(playerIds, settings) {

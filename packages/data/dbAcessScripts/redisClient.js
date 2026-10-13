@@ -9,7 +9,7 @@ export function createRedisClient(url, name = "redis") {
   if (!url) {
     throw new AppError(Errors.REDIS_URL_MISSING, { connection: name });
   }
-  const client = new Redis(url, { maxRetriesPerRequest: 3 });
+  const client = new Redis(url, { maxRetriesPerRequest: 3, family: 4 });
 
   // without this an error becomes an unhandled 'error' event and crashes the process
   client.on("error", (err) => {
