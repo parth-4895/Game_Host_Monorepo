@@ -66,6 +66,7 @@ export async function bootStrap(config) {
     // Prevent the process from hanging if Redis is unreachable during dev
     lazyConnect: true,
     maxRetriesPerRequest: 3,
+    family: 4, // Force IPv4 resolution
   });
 
   redis.on('error', (err) => {
@@ -93,7 +94,7 @@ export async function bootStrap(config) {
 
   // ── Game-server commands (redis streams): rooms + async matches ────────────
   // blocking reads of the reply stream need their own connection
-  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3 });
+  const commandReplyReader = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 3, family: 4 });
   commandReplyReader.on('error', (err) => {
     console.error('[Redis:command-replies] connection error:', err.message);
   });
