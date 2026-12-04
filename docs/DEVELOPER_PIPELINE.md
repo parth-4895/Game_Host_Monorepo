@@ -115,8 +115,27 @@ server-timed duration and the real score-submission flow. Memory leaderboard val
 and emitted events are inspectable locally; no anomaly worker or production ranking
 data is involved. The first declared singleplayer leaderboard is the current API's
 primary score type. Fake users are fixed valid UUIDs and are treated as friends.
-All memory state disappears with the dev process. No browser dev-kit UI or `dev`
-CLI runner is added here; these are reusable API/runtime building blocks.
+All memory state disappears with the dev process. The `dev` CLI and browser player
+panes now reuse these services; see DEV_KIT.md for startup and hot reload.
+
+## Local validation and simulation
+
+Static `validate` remains non-executing. `validate --runtime` additionally executes
+the plugin in a budgeted child process to check initialization, model/contract,
+fresh-context state, player views and win-result shape. Singleplayer checks the
+server-timed session/score contract instead, since it has no server plugin.
+
+`simulate` runs seeded bots through the real room action or async move processor.
+It checks replayed transitions across contexts and restores a sync-state snapshot
+after every accepted action. Games without `getLegalActions` can supply scripted
+actions and expected platform refusal codes. See DEV_KIT.md for examples.
+
+Both executing commands are for local trusted author code. The worker process has
+a wall-clock deadline and V8 heap budget; it is not a hostile-code sandbox and
+does not restrict filesystem/network/native allocations. No production environment
+variables are passed to the worker. The author's build workflow runs the runtime
+contract check; the platform submission gate stays static. These reports do not
+publish a game, establish content safety or replace browser/database acceptance.
 
 ## Docker worker boundary
 

@@ -463,6 +463,9 @@ export const Errors = Object.freeze({
   DEVKIT_CLIENT_MISSING: {code:'E9105',status:422,message:'Build the shell/client assets or supply --client-url before starting the developer kit.'},
   DEVKIT_INVALID_OPTIONS: {code:'E9106',status:400,message:'Invalid developer-kit options, player count or client URL.'},
   DEVKIT_RUNTIME_FAILED: {code:'E9107',status:500,message:'The local developer runtime could not start or stop cleanly.'},
+  DEVKIT_SIMULATION_FAILED: {code:'E9108',status:422,message:'Local simulation exceeded its process budget or the simulation worker failed.'},
+  DEVKIT_CONFORMANCE_FAILED: {code:'E9109',status:422,message:'The local game failed a runtime conformance check.'},
+  DEVKIT_BOT_UNAVAILABLE: {code:'E9110',status:422,message:'The game needs getLegalActions or a scripted scenario for local simulation.'},
 });
 
 // code -> { key, code, status, message, retryable }
