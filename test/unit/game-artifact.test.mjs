@@ -12,6 +12,7 @@ import { readArtifactZip, validateGithubSubmission, verifyGithubSubmission } fro
 import { GameLoader } from "../../apps/game-server/src/plugins/GameLoader.js";
 import { PluginValidator } from "../../apps/game-server/src/plugins/PluginValidator.js";
 import { RoomRuntime } from "../../apps/game-server/src/workers/RoomRuntime.js";
+import { simulateGame } from '../../packages/dev-kit/src/game/simulateGame.js';
 
 const chess=JSON.parse(await fs.readFile(new URL("../../games/chess-classic/manifest.json",import.meta.url),"utf8"));
 test("reusable build preserves identity, validates tags, and produces a verifiable immutable ZIP",async t=>{
@@ -52,6 +53,13 @@ test("the real chess bundle plays through room contexts and restores from a snap
   const out=path.join(temp,"bundle");
   await buildGame({gameDir:fileURLToPath(new URL("../../games/chess-classic",import.meta.url)),outDir:out});
   const report=await validateArtifact({directory:out});
+  const simulated=await simulateGame({directory:out,games:1,scenario:[
+    {player:0,payload:{from:'f2',to:'f3'}},{player:1,payload:{from:'e7',to:'e5'}},
+    {player:0,payload:{from:'g2',to:'g4'}},{player:1,payload:{from:'d8',to:'h4'}},
+  ]});
+  assert.equal(simulated.runs[0].status,'ended');assert.equal(simulated.runs[0].moves,4);
+  const bots=await simulateGame({directory:out,games:1,maxMoves:8,seed:42});
+  assert.equal(bots.runs[0].moves,8);
   const loader=new GameLoader({getGame:async()=>({latestVersion:chess.version,versions:{[chess.version]:{manifest:report.manifest,serverEntry:"server/index.js"}}})},out,new PluginValidator());
   const first=await loader.get(chess.gameId),other=await loader.get(chess.gameId);
   t.after(()=>{first.dispose();other.dispose();});

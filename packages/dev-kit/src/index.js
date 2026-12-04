@@ -4,3 +4,4 @@ export { FAKE_USERS, findFakeUser } from "./devApi/fakeUsers.js";
 export { createLocalGameServices } from "./devApi/createLocalGameServices.js";
 export { buildGame } from "./game/buildGame.js";
 export { validateArtifact } from "./game/validateArtifact.js";
+export { simulateGame } from './game/simulateGame.js';

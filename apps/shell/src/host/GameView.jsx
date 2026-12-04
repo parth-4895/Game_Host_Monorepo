@@ -7,6 +7,7 @@ import { GameSession } from "./GameSession.js";
 import { gameForRelease, releaseSandbox } from '@console/shell-core';
 
 const TRANSPORT_KEY = "shell.transport";
+const defaultSocketFactory = options => new SocketManager(options);
 const readTransport = () => {
   try {
     return localStorage.getItem(TRANSPORT_KEY) ?? "webrtc";
@@ -15,7 +16,7 @@ const readTransport = () => {
   }
 };
 
-export function GameView({ game, user, api, roomCode = null, resumeRoomCode = null, onRoomBound = null, onExit = null }) {
+export function GameView({ game, user, api, roomCode = null, resumeRoomCode = null, onRoomBound = null, onExit = null, socketFactory = defaultSocketFactory }) {
   const [transport, setTransport] = useState(readTransport);
   const [status, setStatus] = useState({ connection: "idle", rtc: "off", via: null, ping: null });
   const [session, setSession] = useState(null);
@@ -47,7 +48,7 @@ export function GameView({ game, user, api, roomCode = null, resumeRoomCode = nu
           if(code)url.searchParams.set('roomCode',code);else url.searchParams.delete('roomCode');
           window.history.replaceState(null,'',url);
         },
-        createSocket: (opts) => new SocketManager(opts),
+        createSocket: socketFactory,
         onStatus: setStatus,
       });
       window.shellDebug = { session: s }; // for automated browser tests and the console
@@ -57,7 +58,7 @@ export function GameView({ game, user, api, roomCode = null, resumeRoomCode = nu
       cancelled = true;
       s?.dispose("left the game");
     };
-  }, [launch, user, api, resumeRoomCode, onRoomBound]);
+  }, [launch, user, api, resumeRoomCode, onRoomBound, socketFactory]);
 
   useEffect(() => {
     if (!session) return undefined;

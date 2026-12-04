@@ -30,6 +30,29 @@ Local code is trusted developer code. Per-room JS contexts isolate state; they a
 
 ## Validation and remaining acceptance
 
+### Local runtime checks and simulation
+
+Build a release into a new directory, then check or simulate that artifact:
+
+```powershell
+pnpm devkit bundle games/chess-classic --out .artifacts/chess-simulation/1.0.0
+pnpm devkit validate .artifacts/chess-simulation/1.0.0 --runtime
+pnpm devkit simulate .artifacts/chess-simulation/1.0.0 --games 3 --moves 100 --seed 42
+pnpm devkit simulate .artifacts/chess-simulation/1.0.0 --games 1 --scenario games/chess-classic/test/scenarios/fools-mate.json
+```
+
+`validate` alone remains static and never executes game code. `--runtime` executes initialization checks; it does not claim full gameplay coverage. The author-side build workflow runs this check, while platform PR ingestion remains static.
+
+Bots call the optional `getLegalActions(state, playerId)` hook and select an action using a seeded generator. A game without this hook needs `--scenario`: a JSON array of `{ "player": 0, "payload": { ... } }` actions. Player slots are zero-based. Add `"expectError": "E3006"` to assert a refusal. The simulator fails on unexpected refusals, invalid win results, inconsistent replayed transitions, failed snapshot restoration or an unfinished action script. Reaching a move limit is reported explicitly and does not prove termination. Seeds reproduce action selection; they cannot make a nondeterministic plugin deterministic.
+
+Async moves use the production move processor with a fresh plugin context per command. Singleplayer simulations instead check the real memory-backed session/score service: server timing, score submission and rejection of ending a session twice. They do not test client rendering or prove score legitimacy.
+
+Executing checks run local trusted code in a child process with a 30-second default deadline, a 128 MB V8 heap budget, bounded report size and no inherited production environment configuration. The process is not a security sandbox: it does not restrict filesystem/network access or all native memory allocations. Public untrusted plugin execution remains gated on the separate isolation backend.
+
+Each player pane also has a one-way application-message delay selector (0/100/300/1000 ms). It delays local API requests/responses and WebSocket messages while preserving socket-message order. Sync-state panes have **Drop connection**, which closes the local socket with a non-final code and exercises the existing reconnect/resume path. These controls are local to that player; they are not TCP packet-loss or network emulation. Pending socket deliveries are cancelled on disconnect. UI click-through verification is deferred along with the browser acceptance check.
+
+### Deferred acceptance
+
 `pnpm test` builds the kit UI, runs unit tests (including the runner smoke test) and both transport suites. The runner test exercises two actual WebSockets, authoritative chess moves, refreshed-player snapshots, rejected rebuild retention, successful reload and port reuse after shutdown. It also exercises async moves and singleplayer score submission without external services.
 
 Browser inspection confirmed a player page loads the real chess iframe and SDK handshake across loopback origins. Full two-pane click-through remains to be completed: the available browser automation could inspect the iframe but could not click its controls. The automated socket test covers gameplay beneath that UI.

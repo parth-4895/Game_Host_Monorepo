@@ -43,6 +43,10 @@ jobs:
           GAME_DIRECTORY: ${{ inputs.game-directory }}
           RELEASE_TAG: ${{ inputs.release-tag }}
         run: node packages/dev-kit/src/cli.js bundle "$GAME_DIRECTORY" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
+      # Author-owned CI only: executes local game code. Never add this to the
+      # platform's PR ingestion gate, which must remain static and secret-free.
+      - name: Check the runtime contract
+        run: node packages/dev-kit/src/cli.js validate "$RUNNER_TEMP/game-bundle" --runtime
       - uses: actions/upload-artifact@v4
         with:
           name: game-bundle
