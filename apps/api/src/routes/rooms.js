@@ -8,6 +8,7 @@ import { Router } from "express";
 import { AppError, Errors, isAppError, statusOf } from "@game-portal/errors";
 import { getLogger } from "@game-portal/observability";
 import { issueWsTicket } from "../services/wsTickets.js";
+import { validateRoomJoin } from "@game-portal/data/rooms/validateRoomJoin.js";
 
 const log = getLogger("api-rooms");
 
@@ -30,6 +31,7 @@ export function commandResponse(res, result, successStatus = 200, extra = {}) {
 }
 
 function errorResponse(res, error) {
+  if(error?.name==='ReleaseError')return res.status(error.status).json({code:error.code});
   if (isAppError(error)) {
     log.fail(error, "request refused", {}, error.status >= 500 ? "error" : "debug");
     return res.status(error.status).json(error.toClient());
@@ -46,24 +48,31 @@ function requestIdFor(req) {
   return crypto.createHash("sha256").update(`${req.user.userId}:${key}`).digest("hex").slice(0, 32);
 }
 
-export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo, wsTicketRepo }) {
+export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo, wsTicketRepo, releaseService = null }) {
   const router = Router();
   router.use(authMiddleware);
 
   const issueTicket = (userId, roomId, wsUrl) => issueWsTicket(wsTicketRepo, userId, roomId, wsUrl);
+  router.get('/:roomId/release',async(req,res)=>{
+    try {
+      const room=await roomStateRepo.getRoom(req.params.roomId);validateRoomJoin(room,req.user.userId);
+      if(!releaseService || !room.releaseId)return res.status(404).json({code:'RELEASE_UNAVAILABLE'});
+      return res.json(await releaseService.publicPinned(room.releaseId));
+    } catch(e){return res.status(e.status??500).json({code:e.code??'RELEASE_ERROR'});}
+  });
 
   // POST /api/rooms  { gameId, settings? } -> room + ws ticket for the host
   router.post("/", async (req, res) => {
     try {
       const { userId } = req.user;
-      const { gameId, settings } = req.body ?? {};
+      const { gameId, settings, expectedReleaseId } = req.body ?? {};
       if (typeof gameId !== "string" || !gameId) {
         throw new AppError(Errors.COMMAND_BAD_REQUEST, { field: "gameId" });
       }
       const result = await gameCommands.send({
         command: "CREATE_ROOM",
         userId,
-        payload: { gameId, settings },
+        payload: { gameId, settings, ...(expectedReleaseId?{expectedReleaseId}:{}) },
         requestId: requestIdFor(req),
       });
       if (result.status === "done" && result.ok) {
@@ -81,23 +90,11 @@ export function createRoomsRouter({ authMiddleware, gameCommands, roomStateRepo,
     try {
       const { userId } = req.user;
       const room = await roomStateRepo.getRoom(req.params.roomId); // ROOM_NOT_FOUND if missing
-      const player = room.players.find((p) => p.playerId === userId);
-      // a player who left a running match never gets back in
-      if (player?.connectionStatus === "left") {
-        throw new AppError(Errors.PLAYER_LEFT_MATCH, { roomId: room.roomId, userId });
-      }
-      const joinable =
-        (room.phase === "waiting" && (player || room.players.length < room.maxPlayer)) ||
-        (room.phase === "PLAYING" && player);
-      if (!joinable) {
-        throw new AppError(
-          room.phase === "waiting" ? Errors.ROOM_FULL : Errors.ROOM_NOT_JOINABLE,
-          { roomId: room.roomId, userId, phase: room.phase },
-        );
-      }
+      validateRoomJoin(room, userId); // throws AppError on left / full / not-joinable
+      const release = room.releaseId && releaseService ? await releaseService.publicPinned(room.releaseId) : null;
       const wsAuthUrl = await issueTicket(userId, room.roomId, room.wsUrl);
       log.debug({ roomId: room.roomId, userId, phase: room.phase }, "ws ticket issued");
-      return res.status(200).json({ roomId: room.roomId, wsAuthUrl });
+      return res.status(200).json({ roomId: room.roomId, wsAuthUrl, ...(release?{releaseId:room.releaseId,release}:{}) });
     } catch (error) {
       return errorResponse(res, error);
     }

@@ -1,0 +1,539 @@
+﻿Phase 1 Strategy: In-Memory Runtime and Dev Kit
+Oct 15, 2026 · @Parth
+Phase 1 replaces Redis, the API and Supabase with in-process stand-ins behind seams that already exist, so console-game dev runs the real game-server and the real shell bridge with no external services. Every decision below is final; the only open items are the read-only checks in the last section, each with a fallback already chosen.
+Decisions at a glance
+These choices are final for Phase 1. Anything not listed is covered in the section that owns it.
+#
+Decision
+Final choice
+Why
+D1
+How to remove Redis
+Inject in-memory classes behind the existing Redis seams
+A Redis mock must cover XREADGROUP, XAUTOCLAIM and MULTI; our own classes cover exactly what we use
+D2
+Worker process
+Run the worker in the same Node process as main, over an in-memory bus
+No child processes, no ports, simple Ctrl+C
+D3
+Bus and store fidelity
+Every message and stored value makes a JSON round trip
+Redis serialises; shared object references would hide mutation bugs
+D4
+Room commands
+Dev API calls the same command-execute function the stream consumer uses
+Keeps allowlist, phase and host checks identical
+D5
+Shell
+GameSession.js and platformApi.js stay unchanged; the dev kit fakes the API they call
+One bridge for production and dev
+D6
+Login
+Fixed fake users per slot, no Supabase
+Zero setup
+D7
+Multiple players
+One browser pane per player, each on its own port (its own origin)
+sessionStorage is per origin, so two players never share a session
+D8
+Transport
+WebSocket only
+node-datachannel is a native dependency
+D9
+Execution models
+sync_state and sync_tick only
+async and singleplayer need Postgres and the score API
+D10
+Game client
+--client-url (their Vite server) or static client/dist
+The dev kit never spawns or builds the client
+D11
+Game server build
+Reuse the Phase 0 bundle build, never a second set of esbuild options
+Dev behaves exactly like release
+D12
+Games directory
+One fixed temp directory; each rebuild writes a new folder name
+Avoids ESM import caching without touching GameLoader
+D13
+Hot reload
+Build in a candidate folder; swap and restart only if it loads
+A broken edit never kills the running server
+D14
+Ports
+Base 4300 (flag --port), fail fast if busy
+Predictable URLs, no hidden auto-increment
+D15
+Package
+packages/dev-kit, private, name @game-portal/dev-kit, bin console-game
+Renamed with the other packages in Phase 3
+D16
+Error codes
+New range E9101 to E9105 for dev kit failures
+Follows the catalog rules: next free codes, never renumber
+Corrections to the HLD
+The HLD&apos;s Phase 1 was written before the pipeline existed. The platform documents (GAME_SERVER_PIPELINE.md, BUILD_GUIDE.md, SETUP.md, SHELL_HOST.md) show a different shape, so these HLD items are replaced:
+HLD said
+What is true
+Phase 1 does
+Add memory versions of GameStateRepository, SessionRepository, MatchHistoryRepository, LeaderboardRepository, GamePopularityRepository and a stub AuthAdapter
+The game-server uses only Redis and no Postgres. Those repos belong to the API and the workers
+Replace the Redis-backed pieces the game-server and worker actually use (section 4)
+STORAGE=memory environment switch
+Production wiring is in bootstrap.js with injected objects
+No environment switch; the dev kit injects dependencies in code
+Serve a static apps/shell build with runtime URLs
+The shell host is a dev-server page with server-side routes (/host/session/*, /host/ice, /api/*)
+Add two new static pages to the shell and serve them from the dev kit (section 8)
+Entry file server/plugin.js
+The catalog and GameLoader load server/index.js
+Use server/index.js everywhere
+Two iframes on one page, sharing one shell
+The dev host stores each login in sessionStorage
+One pane per player on separate origins (D7)
+Skip the API entirely
+The shell bridge calls the API for rooms and tickets
+Fake only the routes the bridge calls (section 7)
+Two points from the HLD stay as written. The dev kit runs the real createGameServer code path, and the CLI lives in packages/, not apps/.
+Architecture
+One Node process holds the real game-server main and worker plus the stand-ins; the browser side is the production shell bridge unchanged.
+
+dev kit runtime · ports and calls · 10 components
+Panes reach the server through the same two paths as production: REST (answered by the dev API) and a WebSocket straight to game-server main. The dev API, main and the worker share the same memory stores, which is why a ticket minted by the dev API is accepted by the WebSocket upgrade. The bus carries only main-to-worker messages. B is the base port (default 4300) and N is the player count.
+Seam inventory
+Each row is something production gets from Redis, the API or Supabase, and what the dev kit uses instead. Pre-flight check P2 confirms this list is complete; any extra Redis use found there gets its own memory class, never a skip.
+Production piece
+Used for
+Dev kit replacement
+New file
+Redis room store (RedisRoomManager, key RoomManager:{roomId})
+Rooms written through by RoomManager; read by the API
+MemoryRoomStore
+packages/data/memory/MemoryRoomStore.js
+WS ticket repo (RedisWsTokenVerifierRepo, wsAuthToken:{token})
+20 second, single-use ticket
+MemoryWsTickets (shared by dev API and server)
+packages/data/memory/MemoryWsTickets.js
+Reconnect token repo (RedisRecconectToken, Gamesession:{token})
+5 hour, single-use reassumption token
+MemoryReconnectTokens
+packages/data/memory/MemoryReconnectTokens.js
+Game state repo (RedisGameStateRepo, GameRooms:{roomId})
+Worker snapshots
+MemoryGameStateRepo
+packages/data/memory/MemoryGameStateRepo.js
+BusClient (Redis pub/sub, ACK/NACK, 3 second timeout)
+Main to worker messages
+MemoryBus
+apps/game-server/src/bus/MemoryBus.js
+StreamPublisher (session.events, match.completed, game.finished)
+Events for analytics, anomaly and chess-store
+MemoryStreamPublisher (logs and keeps an array)
+packages/data/memory/MemoryStreamPublisher.js
+StreamCommandConsumer on gs:commands
+API to game-server room commands
+Not started; dev API calls the extracted execute function (D4)
+none
+apps/api
+Login, rooms, tickets, profile
+Dev API
+packages/dev-kit/src/devApi/*
+Supabase Auth
+Verifying logins
+Fixed fake users
+packages/dev-kit/src/devApi/fakeUsers.js
+Game catalog on disk (catalog.json, GAMES_DIR)
+Which games exist
+Dev kit writes its own into a temp directory
+packages/dev-kit/src/game/*
+Transport config (transport.json, WebRTC)
+Fast channel
+Forced to websocket
+none
+Fidelity rules for every memory class
+Methods, argument order and return values match the Redis class exactly. The shared contract tests (section 12) enforce this.
+Values are stored and returned as JSON copies, never as shared references (D3).
+Expiry is checked lazily against Date.now() on read. No timers, so nothing keeps the process alive.
+Single-use reads (GETDEL semantics) delete the entry atomically before returning it.
+Nothing in these classes imports ioredis, pg or @supabase/*.
+Work packages
+Nine packages, one commit each, built in dependency order. A package is finished only when its done-when line is true. Sizes are relative (S, M, L), not time estimates.
+WP
+Work
+Depends on
+Size
+Done when
+WP0
+Pre-flight checks P1 to P10 (section 14)
+none
+S
+Each check has a written result and the chosen fallback applied
+WP1
+Memory stores in packages/data/memory/ plus shared contract tests
+WP0
+M
+Contract suite passes for the memory classes; the same suite is wired into test:stack for the Redis classes
+WP2
+MemoryBus plus its tests
+WP0
+S
+Ordering per room, ACK/NACK, 3 second request timeout and JSON round trip all tested
+WP3
+Refactor: createWorker(deps), createGameServer(config, deps), exported command execute function
+WP1, WP2
+L
+With no deps, behaviour is unchanged: pnpm test, pnpm test:stack and node test/chess-e2e.mjs pass
+WP4
+Dev API: routes, fake users, /__dev/* control routes
+WP3
+M
+Every route in section 7 returns the same JSON shape as the real API (golden samples)
+WP5
+Shell pages: devkit.html (layout) and player.html (one player), vite.devkit.config.js
+WP4
+M
+Both pages build to apps/shell/dist-devkit/ and a player pane reaches a running game
+WP6
+Game build, catalog, eager load, watcher, hot reload
+WP3
+M
+Editing a plugin file restarts the server with the new code; a broken edit keeps the old server
+WP7
+CLI console-game dev: flags, port checks, banner, shutdown
+WP4, WP5, WP6
+S
+pnpm devkit dev ./games/chess-classic starts everything and Ctrl+C stops it cleanly
+WP8
+Smoke test, browser checklist, docs/DEV_KIT.md, seam notes in GAME_SERVER_PIPELINE.md
+WP7
+M
+Section 12 exit criteria are all met
+Parallel work. WP1 and WP2 can be built at the same time, and so can WP4 and WP6 once WP3 lands. WP3 is the only risky package, because it edits shared files; section 11 lists its rules.
+Commit rule. One commit per package. Run pnpm test before each commit. After WP3 also run pnpm test:stack and node test/chess-e2e.mjs.
+Interfaces
+The exact shapes WP3 introduces. Names inside deps follow the existing class names so a reader can map each to its Redis twin.
+createGameServer (apps/game-server/src/createGameServer.js)
+// config: plain values, no environment reads inside// deps:   optional; when omitted, the Redis implementations are built from config (production)export function createGameServer(config, deps = {}) {  // config = { port, host, machineId, publicWsUrl, transportMode }  // deps   = { roomStore, wsTickets, reconnectTokens, gameStateRepo,  //            bus, publisher, catalogUtils?, gamesDir? }  return {    start,            // async () =&gt; { port }    stop,             // async () =&gt; void  (closes sockets, timers, HTTP server)    port,             // number, valid after start    health,           // () =&gt; the same object /health serves    commands,         // { execute(command) }  the extracted stream-command function (D4)    roomStore, wsTickets, // handed back so the dev API shares the same instances  };}
+src/index.js becomes a thin caller: read environment variables, call createGameServer(config), handle signals. It must not import any memory module.
+createWorker (apps/game-server/src/workers/createWorker.js)
+export function createWorker({ machineId, workerId, bus, gameStateRepo, publisher, catalogUtils, gamesDir }) {  return { start, stop };   // start sends WORKER_READY and the 1 second heartbeat}
+workerMain.js builds Redis clients and calls createWorker. Nothing else about its behaviour changes.
+MemoryBus (apps/game-server/src/bus/MemoryBus.js)
+export function createMemoryBus({ machineId }) {  return { main, worker };  // two clients with the same surface as BusClient:  // publish(channel, message), request(channel, message, { timeoutMs = 3000 }),  // on(kind, handler), close()}
+Channel names come from bus/channels.js, so main and worker use the same names as in production.
+Every message is validated with busSchema and passed through JSON.parse(JSON.stringify(...)).
+Delivery uses queueMicrotask, so a handler never runs inside the publisher&apos;s call stack.
+Messages for one room are handled in order, as BusClient does today.
+A request with no ACK inside timeoutMs rejects with the same error code as production.
+Memory stores. Each class exposes the same public methods as its Redis twin. A shared helper (packages/data/memory/ttlMap.js) provides set(key, value, ttlSeconds), get, take (read and delete) and delete, with JSON copies and lazy expiry.
+Command execute function. StreamCommandConsumer today reads an entry, validates it against streamCommands.js (scope, phases, host-only, Zod schema), runs RoomCommandHandler, and writes the result. WP3 extracts the middle part into executeCommand(command) returning { ok: true, data } or { ok: false, code, details }. The consumer calls it; the dev API calls it. No validation logic is copied.
+Dev API
+A small HTTP app in packages/dev-kit/src/devApi/, built on Node&apos;s own http module (no framework dependency). It implements exactly the routes platformApi.js calls, with the same JSON shapes and the same HTTP statuses the real API returns. The same app instance listens on every pane port, so each pane calls its own origin and no CORS is needed.
+Fake users
+Slot
+Name
+User id
+1
+Alice
+00000000-0000-4000-8000-000000000001
+2
+Bob
+00000000-0000-4000-8000-000000000002
+3 to 8
+Carol, Dave, Erin, Frank, Grace, Heidi
+same pattern, ending ...0003 to ...0008
+A pane logs in with its slot: the login route returns an opaque session value dev-session-&lt;slot&gt;. The dev API maps it back to the user. There are no passwords, no cookies and no real tokens. User ids are fixed so a restart never changes who a player is.
+Routes
+Route
+Behaviour
+Dev login (the route platformApi.js uses for the dev page)
+Returns the session for the pane&apos;s slot
+GET /api/users/getUser
+Profile for the session&apos;s user, in the exact shape the real route returns
+GET /api/users/getEnergy
+Fixed full-energy response in the real shape
+POST /api/rooms
+executeCommand(CREATE_ROOM) as that user, then mints a ticket; returns 201 with roomId and wsAuthUrl
+POST /api/rooms/:code/ticket
+Finds the room by code, mints a ticket for the caller; errors come from the real checks
+POST /api/rooms/:roomId/leave, POST /api/rooms/:roomId/kick, DELETE /api/rooms/:roomId
+executeCommand with the matching command
+GET /api/commands/:requestId
+404 with the catalog code for an unknown request (sync work never defers)
+GET /host/ice
+{ &quot;iceServers&quot;: [] } (WebSocket only, D8)
+GET /__dev/config.json
+Dev kit configuration for the pages (section 8)
+GET /__dev/events
+Server-sent events: reload after a hot reload, build-error with the message
+Every other /api/* route
+501 with { code: &quot;E9101&quot; } and a message naming the route
+Rules
+Errors: responses use { code, requestId? }. HTTP status comes from statusOf(code) in @game-portal/errors, so it matches the real API.
+Unsupported commands (matchmaking, singleplayer, async, invites) return 501 E9101. They never silently succeed.
+Tickets: minted through the same MemoryWsTickets instance the game-server reads, with the production 20 second single-use rule.
+Public WebSocket URL: ws://127.0.0.1:&lt;game-server port&gt;/ws?token=&lt;ticket&gt;.
+Golden samples: pre-flight check P5 records a real response for each route. A test compares the shape of every dev API response with its sample, so the dev API cannot drift from the real API unnoticed.
+Shell pages, ports and layout
+Why one pane per port. The shell stores each player&apos;s login in sessionStorage, which is shared by every page of the same origin inside one tab. Two panes on one origin would be the same player. Origin includes the port, so pane N is served on its own port by the same dev server, and each pane is a separate player with no change to GameSession.js or platformApi.js.
+Port map (base B defaults to 4300, flag --port)
+Port
+Serves
+B
+Outer layout page (devkit.html) and /__dev/*
+B+1 to B+N
+One player pane each (player.html?slot=k), where N is --players
+B+10
+Game-server WebSocket and /health
+B+11
+Game client (static client/dist), only when --client-url is not given
+All listeners bind to 127.0.0.1. The dev API has no authentication, so it must never be reachable from the network. Startup fails with code E9103 if any needed port is busy; there is no automatic port search.
+Players. The default is max(2, playerConfig.minPlayers), capped at 8. The outer page shows the panes in a wrapping grid. Each pane URL is also printed in the terminal so a player can be opened in a separate tab.
+New files in apps/shell/
+File
+Purpose
+devkit.html, src/devkit/DevKitLayout.jsx
+Outer page: one &lt;iframe&gt; per pane, a header with game name, version and server status, and a Reload all button
+player.html, src/devkit/PlayerApp.jsx
+One player: reads slot from the URL, logs in through the dev API, then renders the existing GameView for the one game from /__dev/config.json
+vite.devkit.config.js
+Builds both pages into apps/shell/dist-devkit/; no dev-server routes, no proxy
+package.json script build:devkit
+vite build --config vite.devkit.config.js
+Root script devkit:build runs the shell build. console-game dev refuses to start with code E9105 if dist-devkit/ is missing and prints that command.
+Runtime configuration. Pages fetch /__dev/config.json at boot. It contains the game id, display name, version, execution model, frame URL, game-server WebSocket base, the slot list (slot, user id, name, pane origin) and the dev kit version. Nothing is baked in at build time.
+Frame URL. GameView appends frameId and the secret token as it does today. The game origin is --client-url or http://127.0.0.1:&lt;B+11&gt;, which is always a different origin from every pane (different port), matching production&apos;s separate-origin rule.
+Reload behaviour. Each pane listens to /__dev/events. On reload it calls location.reload(), which signs it in again and drops it back to the pre-room screen, because rooms live in memory and are gone after a server restart.
+Game build, catalog and hot reload
+Input layout (assumed Phase 0 exit state). The game root holds manifest.json, server/index.js with its imports, and optionally client/. Check P1 confirms this. If Phase 0 landed differently, only the adapter in buildGame changes.
+Build. packages/dev-kit/src/game/buildGame.js exports buildGame({ srcDir, outDir }). It is the Phase 0 bundle build moved into a function; the Phase 0 npm script becomes a thin caller of it. It writes &lt;outDir&gt;/&lt;folder&gt;/&lt;version&gt;/manifest.json and &lt;outDir&gt;/&lt;folder&gt;/&lt;version&gt;/server/index.js. The dev kit never defines its own esbuild options (D11).
+Directories
+GAMES_DIR is fixed for the whole session: &lt;os tmp&gt;/console-game-dev/&lt;hash of game path&gt;/games. The catalog file sits beside it.
+Both are set in process.env before any game-server module is imported, because catalogUtils reads them at import time.
+Each build writes a new folder name, &lt;slug&gt;-r&lt;n&gt;, because the catalog takes gameId from the manifest and uses the folder name only for the path. Node caches ES modules by URL, so a new folder gives a fresh import with no change to GameLoader.
+The manifest&apos;s version must equal the version folder name; the catalog already enforces this.
+Startup load. After the catalog builds, the dev kit calls GameLoader.get(gameId) immediately. Manifest errors (E6xxx) and plugin contract errors from PluginValidator therefore appear at startup, not at the first START_MATCH. On first start any failure exits with a non-zero code and prints each code with its describeError text.
+Hot reload sequence
+The watcher sees a change under server/ or manifest.json. It uses fs.watch with recursive: true, ignores node_modules, .git and the dev kit&apos;s own output, and debounces 300 ms.
+Build into a new candidate folder, then build the catalog and eagerly load the plugin from it.
+If any step fails: keep the running server untouched, send build-error on /__dev/events, print the codes, and delete the candidate folder.
+If all pass: stop the worker, then main; create a new createGameServer and createWorker over a fresh memory bus and fresh memory stores; wait for the worker to report up; delete the previous folder; send reload.
+Rooms, tickets and tokens are gone after a swap. That is intentional and printed in the terminal.
+client/ changes are not watched. With --client-url the developer&apos;s own Vite server handles hot reload; with static client/dist the dev kit serves files with Cache-Control: no-store, so a browser refresh picks up a new build.
+One version at a time. The dev kit runs only the version in the game&apos;s manifest. Multi-version testing is deferred.
+CLI
+Package. packages/dev-kit/, &quot;private&quot;: true, name @game-portal/dev-kit, ESM, bin: { &quot;console-game&quot;: &quot;./bin/console-game.js&quot; }. Dependencies: the workspace packages it imports, plus esbuild if the Phase 0 build needs it. No framework dependencies. The only public import from game-server is createGameServer and createWorker through that package&apos;s exports map; no deep imports into src/.
+Command. console-game dev [gameDir]. From the repo root: pnpm devkit dev ./games/chess-classic (root script devkit runs the bin with Node, so it works on Windows, macOS and Linux).
+Flag
+Default
+Meaning
+[gameDir]
+current directory
+Game root with manifest.json
+--port
+4300
+Base port B (section 8)
+--players
+max(2, minPlayers), max 8
+Number of panes
+--client-url
+none
+The developer&apos;s own client dev server
+--verbose
+off
+Also logs messages, bus and reconnect at debug
+Logging. The dev kit writes a private logging file into its temp directory and sets LOG_CONFIG to it, because packages/config/logging.json is tracked and must not be edited. Default: level info, pretty output, module worker at debug, which shows every applied or rejected action with its error code and description.
+Startup sequence
+Parse flags and read the game&apos;s manifest.json. Reject any executionModel other than sync_state or sync_tick with E9104.
+Check dist-devkit/ exists (E9105) and that every needed port is free (E9103).
+Resolve the client: --client-url, else client/dist/index.html served on B+11, else exit with E9105 and instructions.
+Set LOG_CONFIG, GAMES_DIR and CATALOG_FILE; import the game-server modules.
+Build the game, build the catalog, eagerly load the plugin. Any failure exits non-zero (E9102 wrapping the underlying codes).
+Create the memory bus and stores. Start createGameServer on B+10, then createWorker.
+Wait until /health reports worker-0 up. Time out after 5 seconds with the worker&apos;s error.
+Start the dev API app on B and B+1 to B+N; start the watcher.
+Print a banner: game name and version, the layout URL, each pane URL, the game-server URL, and the Ctrl+C hint.
+Shutdown. On SIGINT and SIGTERM: stop the watcher, the dev API listeners, the worker, main, and the static client server in that order; delete the temp directory; exit with code 0. A second signal exits immediately.
+New error codes (added to packages/errors/errorCatalog.js, next free codes after E9001)
+Code
+Name
+Meaning
+E9101
+DEVKIT_UNSUPPORTED
+Route or command the dev kit does not implement
+E9102
+DEVKIT_BUILD_FAILED
+Build, catalog or plugin load failed; carries the underlying codes
+E9103
+DEVKIT_PORT_IN_USE
+A required port is busy
+E9104
+DEVKIT_UNSUPPORTED_EXECUTION_MODEL
+Game is async or singleplayer
+E9105
+DEVKIT_CLIENT_MISSING
+No client source or shell build found
+Guardrails for touching shared code
+WP3 edits files the production path depends on, so these rules apply to every change in Phase 1.
+Additive only. New behaviour arrives as an optional parameter or a new file. When the parameter is omitted, behaviour is byte-for-byte what it is today.
+No dev kit branches in production code. There is no if (devkit) anywhere in apps/game-server, apps/api or packages/data. Differences come only from injected objects.
+Production entry files import no memory code. src/index.js and workerMain.js never import packages/data/memory or MemoryBus. Only the dev kit does.
+The game-server never imports the dev API, and packages/data never imports packages/dev-kit. Dependencies point one way: dev kit to game-server and data.
+Shared files are listed before editing. WP3 starts by listing every file it will touch; each is checked with git log --format=&apos;%an&apos; -- &lt;file&gt; so shared files are handled consciously, and the commit message names them.
+Memory classes copy contracts, not behaviour guesses. When a Redis class has an odd edge case (what a missing key returns, what a second take returns), the memory class reproduces it and the contract test pins it.
+Every new failure has a catalog code, added before use. Nothing throws a bare Error in new code.
+No bash, no symlinks, no shell spawning in the dev kit. It must run unchanged on Windows.
+No secrets and no network. The dev kit never reads packages/config/.env, never opens an outbound connection, and the smoke test proves it (section 12).
+Docs ship with code. docs/DEV_KIT.md is new, and docs/GAME_SERVER_PIPELINE.md gets a short section listing the injection seams.
+Known behavioural differences from production (documented in docs/DEV_KIT.md, not hidden)
+Difference
+Effect for a game developer
+Worker runs inside the main process
+An infinite loop in a plugin freezes the whole dev kit. In production the worker is marked down and restarted
+No worker crash recovery
+A thrown plugin error ends the room as in production, but there is no restart and restore path to test
+Memory state
+Everything is lost on a hot reload, by design
+WebSocket only
+Nothing about the WebRTC fast path can be tested here
+Fake profiles and energy
+Games that read profile data get the same fixed values every time
+Tests and exit criteria
+Test
+Where
+Runs in
+What it proves
+Store contract suite
+test/contract/stores.contract.mjs
+pnpm test (memory); pnpm test:stack (Redis)
+Single-use tickets, TTL expiry, token revoke, room write and read, snapshot save, load and clear behave the same in both implementations
+MemoryBus tests
+test/unit/memory-bus.test.mjs
+pnpm test
+Per-room ordering, ACK and NACK, 3 second timeout, JSON round trip (mutating a message after publish changes nothing)
+Dev API shape test
+test/unit/dev-api.test.mjs
+pnpm test
+Every route&apos;s response matches its golden sample (P5) and error statuses match statusOf
+Execute-function parity
+test/unit/execute-command.test.mjs
+pnpm test
+The extracted executeCommand returns what the consumer used to produce for create, leave, kick and delete
+Dev kit smoke test
+test/devkit-smoke.mjs
+on demand and in CI
+The full flow below, with no Redis, Supabase or Docker
+Browser checklist
+recorded in the WP8 pull request
+once per release candidate
+Two real panes play a game
+Smoke test flow (test/devkit-smoke.mjs)
+Set REDIS_URL=redis://127.0.0.1:1 and SUPABASE_URL=http://127.0.0.1:1, so any attempt to reach them fails loudly.
+Start the dev kit programmatically on random free ports against games/chess-classic.
+With the dev API&apos;s HTTP routes and the shell socket layer, create a room as Alice, join as Bob, start the match, play fool&apos;s mate, and assert MATCH_ENDED with Bob as winner by checkmate.
+Start a second match. Close Bob&apos;s socket, wait for the soft ghost, reconnect with the resumption token, and assert a snapshot arrives with the same state version.
+Touch a file under server/. Assert a reload event, that the old ticket is rejected, and that a new room works.
+Introduce a syntax error. Assert build-error, and that the running server still answers.
+Stop. Assert the process exits with code 0 and the temp directory is gone.
+Browser checklist (manual, once)
+☐ pnpm devkit:build, then pnpm devkit dev ./games/chess-classic with Redis and Docker stopped
+☐ Layout page shows two panes; each shows Alice and Bob
+☐ Alice creates a room, Bob joins by code, Alice starts, a full game plays by clicking squares
+☐ Reload Bob&apos;s pane mid-game: he can resume the match
+☐ Edit the plugin: both panes reload and a new game works
+☐ Ctrl+C: all processes stop, nothing is left listening
+Exit criteria. Phase 1 is complete when all of these are true:
+The smoke test passes with Redis and Supabase unavailable.
+pnpm test, pnpm test:stack and node test/chess-e2e.mjs pass on the same branch, so production behaviour is unchanged.
+The browser checklist is done and recorded.
+grep finds no import of ioredis, pg or @supabase/* reachable from the dev kit&apos;s start path.
+docs/DEV_KIT.md exists and the pipeline document lists the seams.
+Deferred to later phases
+Nothing here is forgotten; each item has an owner phase, and the dev kit answers it with a clear E9101 or E9104 until then.
+Item
+Why not now
+Owner phase
+async and singleplayer games
+Need the gs:async path, Postgres matches and the score API
+After Phase 2, decided with the first such third-party game
+Public matchmaking and invites
+The queue and invite flow live in the API and Redis
+Same as above
+WebRTC in the dev kit
+Native dependency; STUN/TURN setup
+Optional, after Phase 3
+Bots and getLegalActions runner
+Needs a headless socket client with sequence handling
+Phase 2
+console-game validate, simulateGame
+Test tooling, not runtime
+Phase 2
+Disconnect and latency simulation buttons
+Needs panel controls
+Phase 2
+Error panel in the shell
+Terminal output is enough for now
+Phase 2
+console-game bundle, npm packaging, rename to @console/*
+Public surface is frozen only after Phase 2
+Phase 3
+Isolate sandbox (PluginLoader)
+The dev kit runs local trusted code
+Phase 4
+Separate games domain and CSP
+Dev kit already uses separate origins per port
+Phase 5
+Multiple game versions at once
+One version per run is enough for development
+Phase 6
+Worker crash and main restart recovery tests
+Need real process control
+Existing backlog in the pipeline document
+Decisions to take later, with the date they matter. The gameId format (UUID today, slug/game in the HLD) and the npm package names (game-plugin-sdk and @game-portal/* today, @console/* in the HLD) must be settled before Phase 3 publishes anything. Phase 1 changes neither.
+Pre-flight checks (WP0)
+This strategy was written from the project documents, not from the source files. These ten read-only checks confirm the assumptions. Each has a fallback chosen in advance, so a surprising result changes a detail, not the plan. Record each result in the WP0 commit message or a short docs/DEV_KIT.md note.
+#
+Check
+How
+If it is not as assumed
+P1
+Phase 0 left the game as manifest.json, server/index.js, client/, with a bundle script that writes &lt;out&gt;/&lt;folder&gt;/&lt;version&gt;/
+Read the Phase 0 build script and the game folder
+Change only the input adapter inside buildGame (section 9)
+P2
+The Redis touchpoints in game-server and worker match the seam table
+grep -rniE &quot;redis|ioredis&quot; apps/game-server/src packages/data/redis
+Add a memory class for each extra touchpoint; update section 4
+P3
+BusClient public surface and message envelope
+Read BusClient.js and busSchema.js
+Match whatever the surface is; MemoryBus mirrors it exactly
+P4
+StreamCommandConsumer can give up its validate-and-run step as a function
+Read the consumer and RoomCommandHandler
+Extract the function; if the result and ack are interleaved, split them so only the middle moves
+P5
+Real API response shapes for every route platformApi.js calls
+Run the real stack once and save one response per route into test/fixtures/api-golden/
+Dev API mirrors the saved samples, not the docs
+P6
+GameView takes the game as a prop and needs no games.js registry entry
+Read GameView.jsx and games.js
+Pass a descriptor built from /__dev/config.json through the same shape games.js uses
+P7
+Whether upgradeHandler.js checks the WebSocket Origin header
+Read the file
+If it does, allow the dev origins http://127.0.0.1:&lt;B+1..B+N&gt; through config, not through a code branch
+P8
+Whether catalogUtils caches the catalog or computes GAMES_DIR at import
+Read catalogUtils.js
+Set the environment first (as planned); if the catalog is cached, add an additive resetCatalogCache() export and call it on every swap
+P9
+Whether any module on the game-server path needs Supabase or Postgres variables at import
+Read packages/config/env.js and imports
+Make those reads lazy; as a last resort the dev kit sets inert placeholder values, and the smoke test&apos;s closed-port check proves nothing connects
+P10
+The frame launch flow (frameId, token, origin binding) works with a game origin on a different port of 127.0.0.1
+Run GameSession unit test with a fake origin of that form
+Fix the origin the dev config reports; never relax GameSession&apos;s checks
+After P1 to P10. Update this document wherever a check changed a detail, then start WP1 and WP2.

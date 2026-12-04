@@ -96,13 +96,15 @@ export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAcc
 
     // the game catalog (apps/api games table)
     getGame: (gameId) => call("GET", `/api/games/${encodeURIComponent(gameId)}`),
+    getRelease: (gameId) => call('GET',`/api/games/${encodeURIComponent(gameId)}/release`),
+    getRoomRelease: (roomId) => call('GET',`/api/rooms/${encodeURIComponent(roomId)}/release`),
 
     // rooms (the api forwards them to the game-server over the redis stream)
-    async createRoom(gameId) {
-      const room = await call("POST", "/api/rooms", { gameId });
+    async createRoom(gameId, expectedReleaseId) {
+      const room = await call("POST", "/api/rooms", { gameId, ...(expectedReleaseId?{expectedReleaseId}:{}) });
       // a slow (deferred) create comes back without a ticket
       const wsAuthUrl = room.wsAuthUrl ?? (await call("POST", `/api/rooms/${room.roomId}/ticket`)).wsAuthUrl;
-      return { roomId: room.roomId, wsAuthUrl };
+      return { ...room, wsAuthUrl };
     },
     ticket: (roomId) => call("POST", `/api/rooms/${encodeURIComponent(roomId)}/ticket`),
     leaveRoom: (roomId) => call("POST", `/api/rooms/${encodeURIComponent(roomId)}/leave`),
@@ -120,7 +122,7 @@ export function createPlatformApi({ onLoggedOut = () => {}, baseUrl = "", getAcc
     cancelMatchmaking: (ticketId) => call("POST", "/api/matchmaking/cancel", { ticketId }),
 
     // singleplayer runs
-    startSession: (gameId) => call("POST", "/api/singleplayer/sessions", { gameId }),
+    startSession: (gameId, expectedReleaseId) => call("POST", "/api/singleplayer/sessions", { gameId, ...(expectedReleaseId?{expectedReleaseId}:{}) }),
     endSession: (sessionId, body) => call("POST", `/api/singleplayer/sessions/${encodeURIComponent(sessionId)}/end`, body),
   };
 }

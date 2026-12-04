@@ -59,6 +59,16 @@ export { RedisRoomManager } from "./redis/RedisRoomManager.js";
 export { RedisWsTokenVerifierRepo } from "./redis/RedisWsTokenVerifierRepo.js";
 export { RedisMatchmakingQueue } from "./redis/RedisMatchmakingQueue.js";
 
+// In-memory repositories for the local dev kit. Production entry points do not import them.
+export { MemoryGameStateRepo } from "./memory/MemoryGameStateRepo.js";
+export { MemoryReconnectTokens } from "./memory/MemoryReconnectTokens.js";
+export { MemoryRoomStore } from "./memory/MemoryRoomStore.js";
+export { MemoryStreamPublisher } from "./memory/MemoryStreamPublisher.js";
+export { MemoryWsTickets } from "./memory/MemoryWsTickets.js";
+
+// Shared business-rule helpers (used by both production API and dev-kit)
+export { validateRoomJoin } from "./rooms/validateRoomJoin.js";
+
 // Redis Streams (event pipeline between game-server and the workers)
 export { Streams, SessionEventType, deadLetterStream } from "./streams/StreamNames.js";
 export { StreamPublisher } from "./streams/StreamPublisher.js";

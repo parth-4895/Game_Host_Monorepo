@@ -12,10 +12,12 @@
     "migrate:status": "node scripts/migrate.js --status"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@game-portal/config": "workspace:*",
-    "ioredis": "^6.0.0",
-    "pg": "^8.11.0",
     "@game-portal/errors": "workspace:*",
-    "@game-portal/observability": "workspace:*"
+    "@game-portal/observability": "workspace:*",
+    "game-plugin-sdk": "workspace:*",
+    "ioredis": "^6.0.0",
+    "pg": "^8.11.0"
   }
 }

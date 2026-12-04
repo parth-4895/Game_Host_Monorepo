@@ -27,9 +27,8 @@ function gamesDir(layout) {
 }
 const manifest = (over = {}) => ({ ...tttManifest, ...over });
 
-test("the repo's games build into a catalog (tic-tac-toe, and flappy-duel through its symlink)", () => {
+test("the repo fixtures build into a catalog without removed first-party symlinks", () => {
   const catalog = buildCatalog(path.join(GS, "games"));
-  assert.equal(catalog["359e912b-0dbd-4481-8a4e-bbd18df20b78"]?.displayName, "Flappy Duel", "symlinked game folders are followed");
   assert.equal(catalog[TTT_ID].displayName, "Tic Tac Toe");
   assert.equal(catalog[TTT_ID].latestVersion, "1.0.0");
   assert.equal(catalog[TTT_ID].versions["1.0.0"].serverEntry, "tic-tac-toe/1.0.0/server/index.js");

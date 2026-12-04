@@ -32,6 +32,7 @@ export class RoomRuntime {
       roomId: this.roomId,
       gameId: this.game.gameId,
       version: this.game.version,
+      ...(this.game.releaseId ? {releaseId:this.game.releaseId} : {}),
       playerIds: this.playerIds,
       settings: this.settings,
       state: this.state,

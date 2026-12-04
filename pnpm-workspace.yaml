@@ -1,5 +1,7 @@
 packages:
   - "packages/*"
   - "apps/*"
+  - "games/*"
 allowBuilds:
+  esbuild: true
   msgpackr-extract: false

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { SocketManager } from "../socket/socketManager.js";
 import { GameSession } from "./GameSession.js";
+import { gameForRelease, releaseSandbox } from '@console/shell-core';
 
 const TRANSPORT_KEY = "shell.transport";
 const readTransport = () => {
@@ -14,10 +15,11 @@ const readTransport = () => {
   }
 };
 
-export function GameView({ game, user, api, roomCode = null, onExit = null }) {
+export function GameView({ game, user, api, roomCode = null, resumeRoomCode = null, onRoomBound = null, onExit = null }) {
   const [transport, setTransport] = useState(readTransport);
   const [status, setStatus] = useState({ connection: "idle", rtc: "off", via: null, ping: null });
   const [session, setSession] = useState(null);
+  const [launch,setLaunch]=useState({game,roomCode,resume:false});
 
   // one GameSession per game view: created once the ice config (STUN/TURN) is known
   useEffect(() => {
@@ -26,12 +28,25 @@ export function GameView({ game, user, api, roomCode = null, onExit = null }) {
     api.ice().then((iceConfig) => {
       if (cancelled) return;
       s = new GameSession({
-        game,
+        game:launch.game,
         user,
         api,
         iceConfig,
         transport: readTransport(),
-        roomCode,
+        roomCode:launch.roomCode,
+        resumeRoomCode:launch.resume?launch.roomCode:resumeRoomCode,
+        onReleaseChanged:(release,context)=>{
+          const nextGame=gameForRelease(launch.game,release);
+          setSession(null);
+          setLaunch({game:nextGame,roomCode:context.roomCode,resume:context.autoJoin});
+        },
+        onRoomBound:(code)=>{
+          onRoomBound?.(code);
+          if(!launch.game.releaseId || !window.location.pathname.startsWith('/play'))return;
+          const url=new URL(window.location.href);
+          if(code)url.searchParams.set('roomCode',code);else url.searchParams.delete('roomCode');
+          window.history.replaceState(null,'',url);
+        },
         createSocket: (opts) => new SocketManager(opts),
         onStatus: setStatus,
       });
@@ -42,7 +57,7 @@ export function GameView({ game, user, api, roomCode = null, onExit = null }) {
       cancelled = true;
       s?.dispose("left the game");
     };
-  }, [game, user, api, roomCode]);
+  }, [launch, user, api, resumeRoomCode, onRoomBound]);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -85,7 +100,7 @@ export function GameView({ game, user, api, roomCode = null, onExit = null }) {
             src={session.launchUrl()}
             allow="autoplay; fullscreen"
             // allow-forms: without it the browser silently blocks form submits inside the game
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            sandbox={releaseSandbox(launch.game.release)}
           />
         ) : (
           <p className="muted">Loading…</p>

@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-dotenv.config({
-  path: path.join(__dirname, ".env"),
+// Embedders can disable file loading; injected runtimes need no production credentials.
+if(process.env.CONFIG_ENV_FILE!=='none')dotenv.config({
+  path: process.env.CONFIG_ENV_FILE??path.join(__dirname, ".env"),
 });
 
 export const env = {

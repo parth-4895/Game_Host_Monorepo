@@ -40,6 +40,9 @@ import { SessionManager } from './services/SessionManager.js';
 import { ScoreSubmissionHandler } from './services/ScoreSubmissionHandler.js';
 import { MatchmakingService } from './services/MatchmakingService.js';
 import { AsyncTurnSweeper } from './services/AsyncTurnSweeper.js';
+import { PostgresReleaseRepository } from '@game-portal/data/releases/PostgresReleaseRepository.js';
+import { ReleaseService } from '@game-portal/data/releases/ReleaseService.js';
+import { createArtifactStorage } from '@game-portal/data/releases/storageConfig.js';
 
 const { Pool } = pg;
 
@@ -60,6 +63,10 @@ export async function bootStrap(config) {
 
   // ── Postgres pool ──────────────────────────────────────────────────────────
   const pool = new Pool({ connectionString: config.DATABASE_URL });
+  const releaseConfig = {...process.env,...config};
+  const releasesEnabled = config.NODE_ENV === 'PRODUCTION' || releaseConfig.RELEASES_ENABLED === 'true';
+  const releaseService = releasesEnabled ? new ReleaseService({repo:new PostgresReleaseRepository(pool),
+    storage:createArtifactStorage({...releaseConfig,ARTIFACT_STORAGE:releaseConfig.ARTIFACT_STORAGE??(config.NODE_ENV==='PRODUCTION'?'r2':'local')})}) : null;
 
   // ── ioredis client ─────────────────────────────────────────────────────────
   const redis = new Redis(config.REDIS_URL, {
@@ -79,7 +86,7 @@ export async function bootStrap(config) {
   const friendGraphRepo = new PostgresFriendGraphRepo(pool, redis);
   const userRepo        = new PostgresUserRepo(pool, redis);
   const roomStateRepo   = new RedisRoomManager(redis);
-  const gameRepo        = new PostgresGameRepo(pool, redis);
+  const gameRepo        = new PostgresGameRepo(pool, redis, {publishedReleases:releasesEnabled});
   const leaderboardRepo = new PostgresLeaderboardRepo(pool, redis);
   const platformScoreRepo   = new PostgresPlatformScoreRepo(pool, redis);
   const streakRepo          = new PostgresStreakRepo(pool);
@@ -130,6 +137,7 @@ export async function bootStrap(config) {
   const platformScoreService = new PlatformScoreService({ platformScoreRepo, userRepo });
   const scoreService = new ScoreService({ streakRepo, scoreSubmissionRepo, anomalyFlagRepo, gameService });
   const asyncGameService = new AsyncGameService({
+    releaseService,
     pool,
     asyncGameRepo,
     gameService,
@@ -150,6 +158,7 @@ export async function bootStrap(config) {
     eventEmitter: gameEvents,
   });
   const sessionManager = new SessionManager({
+    releaseService,
     redis,
     gameRepo,
     eventEmitter: gameEvents,
@@ -167,6 +176,8 @@ export async function bootStrap(config) {
   // ── Return dep container ───────────────────────────────────────────────────
   return {
     authAdaptor,
+    releaseService,
+    releaseInternalToken: releaseConfig.RELEASE_INTERNAL_TOKEN,
     supabaseAdmin,
     supabasePublic,
     pool,

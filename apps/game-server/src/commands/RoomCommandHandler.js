@@ -60,13 +60,14 @@ export class RoomCommandHandler {
 
   async #createRoom({ userId, data }) {
     // unknown game, bad player limits, ... keep their own code
-    const roomId = await this.roomManager.createRoom(data.gameId, userId, data.settings ?? {});
+    const roomId = await this.roomManager.createRoom(data.gameId, userId, data.settings ?? {}, data.expectedReleaseId);
     const room = await this.roomManager.getRoomData(roomId);
     // the host joins with a ws ticket issued by the api, like everyone else
     return {
       roomId,
       gameId: room.gameId,
       gameVersion: room.gameVersion,
+      ...(room.releaseId ? { releaseId:room.releaseId, release:room.release } : {}),
       maxPlayer: room.maxPlayer,
       minPlayer: room.minPlayer,
       machineId: room.machineId,

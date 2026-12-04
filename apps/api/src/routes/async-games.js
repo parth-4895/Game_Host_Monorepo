@@ -28,6 +28,7 @@ const ERROR_STATUS = {
 };
 
 function asyncGameErrorResponse(res, error) {
+  if(error?.name==='ReleaseError') return res.status(error.status).json({error:error.message,code:error.code});
   if (error instanceof AsyncGameError || error?.name === 'FriendError') {
     const status = ERROR_STATUS[error.code] ?? 400;
     return res.status(status).json({ error: error.message, code: error.code });
@@ -50,6 +51,7 @@ const ListQuery = z.object({ gameId: z.string().uuid() });
 
 // The game-server builds every state (the game's plugin): clients send only their moves.
 const CreateBody = z.object({
+  expectedReleaseId:z.string().uuid().optional(),
   gameId: z.string().uuid(),
   opponentIds: z.array(z.string().uuid()).min(1).max(7),
   settings: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= 5 * 1024, 'must be JSON under 5KB').optional(),

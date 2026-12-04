@@ -42,15 +42,16 @@ export class RoomManager {
     return this.RoomdbHandler.getRoom(roomId);
   }
 
-  async createRoom(gameId, hostId, setting = {}) {
+  async createRoom(gameId, hostId, setting = {}, expectedReleaseId) {
     if (!gameId || !hostId) {
       throw new AppError(Errors.ROOM_ARGS_MISSING, { method: "createRoom", gameId, hostId });
     }
 
     const game = await this.catalogUtils.getGame(gameId);
-    if (game.executionModel === "async") {
+    if (["async","singleplayer"].includes(game.executionModel)) {
       throw new AppError(Errors.GAME_NOT_REALTIME, { gameId });
     }
+    if (expectedReleaseId && game.releaseId !== expectedReleaseId) throw new AppError(Errors.RELEASE_CHANGED,{gameId});
 
     const assignedWorkerId = this.HandleWorker
       ? this.HandleWorker.assignWorker(gameId)
@@ -79,6 +80,12 @@ export class RoomManager {
     );
     const room = await this.RoomdbHandler.getRoom(roomId);
     room.gameVersion = game.latestVersion;
+    if (game.releaseId) {
+      room.releaseReferenceId=`${this.machineId}:${roomId}`;
+      await this.catalogUtils.pinRelease(game.releaseId,'room',room.releaseReferenceId);
+      room.releaseId=game.releaseId;
+      room.release=game.release;
+    }
     room.machineId = this.machineId;
     room.wsUrl = this.wsUrl;
     await this.#saveRoom(room);
@@ -153,6 +160,7 @@ export class RoomManager {
     await this.redisRoomManager.addRoom(roomId, room);
     await this.RoomdbHandler.delRoom(roomId, hostId);
     await this.redisRoomManager.delRoom(roomId, hostId);
+    if(room.releaseId) await this.catalogUtils.releaseReference?.('room',room.releaseReferenceId??`${this.machineId}:${roomId}`);
   }
 
   async handleDisconnect(userId, roomId) {

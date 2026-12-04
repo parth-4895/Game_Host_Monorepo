@@ -69,7 +69,7 @@ export class GameWorker {
   // idempotent: a retried ASSIGN_ROOM returns the already running game
   // restore: continue from the snapshot saved before the worker went down
   async #assignRoom(msg) {
-    const { gameId, version, playerIds, settings, restore } = AssignRoomPayload.parse(msg.payload);
+    const { gameId, version, releaseId, playerIds, settings, restore } = AssignRoomPayload.parse(msg.payload);
     let runtime = this.rooms.get(msg.roomId);
 
     if (!runtime) {
@@ -81,8 +81,18 @@ export class GameWorker {
         }
         snapshot = JSON.parse(raw);
       }
-      const game = await this.gameLoader.get(gameId, snapshot?.version ?? version);
-      runtime = new RoomRuntime({ roomId: msg.roomId, game, playerIds, settings, snapshot });
+      const game = await this.gameLoader.get(gameId, snapshot?.version ?? version, snapshot?.releaseId ?? releaseId);
+      try {
+        if (!["sync_state", "sync_tick"].includes(game.manifest.executionModel)) {
+          throw new AppError(Errors.GAME_NOT_REALTIME, { gameId });
+        }
+        runtime = new RoomRuntime({ roomId: msg.roomId, game, playerIds, settings, snapshot });
+        // Fail before installing a room if even its initial views cannot be produced.
+        runtime.views();
+      } catch (err) {
+        game.dispose?.();
+        throw err;
+      }
       this.rooms.set(msg.roomId, runtime);
       this.#saveSnapshot(runtime);
       if (game.manifest.executionModel === "sync_tick") {
@@ -117,6 +127,7 @@ export class GameWorker {
 
     let result;
     try {
+      await this.gameLoader.assertRelease?.(runtime.game.releaseId);
       result = runtime.applyAction(userId, action);
     } catch (err) {
       log.fail(new AppError(Errors.GAME_ERROR, { roomId, userId, sequence: action.sequence, hook: "applyAction" }, err), "game error");
@@ -155,6 +166,7 @@ export class GameWorker {
 
     let outcome;
     try {
+      await this.gameLoader.assertRelease?.(runtime.game.releaseId);
       outcome = runtime.connectionChange(msg.userId, status);
     } catch (err) {
       log.fail(new AppError(Errors.GAME_ERROR, { roomId: msg.roomId, hook: "onPlayerConnectionChange" }, err), "game error");
@@ -190,6 +202,7 @@ export class GameWorker {
     if (this.rooms.get(runtime.roomId) !== runtime || runtime.turn !== turn) return;
     let outcome;
     try {
+      await this.gameLoader.assertRelease?.(runtime.game.releaseId);
       outcome = runtime.turnTimeout();
     } catch (err) {
       log.fail(new AppError(Errors.GAME_ERROR, { roomId: runtime.roomId, hook: "onTurnTimeout" }, err), "game error");
@@ -217,7 +230,11 @@ export class GameWorker {
     if (!runtime) {
       throw new AppError(Errors.ROOM_NOT_ON_WORKER, { roomId: msg.roomId, workerId: this.workerId });
     }
-    return runtime.snapshot(msg.userId);
+    try { await this.gameLoader.assertRelease?.(runtime.game.releaseId); return runtime.snapshot(msg.userId); }
+    catch (err) {
+      await this.#endMatch(runtime, "server_error", null);
+      throw err;
+    }
   }
 
   #startTicking(runtime) {
@@ -293,6 +310,7 @@ export class GameWorker {
           matchId: runtime.roomId,
           gameId: runtime.game.gameId,
           version: runtime.game.version,
+          ...(runtime.game.releaseId?{releaseId:runtime.game.releaseId}:{}),
           playerIds: runtime.playerIds,
           reason,
           result,
@@ -321,6 +339,7 @@ export class GameWorker {
     const runtime = this.rooms.get(roomId);
     if (runtime?.tickTimer) clearInterval(runtime.tickTimer);
     if (runtime?.turnTimer) clearTimeout(runtime.turnTimer);
+    runtime?.game.dispose?.();
     this.rooms.delete(roomId);
     return {};
   }

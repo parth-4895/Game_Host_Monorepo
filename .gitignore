@@ -72,3 +72,6 @@ ehthumbs.db
 Game-Portal-Architecture-Reference-v2.docx
 # Generated game catalog (built by apps/game-server build:catalog)
 apps/game-server/src/generated/
+.games-dist/
+.artifacts/
+apps/shell/dist-devkit/

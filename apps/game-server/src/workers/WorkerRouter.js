@@ -21,6 +21,7 @@ export class WorkerRouter {
       payload: {
         gameId: room.gameId,
         version: room.gameVersion ?? undefined,
+        ...(room.releaseId?{releaseId:room.releaseId}:{}),
         playerIds: room.players.map((p) => p.playerId),
         settings: room.settings ?? {},
         restore,

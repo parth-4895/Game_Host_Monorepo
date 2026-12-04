@@ -3,9 +3,20 @@
   "displayName": "Tic Tac Toe (by mail)",
   "version": "1.0.0",
   "executionModel": "async",
-  "playerConfig": { "minPlayers": 2, "maxPlayers": 2 },
-  "leaderboardTypes": ["wins"],
-  "asyncConfig": { "turnTimeoutHours": 72, "abandonmentAction": "forfeit" },
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "asyncConfig": {
+    "turnTimeoutHours": 72,
+    "abandonmentAction": "forfeit"
+  },
   "capabilities": {},
-  "sandboxPermissions": {}
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/tic-tac-toe-by-mail"
 }

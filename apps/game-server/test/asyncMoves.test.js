@@ -1,7 +1,8 @@
+import { fileURLToPath } from "node:url";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCatalog } from '../src/gameCatalogScripts/buildCatalog.js';
-import { GAMES_DIR, CatalogUtils } from '../src/gameCatalogScripts/catalogUtils.js';
+import { CatalogUtils } from '../src/gameCatalogScripts/catalogUtils.js';
 import { GameLoader } from '../src/plugins/GameLoader.js';
 import { PluginValidator } from '../src/plugins/PluginValidator.js';
 import { AsyncMoveProcessor } from '../src/async/AsyncMoveProcessor.js';
@@ -13,7 +14,8 @@ const REALTIME_TTT = 'a81557c4-a456-447e-902f-a417a7a34242';
 const X = 'user-x';
 const O = 'user-o';
 
-const loader = new GameLoader(new CatalogUtils(buildCatalog(GAMES_DIR)), GAMES_DIR, new PluginValidator());
+const fixtureDir=fileURLToPath(new URL("../games",import.meta.url));
+const loader = new GameLoader(new CatalogUtils(buildCatalog(fixtureDir)), fixtureDir, new PluginValidator());
 const processor = new AsyncMoveProcessor({ gameLoader: loader });
 const handler = new AsyncCommandHandler({ processor });
 

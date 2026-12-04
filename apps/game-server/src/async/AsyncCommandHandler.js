@@ -13,6 +13,7 @@ const MatchSchema = z.object({
   matchId: id,
   gameId: id,
   gameVersion: z.string().nullable().optional(),
+  releaseId: z.string().uuid().nullable().optional(),
   status: z.enum(["active", "completed"]),
   playerIds: z.array(id).min(1),
   resignedIds: z.array(id),
@@ -27,6 +28,7 @@ const MatchSchema = z.object({
 export const ASYNC_COMMANDS = {
   ASYNC_CREATE_MATCH: z.object({
     gameId: id,
+    releaseId: z.string().uuid().optional(),
     playerIds: z.array(id).min(1).max(8),
     settings: z.record(z.string(), json).optional(),
   }),

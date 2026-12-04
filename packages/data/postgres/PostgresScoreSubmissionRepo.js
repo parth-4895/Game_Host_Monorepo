@@ -6,13 +6,13 @@ export class PostgresScoreSubmissionRepo extends ScoreSubmissionRepository {
     this.pool = pool;
   }
 
-  async create({ userId, gameId, leaderboardType, value, sessionId = null, sessionDurationMs = null, metadata = {} }) {
+  async create({ userId, gameId, leaderboardType, value, sessionId = null, sessionDurationMs = null, metadata = {}, releaseId = null }) {
     const { rows } = await this.pool.query(
       `INSERT INTO score_submissions
-         (user_id, game_id, leaderboard_type, value, session_id, session_duration_ms, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+         (user_id, game_id, leaderboard_type, value, session_id, session_duration_ms, metadata, release_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, submitted_at`,
-      [userId, gameId, leaderboardType, value, sessionId, sessionDurationMs, JSON.stringify(metadata)],
+      [userId, gameId, leaderboardType, value, sessionId, sessionDurationMs, JSON.stringify(metadata), releaseId],
     );
     return { id: rows[0].id, submittedAt: rows[0].submitted_at };
   }

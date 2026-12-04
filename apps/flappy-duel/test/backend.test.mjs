@@ -1,5 +1,5 @@
 // the game backend, loaded the way the game-server worker loads it: through the catalog
-// (apps/game-server/games/flappy-duel is a symlink to ../backend) and run in a RoomRuntime
+// from an explicit source catalog and run in a RoomRuntime
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "path";
@@ -14,9 +14,9 @@ const { RoomRuntime } = await imp("apps/game-server/src/workers/RoomRuntime.js")
 const { WORLD } = await imp("apps/flappy-duel/backend/1.0.0/server/index.js");
 
 const GAME_ID = "359e912b-0dbd-4481-8a4e-bbd18df20b78";
-const gamesDir = path.join(ROOT, "apps/game-server/games");
-const catalog = buildCatalog(gamesDir);
-const game = await new GameLoader({ getGame: async (id) => catalog[id] }, gamesDir, new PluginValidator()).get(GAME_ID);
+const { sourceGame } = await imp("test/helpers/source-game.mjs");
+const { catalog, loader, gameId } = sourceGame(path.join(ROOT, "apps/flappy-duel/backend/1.0.0"));
+const game = await loader.get(gameId);
 
 let clock = 0;
 function match(players = ["p1", "p2"]) {
@@ -44,7 +44,7 @@ function autopilot(rt, player) {
   if (bird.alive && s.phase === "playing" && bird.y > next.gapY + 10 && bird.vy > -100) flap(rt, player);
 }
 
-test("the game is in the catalog through the symlink and passes the plugin contract", () => {
+test("the source game passes the catalog and plugin contracts", () => {
   assert.equal(catalog[GAME_ID].displayName, "Flappy Duel");
   assert.equal(catalog[GAME_ID].executionModel, "sync_tick");
   assert.equal(game.manifest.tickConfig.tickRateHz, 30);

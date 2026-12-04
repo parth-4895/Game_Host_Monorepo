@@ -15,6 +15,7 @@ const workers = Array.from({ length: GAME_WORKERS }, (_, i) => ({
   env: {
     WORKER_ID: `worker-${i}`,
     MACHINE_ID,
+    GAMES_DIR: process.env.GAMES_DIR,
   },
 }));
 
@@ -29,6 +30,7 @@ const main = {
   env: {
     MACHINE_ID,
     GAME_SERVER_PORT: process.env.GAME_SERVER_PORT ?? 3001,
+    GAMES_DIR: process.env.GAMES_DIR,
   },
 };
 

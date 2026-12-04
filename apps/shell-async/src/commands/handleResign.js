@@ -1,3 +1,4 @@
+import { withAsyncMatch } from "../bridge/releaseRequests.js";
 import { AsyncResponseSchemas } from "@console/sdk-shared";
 import { runRestCommand } from "@console/shell-core";
 import { api } from "../api/clients.js";
@@ -8,7 +9,7 @@ export default async function handleResign({ frameId, args, nonce, cmd }) {
   const state = await runRestCommand({
     frameId, cmd, nonce,
     schema: AsyncResponseSchemas.RESIGN,
-    request: () => api.post(matchPath(args.matchId, "/resign")),
+    request: () => withAsyncMatch(frameId,args.matchId,()=>api.post(matchPath(args.matchId, "/resign"))),
   });
   if (state) watchMatch(frameId, state);
 }

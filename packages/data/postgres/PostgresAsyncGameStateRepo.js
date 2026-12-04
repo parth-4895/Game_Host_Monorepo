@@ -1,6 +1,6 @@
 import { AsyncGameStateRepository } from '../interfaces/AsyncGameStateRepository.js';
 
-const COLUMNS = `id, game_id, game_version, status, player_ids, resigned_ids, winner_ids,
+const COLUMNS = `id, game_id, game_version, release_id, status, player_ids, resigned_ids, winner_ids,
   current_turn_user_id, state, version, move_count, created_at, updated_at, completed_at`;
 
 const ms = (d) => (d == null ? null : new Date(d).getTime());
@@ -10,6 +10,7 @@ function toMatch(r) {
     matchId: r.id,
     gameId: r.game_id,
     gameVersion: r.game_version,
+    releaseId: r.release_id,
     status: r.status,
     playerIds: r.player_ids,
     resignedIds: r.resigned_ids,
@@ -30,12 +31,12 @@ export class PostgresAsyncGameStateRepo extends AsyncGameStateRepository {
     this.pool = pool;
   }
 
-  async create({ gameId, gameVersion = null, playerIds, currentTurnUserId, state = {} }) {
+  async create({ matchId = null, gameId, gameVersion = null, releaseId = null, playerIds, currentTurnUserId, state = {} }) {
     const { rows } = await this.pool.query(
-      `INSERT INTO async_matches (game_id, game_version, player_ids, current_turn_user_id, state)
-       VALUES ($1, $2, $3::uuid[], $4, $5)
+      `INSERT INTO async_matches (game_id, game_version, player_ids, current_turn_user_id, state, release_id, id)
+       VALUES ($1, $2, $3::uuid[], $4, $5, $6, COALESCE($7::uuid,gen_random_uuid()))
        RETURNING ${COLUMNS}`,
-      [gameId, gameVersion, playerIds, currentTurnUserId, JSON.stringify(state)],
+      [gameId, gameVersion, playerIds, currentTurnUserId, JSON.stringify(state), releaseId, matchId],
     );
     return toMatch(rows[0]);
   }

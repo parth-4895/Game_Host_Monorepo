@@ -24,6 +24,7 @@ export class ReconnectionManager {
   #tokens = new Map(); // roomId:userId -> current reassumption token
 
   constructor({ roomManager, connectionRegistry, dispatcher, workerRouter, tokenRepo, timings = TIMINGS }) {
+    this.stopped=false;
     this.roomManager = roomManager;
     this.connectionRegistry = connectionRegistry;
     this.dispatcher = dispatcher;
@@ -45,6 +46,7 @@ export class ReconnectionManager {
 
   // the socket of a player in a running match closed or stopped answering pings
   async onSocketLost(ws, cause) {
+    if(this.stopped)return;
     const { roomId, userId } = ws;
     if (cause === "heartbeat" && this.connectionRegistry.getSocketConnection(userId) !== ws) return;
     const entry = this.#entry(roomId, userId);
@@ -55,6 +57,7 @@ export class ReconnectionManager {
     ws.ghost = true;
     log.debug({ roomId, userId, cause }, "soft ghost");
     await this.roomManager.setPlayerStatus(roomId, userId, "soft_ghost");
+    if(this.stopped)return;
 
     // socket still open (missed pong): keep probing, a pong brings the player straight back
     if (cause === "heartbeat" && ws.readyState === WebSocket.OPEN) {
@@ -69,11 +72,18 @@ export class ReconnectionManager {
     }, this.timings.SOFT_GHOST_MS);
   }
 
+  stop() {
+    this.stopped=true;
+    for(const entry of this.#players.values())this.#clearTimers(entry);
+    this.#players.clear();this.#tokens.clear();
+  }
+
   // the client says its app went to the background (CLIENT_SUSPENDED): soft ghost right away,
   // instead of after a missed heartbeat. No probing: a background tab still answers pings, which
   // would end the ghost at once. CLIENT_RESUMED (or a new socket) brings the player back; past
   // the soft ghost time the socket is dropped like any other and the client reconnects.
   async onSuspended(ws) {
+    if(this.stopped)return;
     const { roomId, userId } = ws;
     const entry = this.#entry(roomId, userId);
     if (entry.status !== "connected") return;
@@ -82,6 +92,7 @@ export class ReconnectionManager {
     ws.ghost = true;
     log.debug({ roomId, userId }, "soft ghost (client suspended)");
     await this.roomManager.setPlayerStatus(roomId, userId, "soft_ghost");
+    if(this.stopped)return;
     entry.softTimer = setTimeout(() => {
       this.#toHardGhost(roomId, userId).catch((err) => log.fail(err, "hard ghost failed", { roomId, userId }));
     }, this.timings.SOFT_GHOST_MS);
@@ -236,6 +247,7 @@ export class ReconnectionManager {
       .playerStatus(room, userId, "hard_ghost")
       .catch((err) => log.fail(err, "status to worker failed", { roomId, userId }));
 
+    if(this.stopped)return;
     entry.hardTimer = setTimeout(() => {
       this.markLeft(roomId, userId, "disconnect").catch((err) => log.fail(err, "afk leave failed", { roomId, userId }));
     }, this.timings.HARD_GHOST_MS);

@@ -15,9 +15,18 @@ import { createRtcRouter } from './routes/rtc.js';
 import { env } from '@game-portal/config';
 import { rateLimit } from './middleware/rateLimit.js';
 import { createRoomsRouter, createCommandsRouter } from './routes/rooms.js';
+import { createInternalReleaseRouter, createReleaseAdminRouter } from './routes/releases.js';
 
 export function mountRoutes(app, deps) {
   const { authMiddleware, userService, energyService, redis } = deps;
+  if (deps.releaseService) {
+    app.get('/api/sdk/deprecations',authMiddleware,async(_req,res)=>{
+      try{res.json({notices:await deps.releaseService.listDeprecations()});}
+      catch{res.status(503).json({code:'RELEASE_UNAVAILABLE'});}
+    });
+    app.use('/internal/releases',createInternalReleaseRouter({releaseService:deps.releaseService,token:deps.releaseInternalToken}));
+    app.use('/api/admin/releases',createReleaseAdminRouter({releaseService:deps.releaseService,authMiddleware}));
+  }
 
   // Per-IP ceilings, checked before auth. Login/signup get a much lower one.
   app.use('/api/auth', rateLimit(redis, { name: 'auth', limit: 20, windowSec: 60 }));
@@ -36,7 +45,7 @@ export function mountRoutes(app, deps) {
 
   app.use('/api/circles', createCircleRouter({ authMiddleware, circleService: deps.circleService }));
 
-  app.use('/api/games', createGameRouter({ authMiddleware, gameService: deps.gameService }));
+  app.use('/api/games', createGameRouter({ authMiddleware, gameService: deps.gameService, releaseService:deps.releaseService }));
   app.use('/api/friends', friendsRoutes({ authMiddleware, friendService: deps.friendService }));
 
   app.use('/api/leaderboard', createLeaderboardRouter({ authMiddleware, leaderboardService: deps.leaderboardService }));
@@ -55,6 +64,7 @@ export function mountRoutes(app, deps) {
     gameCommands: deps.gameCommands,
     roomStateRepo: deps.roomStateRepo,
     wsTicketRepo: deps.wsTicketRepo,
+    releaseService: deps.releaseService,
   }));
   app.use('/api/commands', createCommandsRouter({ authMiddleware, gameCommands: deps.gameCommands }));
 

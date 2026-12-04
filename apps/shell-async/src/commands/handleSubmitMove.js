@@ -1,3 +1,4 @@
+import { withAsyncMatch } from "../bridge/releaseRequests.js";
 import { AsyncResponseSchemas } from "@console/sdk-shared";
 import { runRestCommand } from "@console/shell-core";
 import { api } from "../api/clients.js";
@@ -11,10 +12,10 @@ export default async function handleSubmitMove({ frameId, args, nonce, cmd }) {
   const state = await runRestCommand({
     frameId, cmd, nonce,
     schema: AsyncResponseSchemas.SUBMIT_MOVE,
-    request: () => api.post(matchPath(args.matchId, "/moves"), {
+    request: () => withAsyncMatch(frameId,args.matchId,()=>api.post(matchPath(args.matchId, "/moves"), {
       move: args.move,
       expectedVersion: args.expectedVersion,
-    }),
+    })),
   });
   if (state) watchMatch(frameId, state);
 }

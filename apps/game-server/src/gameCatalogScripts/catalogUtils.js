@@ -4,12 +4,16 @@ import { fileURLToPath } from "url";
 import { AppError, Errors } from "@game-portal/errors";
 
 const __dirName = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(__dirName, "../../../..");
 
-// games/<gameFolder>/<version>/{manifest.json, server/index.js}
-export const GAMES_DIR =
-  process.env.GAMES_DIR ?? path.resolve(__dirName, "../../games");
-export const CATALOG_FILE =
-  process.env.CATALOG_FILE ?? path.resolve(__dirName, "../generated/catalog.json");
+// GAMES_DIR resolved against repo root (default: <repo>/.games-dist)
+export const GAMES_DIR = process.env.GAMES_DIR
+  ? path.resolve(REPO_ROOT, process.env.GAMES_DIR)
+  : path.resolve(REPO_ROOT, ".games-dist");
+
+export const CATALOG_FILE = process.env.CATALOG_FILE
+  ? path.resolve(REPO_ROOT, process.env.CATALOG_FILE)
+  : path.resolve(__dirName, "../generated/catalog.json");
 
 export function loadCatalog(catalogFile = CATALOG_FILE) {
   if (!fs.existsSync(catalogFile)) {

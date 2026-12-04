@@ -9,6 +9,7 @@ import { SessionError } from '../services/SessionManager.js';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function sessionErrorResponse(res, error) {
+  if(error?.name==='ReleaseError')return res.status(error.status).json({error:error.message,code:error.code});
   if (error instanceof SessionError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
@@ -28,7 +29,7 @@ export function createSingleplayerRouter({ sessionManager, authMiddleware }) {
       return res.status(400).json({ error: 'gameId must be a valid uuid', code: 'GAME_ID_INVALID' });
     }
     try {
-      return res.status(201).json(await sessionManager.start(req.user.userId, gameId));
+      return res.status(201).json(await sessionManager.start(req.user.userId, gameId, req.body.expectedReleaseId));
     } catch (error) {
       return sessionErrorResponse(res, error);
     }

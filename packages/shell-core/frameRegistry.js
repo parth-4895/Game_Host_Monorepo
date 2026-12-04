@@ -36,14 +36,15 @@ export function gameFrameOrigin(frameUrl) {
  * @param {string} frameId
  * @param {{ window: Window, origin: string, gameId: string }} frame
  */
-export function registerFrame(frameId, { window, origin, gameId }) {
+export function registerFrame(frameId, { window, origin, gameId, releaseId, resumeMatchId, onReleaseRequired }) {
   if (!frameId || !window || !origin || !gameId) {
     throw new Error("[frameRegistry] frameId, window, origin and gameId are required");
   }
   if (origin === globalThis.location?.origin) {
     throw new Error("[frameRegistry] refusing a game frame on the platform's own origin");
   }
-  frames.set(frameId, { frameId, window, origin, gameId });
+  frames.set(frameId, { frameId, window, origin, gameId, ...(releaseId?{releaseId}:{}),
+    ...(resumeMatchId?{resumeMatchId}:{}),...(onReleaseRequired?{onReleaseRequired}:{}) });
 }
 
 export function getFrame(frameId) {
