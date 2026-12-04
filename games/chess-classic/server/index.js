@@ -106,4 +106,27 @@ export default class Chess extends GamePluginContract {
       over: Boolean(state.endedBy),
     };
   }
+
+  // optional bot hook: returns an array of valid move payloads ({ from, to, promotion? })
+  // returns [] if it's not the player's turn or the game has ended
+  getLegalActions(state, playerId) {
+    if (state.endedBy) return [];
+    if (this.getCurrentTurn(state) !== playerId) return [];
+    const o = outcome(state.pos, state.seen);
+    if (o.over) return [];
+
+    const actions = [];
+    for (const m of legalMoves(state.pos)) {
+      const from = name(m.from);
+      const to = name(m.to);
+      if (m.promotion) {
+        for (const p of ["q", "r", "b", "n"]) {
+          actions.push({ from, to, promotion: p });
+        }
+      } else {
+        actions.push({ from, to });
+      }
+    }
+    return actions;
+  }
 }

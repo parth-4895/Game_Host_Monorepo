@@ -33,6 +33,15 @@ export class GamePluginContract {
     return null;
   }
 
+  // optional: returns the list of legal actions for playerId in the given state.
+  // Bots call this to decide what to do. Return formats:
+  //   null  → this game does not implement the hook (default)
+  //   []    → the player has no legal actions (checkmate, stalemate, not their turn)
+  //   [...] → array of game-specific action payloads the player may send
+  getLegalActions(state, playerId) {
+    return null;
+  }
+
   // optional (sync_state + async): whose turn it is. A sync_state game with it and a manifest
   // turnConfig gets the platform's turn clock (turn/TurnTimer.js); an async game gets its turn
   // order from it instead of seat order
