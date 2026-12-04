@@ -1,5 +1,9 @@
 {
   "name": "game-plugin-sdk",
   "version": "1.0.0",
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "zod": "^3.23.0",
+    "semver": "^7.8.5"
+  }
 }

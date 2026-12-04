@@ -36,7 +36,7 @@ export default class Chess extends GamePluginContract {
     return state.players[state.pos.turn];
   }
 
-  // the clock (manifest turnConfig "forefit") ends in onPlayerConnectionChange(..., "left"): a forfeit
+  // the clock (manifest turnConfig "forfeit") ends in onPlayerConnectionChange(..., "left"): a forfeit
 
   applyAction(state, action, playerId) {
     const colour = state.players.w === playerId ? "w" : state.players.b === playerId ? "b" : null;

@@ -46,7 +46,8 @@ export function validateScore(leaderboardType, score, metadata) {
 }
 
 export class SessionManager {
-  constructor({ redis, gameRepo, eventEmitter, scoreSubmissionHandler, now = () => Date.now() }) {
+  constructor({ redis, gameRepo, eventEmitter, scoreSubmissionHandler, releaseService = null, now = () => Date.now() }) {
+    this.releaseService=releaseService;
     this.redis = redis;
     this.gameRepo = gameRepo;
     this.eventEmitter = eventEmitter;
@@ -66,20 +67,23 @@ export class SessionManager {
   }
 
   /** → { sessionId, startedAt } */
-  async start(userId, gameId) {
+  async start(userId, gameId, expectedReleaseId) {
     await this._requirePlayableGame(gameId);
 
     const sessionId = randomUUID();
     const startedAt = this.now();
+    const release=this.releaseService ? await this.releaseService.pinPublished(gameId,'singleplayer',sessionId,
+      {expectedReleaseId,expiresAt:startedAt+SESSION_TTL_SEC*1000}) : null;
+    const leaderboardType=release?.descriptor.manifest.leaderboardTypes[0];
     await this.redis.set(
       sessionKey(sessionId),
-      JSON.stringify({ userId, gameId, startedAt }),
+      JSON.stringify({ userId, gameId, startedAt, ...(release?{releaseId:release.id,leaderboardType}:{}) }),
       'EX',
       SESSION_TTL_SEC,
     );
 
     await this.eventEmitter.sessionStarted({ sessionId, gameId, userId, mode: 'singleplayer', at: startedAt });
-    return { sessionId, startedAt };
+    return { sessionId, startedAt, ...(release?{releaseId:release.id}:{}) };
   }
 
   /**
@@ -96,7 +100,9 @@ export class SessionManager {
     }
 
     const game = await this._requirePlayableGame(session.gameId);
-    if (score !== undefined) validateScore(game.leaderboard_type, score, metadata);
+    if(session.releaseId)await this.releaseService?.getPinned(session.releaseId);
+    const leaderboardType=session.leaderboardType??game.leaderboard_type;
+    if (score !== undefined) validateScore(leaderboardType, score, metadata);
 
     // Claim the session. If another request ended it between our GET and
     // here, GETDEL returns null and this one backs off.
@@ -121,15 +127,17 @@ export class SessionManager {
       const { submissionId, storedScore, improved } = await this.scoreSubmissionHandler.submit({
         userId,
         gameId: session.gameId,
-        leaderboardType: game.leaderboard_type,
+        leaderboardType,
         value: score,
         sessionId,
         sessionDurationMs: durationMs,
         metadata: metadata ?? {},
+        ...(session.releaseId?{releaseId:session.releaseId}:{}),
       });
       submitted = { submissionId, storedScore, improved };
     }
 
+    if(session.releaseId) await this.releaseService?.releaseReference('singleplayer',sessionId);
     return { sessionId, durationMs, score: submitted };
   }
 }

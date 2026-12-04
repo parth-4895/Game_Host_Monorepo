@@ -15,6 +15,7 @@ export const STREAM_COMMANDS = {
     scope: "any",
     schema: z.object({
       gameId: z.string().min(1),
+      expectedReleaseId: z.string().uuid().optional(),
       settings: z
         .object({
           maxPlayer: z.number().int().positive().optional(),

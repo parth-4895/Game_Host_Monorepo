@@ -7,8 +7,8 @@
 //                                                     skip / afk_warning (optional)
 //   forfeit uses the game's onPlayerConnectionChange(state, playerId, "left"), like leaving
 //
-// turnTimeOutAction: "skip" | "forefit" (the manifest schema's spelling) | "afk_warning";
-// afk_warning becomes a forfeit after afkWarningBeforeForeFit missed turns in a row.
+// turnTimeoutAction: "skip" | "forfeit" (the manifest schema's spelling) | "afk_warning";
+// afk_warning becomes a forfeit after afkWarningsBeforeForfeit missed turns in a row.
 
 export const DEFAULT_AFK_WARNINGS = 2;
 
@@ -16,11 +16,11 @@ export const DEFAULT_AFK_WARNINGS = 2;
 export function turnClockOf(manifest, plugin) {
   const cfg = manifest?.turnConfig;
   if (manifest?.executionModel !== "sync_state" || !cfg || typeof plugin?.getCurrentTurn !== "function") return null;
-  const action = cfg.turnTimeOutAction === "forefit" ? "forfeit" : cfg.turnTimeOutAction;
+  const action = cfg.turnTimeoutAction;
   return {
-    ms: cfg.turnTimeOutSeconds * 1000,
+    ms: cfg.turnTimeoutSeconds * 1000,
     action,
-    maxWarnings: cfg.afkWarningBeforeForeFit ?? DEFAULT_AFK_WARNINGS,
+    maxWarnings: cfg.afkWarningsBeforeForfeit ?? DEFAULT_AFK_WARNINGS,
   };
 }
 

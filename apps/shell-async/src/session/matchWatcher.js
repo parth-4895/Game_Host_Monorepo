@@ -3,6 +3,7 @@ import { emitToFrame } from "@console/shell-core";
 import { api } from "../api/clients.js";
 import { asyncSessions } from "./asyncSessions.js";
 import { POLL_INTERVAL_MS } from "../config.js";
+import { ensureAsyncRelease } from '../bridge/releaseBinding.js';
 
 // Async games have no socket. Each frame "watches" the match it last loaded;
 // a single timer re-fetches those matches and pushes GAME_STATE_UPDATE when
@@ -22,6 +23,7 @@ async function pollOnce() {
     if (!session.ready || !watch) continue;
     try {
       const { data } = await api.get(`/api/async-games/${encodeURIComponent(watch.matchId)}`);
+      ensureAsyncRelease(session.frameId,data);
       const parsed = AsyncGameStateSchema.safeParse(data);
       if (!parsed.success) continue;
 

@@ -17,11 +17,13 @@ export class ScoreSubmissionHandler {
    * @param {{ userId, gameId, leaderboardType, value: number, sessionId?, sessionDurationMs?, metadata? }} s
    * @returns {Promise<{ submissionId, storedScore, improved }>}
    */
-  async submit({ userId, gameId, leaderboardType, value, sessionId = null, sessionDurationMs = null, metadata = {} }) {
+  async submit({ userId, gameId, leaderboardType, value, sessionId = null, sessionDurationMs = null, metadata = {}, releaseId = null }) {
     if (!Number.isFinite(value)) throw new Error('score value must be a finite number');
+    if(releaseId)metadata={...metadata,releaseId};
 
     const { id: submissionId, submittedAt } = await this.scoreSubmissionRepo.create({
       userId, gameId, leaderboardType, value, sessionId, sessionDurationMs, metadata,
+      ...(releaseId?{releaseId}:{}),
     });
 
     const { storedScore, improved } = await this.leaderboardRepo.submitEntry(

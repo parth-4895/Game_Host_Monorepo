@@ -38,11 +38,16 @@ function gameErrorResponse(res, error) {
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
-export function createGameRouter({ gameService, authMiddleware }) {
+export function createGameRouter({ gameService, authMiddleware, releaseService = null }) {
   const router = Router();
 
   // All game endpoints require authentication.
   router.use(authMiddleware);
+  router.get('/:gameId/release',async(req,res)=>{
+    try {if(!releaseService)return res.status(503).json({code:'RELEASES_NOT_CONFIGURED'});
+      return res.json(await releaseService.publicPublished(req.params.gameId));
+    } catch(e) {return res.status(e.status??500).json({code:e.code??'RELEASE_ERROR'});}
+  });
 
   // ── Catalog ────────────────────────────────────────────────────────────────
 

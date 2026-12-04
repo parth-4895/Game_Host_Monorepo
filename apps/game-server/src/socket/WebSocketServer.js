@@ -30,4 +30,9 @@ export class WssServer {
       });
     });
   }
+
+  async stop() {
+    for(const socket of this.wss.clients)socket.terminate();
+    await new Promise(resolve=>this.wss.close(resolve));
+  }
 }

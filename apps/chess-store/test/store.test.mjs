@@ -13,9 +13,9 @@ const { buildCatalog } = await imp("apps/game-server/src/gameCatalogScripts/buil
 const { GameLoader } = await imp("apps/game-server/src/plugins/GameLoader.js");
 const { PluginValidator } = await imp("apps/game-server/src/plugins/PluginValidator.js");
 
-const gamesDir = path.join(ROOT, "apps/game-server/games");
-const catalog = buildCatalog(gamesDir);
-const game = await new GameLoader({ getGame: async (id) => catalog[id] }, gamesDir, new PluginValidator()).get(CHESS_GAME_ID);
+const { sourceGame } = await imp("test/helpers/source-game.mjs");
+const { catalog, loader, gameId } = sourceGame(path.join(ROOT, "games/chess-classic"));
+const game = await loader.get(gameId);
 
 // a real finished match (fool's mate), as the worker would publish it
 function finished() {

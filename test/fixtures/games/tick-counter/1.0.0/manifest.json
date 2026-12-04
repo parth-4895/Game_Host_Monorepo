@@ -3,9 +3,21 @@
   "displayName": "Tick Counter (test fixture)",
   "version": "1.0.0",
   "executionModel": "sync_tick",
-  "playerConfig": { "minPlayers": 1, "maxPlayers": 4 },
-  "leaderboardTypes": ["score"],
-  "tickConfig": { "tickRateHz": 20, "tickBudgetMs": 10, "cpuCost": 1 },
+  "playerConfig": {
+    "minPlayers": 1,
+    "maxPlayers": 4
+  },
+  "leaderboardTypes": [
+    "score"
+  ],
+  "tickConfig": {
+    "tickRateHz": 20,
+    "tickBudgetMs": 10,
+    "cpuCost": 1
+  },
   "capabilities": {},
-  "sandboxPermissions": {}
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/tick-counter-test-fixture"
 }

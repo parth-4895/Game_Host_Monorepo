@@ -115,7 +115,7 @@ export class MatchmakingService {
     if (status === 'matched') {
       const wsAuthUrl = await issueWsTicket(this.wsTicketRepo, userId, ticket.roomId, ticket.wsUrl);
       await this.queue.clearUserTicket(userId, ticketId);
-      return { status, ticketId, roomId: ticket.roomId, wsAuthUrl };
+      return { status, ticketId, roomId: ticket.roomId, wsAuthUrl, ...(ticket.release?{release:ticket.release}:{}) };
     }
     if (status === 'failed') {
       await this.queue.clearUserTicket(userId, ticketId);
@@ -171,7 +171,7 @@ export class MatchmakingService {
 
   _creationOutcome(result) {
     return result.ok
-      ? { status: 'matched', roomId: result.data.roomId, wsUrl: result.data.wsUrl }
+      ? { status: 'matched', roomId: result.data.roomId, wsUrl: result.data.wsUrl, ...(result.data.release?{release:result.data.release}:{}) }
       : { status: 'failed', errorCode: result.error?.code ?? 'CREATE_ROOM_FAILED' };
   }
 

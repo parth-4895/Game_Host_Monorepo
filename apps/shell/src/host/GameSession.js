@@ -71,7 +71,12 @@ export class GameSession {
    * @param {string|null} [o.roomCode]            opened from a room invite (passed to the game's url)
    * @param {(status) => void} [o.onStatus]       for the shell's ui (connection, transport, ping)
    */
-  constructor({ game, user, api, createSocket, transport = "webrtc", iceConfig = null, roomCode = null, onStatus = () => {}, log = console }) {
+  constructor({ game, user, api, createSocket, transport = "webrtc", iceConfig = null, roomCode = null, resumeRoomCode = null, onReleaseChanged = null, onRoomBound = () => {}, onStatus = () => {}, log = console }) {
+    this.onRoomBound=onRoomBound;
+    this.disposed=false;
+    this.joiningRoom=null;
+    this.resumeRoomCode=resumeRoomCode;
+    this.onReleaseChanged=onReleaseChanged;
     this.game = game;
     this.roomCode = roomCode; // opened from an invite: the game reads it from its url and joins
     this.user = user;
@@ -111,10 +116,21 @@ export class GameSession {
     return url.toString();
   }
 
+  async #ensureRelease(reply,roomCode) {
+    if(this.disposed)throw new ShellError('SOCKET_DISCONNECTED','Game view closed');
+    if(!this.game.releaseId)return;
+    if(!reply.release || reply.release.gameId!==this.game.gameId)throw new ShellError('RELEASE_MISMATCH','Missing or mismatched room release');
+    if(reply.release.releaseId===this.game.releaseId)return;
+    if(!this.onReleaseChanged)throw new ShellError('RELEASE_MISMATCH','Load the room client before joining');
+    this.onReleaseChanged(reply.release,{roomCode,autoJoin:true});
+    throw new ShellError('RELEASE_SWITCHED','Loading the matching room client');
+  }
+
   // window "message" events: only from the game's origin, as [opcode, data]. The first valid
   // HANDSHAKE (it can arrive before the iframe's load event) binds the frame; after that only
   // that frame is listened to.
   handleWindowMessage(event) {
+    if(this.disposed)return;
     if (event.origin !== this.gameOrigin) return;
     if (!Array.isArray(event.data) || event.data.length !== 2) return;
     const [opcode, data] = event.data;
@@ -163,6 +179,13 @@ export class GameSession {
       serverTime: Date.now(),
       sdkVersion: parsed.data.sdkVersion ?? SDK_VERSION,
     });
+    if(this.resumeRoomCode) {
+      const roomCode=this.resumeRoomCode;this.resumeRoomCode=null;
+      this.#handlers.JOIN_ROOM({roomCode}).then(()=>{
+        this.#emit('ROOM_JOINED',{roomId:this.room.roomId,player:this.#profile(this.user.id),timestamp:Date.now()});
+        this.#emitRoomState();
+      }).catch(err=>this.log.warn('[shell] release handoff join failed',err));
+    }
   }
 
   // ---------------------------------------------------------------- commands (game -> shell)
@@ -190,6 +213,12 @@ export class GameSession {
       }
       reply(out ? out.data : data);
     } catch (err) {
+      if(['E6017','RELEASE_CHANGED'].includes(err.code) && this.onReleaseChanged && this.api.getRelease) {
+        try {
+          const release=await this.api.getRelease(this.game.gameId);
+          this.onReleaseChanged(release,{roomCode:null,autoJoin:false});
+        } catch(refreshError) {this.log.warn('[shell] release refresh failed',refreshError);}
+      }
       const e = err instanceof ShellError ? err : new ShellError("SHELL_ERROR", String(err?.message ?? err));
       reply(null, { code: e.code, message: e.message, category: e.category, retryable: e.retryable });
     }
@@ -216,7 +245,7 @@ export class GameSession {
     START_SESSION: async () => {
       // a run still open was walked away from
       if (this.playSessionId) this.#abandonPlaySession();
-      const started = await this.api.startSession(this.game.gameId);
+      const started = await this.api.startSession(this.game.gameId,this.game.releaseId);
       this.playSessionId = started.sessionId;
       return started;
     },
@@ -249,21 +278,32 @@ export class GameSession {
 
     CREATE_ROOM: async () => {
       this.#assertNoRoom();
-      const created = await this.api.createRoom(this.game.gameId);
+      const created = await this.api.createRoom(this.game.gameId,this.game.releaseId);
+      await this.#ensureRelease(created,created.roomId);
       await this.#connect(created.roomId, created.wsAuthUrl);
       return { roomId: this.room.roomId, roomCode: this.room.roomId, isPrivate: this.room.isPrivate ?? true };
     },
 
     JOIN_ROOM: async ({ roomCode }) => {
-      this.#assertNoRoom();
       const code = roomCode.trim().toUpperCase();
-      const ticket = await this.api.ticket(code);
-      await this.#connect(code, ticket.wsAuthUrl);
-      if (this.room.gameId !== this.game.gameId) {
-        await this.#leave();
-        throw new ShellError("ROOM_NOT_FOUND", `room ${code} is for another game`);
+      if(this.joiningRoom) {
+        if(this.joiningRoom.code===code)return this.joiningRoom.promise;
+        throw new ShellError('GAME_ALREADY_STARTED','Another room join is in progress');
       }
-      return this.#roomReply();
+      this.#assertNoRoom();
+      const promise=(async()=>{
+        const ticket = await this.api.ticket(code);
+        await this.#ensureRelease(ticket,code);
+        await this.#connect(code, ticket.wsAuthUrl);
+        if (this.room.gameId !== this.game.gameId) {
+          await this.#leave();
+          throw new ShellError("ROOM_NOT_FOUND", `room ${code} is for another game`);
+        }
+        return this.#roomReply();
+      })();
+      this.joiningRoom={code,promise};
+      try{return await promise;}
+      finally{if(this.joiningRoom?.promise===promise)this.joiningRoom=null;}
     },
 
     GET_ROOM_STATE: async () => {
@@ -354,11 +394,12 @@ export class GameSession {
     }, intervalMs);
   }
 
-  async #joinMatched({ roomId, wsAuthUrl }) {
+  async #joinMatched({ roomId, wsAuthUrl, release }) {
     // matchmaking stays set until the room is joined, so CREATE_ROOM / JOIN_ROOM stay refused
     clearTimeout(this.matchmaking.timer);
     try {
       if (this.room) return this.log.warn(`[shell] matched into ${roomId} while already in ${this.room.roomId}, not joining`);
+      await this.#ensureRelease({release},roomId);
       await this.#connect(roomId, wsAuthUrl);
     } catch (err) {
       return this.log.warn("[shell] could not join the matched room", err);
@@ -382,6 +423,7 @@ export class GameSession {
   }
 
   #assertNoRoom() {
+    if(this.joiningRoom)throw new ShellError('GAME_ALREADY_STARTED','A room join is in progress');
     if (this.room) throw new ShellError("GAME_ALREADY_STARTED", `already in room ${this.room.roomId}: leave it first`);
     if (this.matchmaking) throw new ShellError("GAME_ALREADY_STARTED", "looking for a match: cancel matchmaking first");
   }
@@ -397,6 +439,7 @@ export class GameSession {
 
   // ---------------------------------------------------------------- the socket (shell -> game-server)
   async #connect(roomId, wsAuthUrl) {
+    if(this.disposed)throw new ShellError('SOCKET_DISCONNECTED','Game view closed');
     this.expectedRoomId = roomId;
     this.wsBase = wsAuthUrl.slice(0, wsAuthUrl.indexOf("/ws?"));
     const joined = this.#waitFor("room", { errorable: true });
@@ -414,6 +457,7 @@ export class GameSession {
     this.socket.connect(null);
     try {
       await joined;
+      this.onRoomBound(roomId);
     } catch (err) {
       this.socket.disconnect();
       this.socket = null;
@@ -422,6 +466,7 @@ export class GameSession {
   }
 
   async #leave() {
+    this.onRoomBound(null);
     const roomId = this.room?.roomId;
     this.socket?.disconnect();
     this.socket = null;
@@ -669,6 +714,8 @@ export class GameSession {
   }
 
   dispose(reason = "shell closed the game") {
+    if(this.disposed)return;
+    this.disposed=true;
     this.#rejectAll(new ShellError("SOCKET_DISCONNECTED", reason));
     if (this.playSessionId) this.#abandonPlaySession();
     if (this.matchmaking) {

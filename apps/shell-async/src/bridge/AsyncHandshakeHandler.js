@@ -8,6 +8,9 @@ import {
 import { getFrame, emitToFrame, checkSdkVersion } from "@console/shell-core";
 import { asyncSessions } from "../session/asyncSessions.js";
 import { api } from "../api/clients.js";
+import { ensureAsyncRelease } from './releaseBinding.js';
+import { watchMatch } from '../session/matchWatcher.js';
+import { AsyncGameStateSchema } from '@console/sdk-shared';
 
 // Same contract as the realtime shell: the router has verified the sender is
 // the iframe we launched; validate, open the session, load the player, READY.
@@ -36,7 +39,7 @@ export async function handleAsyncHandshake(data, frameId) {
     return;
   }
 
-  asyncSessions.set(frameId, { gameId: clientId });
+  asyncSessions.set(frameId, { gameId: clientId, releaseId:frame.releaseId });
 
   try {
     const { data: profile } = await api.get("/api/users/getUser");
@@ -44,6 +47,12 @@ export async function handleAsyncHandshake(data, frameId) {
     if (!asyncSessions.get(frameId)) return; // frame closed meanwhile
     asyncSessions.patch(frameId, { userId: player.userId, ready: true });
     emitToFrame(frameId, AsyncEvent.READY, { player, serverTime: Date.now(), sdkVersion: SDK_VERSION });
+    if(frame.resumeMatchId) {
+      const {data}=await api.get(`/api/async-games/${encodeURIComponent(frame.resumeMatchId)}`);
+      ensureAsyncRelease(frameId,data);
+      const state=AsyncGameStateSchema.parse(data);watchMatch(frameId,state);
+      emitToFrame(frameId,AsyncEvent.GAME_STATE_UPDATE,state);
+    }
   } catch (err) {
     const status = err.response?.status ?? 0;
     console.error("[async handshake] could not load the player profile:", err.message);

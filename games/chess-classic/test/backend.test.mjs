@@ -1,5 +1,5 @@
 // the chess rules (engine.js checked against known perft counts) and the plugin, loaded the way the
-// worker loads it: through the catalog (apps/game-server/games/chess is a symlink) and run in a RoomRuntime
+// worker loads it: through a source catalog and run in a RoomRuntime
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "path";
@@ -7,16 +7,16 @@ import { fileURLToPath, pathToFileURL } from "url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const imp = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
-const E = await imp("apps/chess/backend/1.0.0/server/engine.js");
+const E = await import("../server/engine.js");
 const { buildCatalog } = await imp("apps/game-server/src/gameCatalogScripts/buildCatalog.js");
 const { GameLoader } = await imp("apps/game-server/src/plugins/GameLoader.js");
 const { PluginValidator } = await imp("apps/game-server/src/plugins/PluginValidator.js");
 const { RoomRuntime } = await imp("apps/game-server/src/workers/RoomRuntime.js");
 
 const GAME_ID = "39c5c0ad-5c98-4626-9270-4fb44c0eec33";
-const gamesDir = path.join(ROOT, "apps/game-server/games");
-const catalog = buildCatalog(gamesDir);
-const game = await new GameLoader({ getGame: async (id) => catalog[id] }, gamesDir, new PluginValidator()).get(GAME_ID);
+const { sourceGame } = await imp("test/helpers/source-game.mjs");
+const { catalog, loader, gameId } = sourceGame(path.join(ROOT, "games/chess-classic"));
+const game = await loader.get(gameId);
 
 // ---------- engine ----------
 function fromFen(fen) {

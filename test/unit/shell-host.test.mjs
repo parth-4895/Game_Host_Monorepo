@@ -10,6 +10,8 @@ const { EventSchemas, ResponseSchemas, Opcode } = await imp("packages/shared/sch
 
 const GAME = { gameId: "359e912b-0dbd-4481-8a4e-bbd18df20b78", name: "Flappy Duel", url: "http://localhost:4201/" };
 const ORIGIN = "http://localhost:4201";
+const releaseFixture=(id)=>({descriptorVersion:1,releaseId:id,gameId:GAME.gameId,version:'1.0.0',releaseHash:'a'.repeat(64),executionModel:'sync_state',sdkVersion:'^1.0.0',
+  client:{entryUrl:`https://games.test/${id}/client/index.html`,sha256:'b'.repeat(64)},sandboxPermissions:{allowForms:false,allowPopups:false,allowSameOrigin:true}});
 const ME = { id: "u-alice", email: "alice@test.local" };
 
 function setup({ transport = "webrtc" } = {}) {
@@ -55,6 +57,38 @@ function setup({ transport = "webrtc" } = {}) {
   const handshake = () => fromGame(Opcode.HANDSHAKE, { v: 1, token: session.token, frameId: session.frameId, clientId: GAME.gameId, roomCode: null, sdkVersion: "1.0.0" });
   return { session, frame, api, sockets, events, replies, command, fromGame, handshake, warnings };
 }
+
+test('joining an older release replaces the iframe before any socket can use the wrong client',async()=>{
+  const t=setup();t.handshake();
+  const current='11111111-1111-4111-8111-111111111111',older='22222222-2222-4222-8222-222222222222';
+  t.session.game={...GAME,releaseId:current};let handoff;
+  t.session.onReleaseChanged=(release,context)=>{handoff={release,context};};
+  t.api.ticket=async()=>({release:releaseFixture(older),wsAuthUrl:'ws://gs/ws?token=test'});
+  const reply=await t.command('JOIN_ROOM',{roomCode:'room01'});
+  assert.equal(reply.error.code,'RELEASE_SWITCHED');assert.equal(t.sockets.length,0);
+  assert.equal(handoff.release.releaseId,older);assert.deepEqual(handoff.context,{roomCode:'ROOM01',autoJoin:true});
+  t.session.dispose();
+});
+
+test('a stale create refreshes the descriptor instead of connecting a mismatched client',async()=>{
+  const t=setup();t.handshake();let refreshed=false;
+  t.session.game={...GAME,releaseId:'11111111-1111-4111-8111-111111111111'};
+  t.api.createRoom=async()=>{throw Object.assign(new Error('release changed'),{code:'E6017'});};
+  t.api.getRelease=async()=>releaseFixture('22222222-2222-4222-8222-222222222222');
+  t.session.onReleaseChanged=()=>{refreshed=true;};
+  await t.command('CREATE_ROOM',{isPrivate:true,maxPlayers:2});assert.equal(refreshed,true);assert.equal(t.sockets.length,0);t.session.dispose();
+});
+
+test('an SDK auto-join and release handoff share one ticket and socket',async()=>{
+  const t=setup(),id='11111111-1111-4111-8111-111111111111';let tickets=0;
+  t.session.game={...GAME,releaseId:id};t.session.resumeRoomCode='ROOM01';
+  t.api.ticket=async()=>{tickets++;return {release:releaseFixture(id),wsAuthUrl:'ws://gs/ws?token=test'};};
+  t.handshake();const joined=t.command('JOIN_ROOM',{roomCode:'ROOM01'});
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(tickets,1);assert.equal(t.sockets.length,1);
+  t.sockets[0].server('ROOM_JOINED',{roomId:'ROOM01',room:room([ME.id]),timestamp:1});
+  assert.equal((await joined).data.roomId,'ROOM01');t.session.dispose();
+});
 const room = (players, phase = "waiting") => ({ roomId: "ROOM01", phase, gameId: GAME.gameId, maxPlayer: 2, minPlayer: 2, players: players.map((p, i) => ({ playerId: p, isHost: i === 0 })), host: players[0] });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 

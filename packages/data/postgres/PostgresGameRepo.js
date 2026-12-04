@@ -4,10 +4,11 @@ import { GameRepository } from "../interfaces/GameRepository.js";
 // game_catalog -> per-game enabled flag, synced by the game-server catalog build.
 // A game with no game_catalog row is treated as disabled.
 export class PostgresGameRepo extends GameRepository {
-  constructor(pool, redis) {
+  constructor(pool, redis, { publishedReleases = false } = {}) {
     super();
     this.pool = pool;
     this.redis = redis;
+    this.publishedReleases=publishedReleases;
   }
 
   GAME_LIST_KEY = `games:list`;
@@ -18,16 +19,18 @@ export class PostgresGameRepo extends GameRepository {
   }
 
   _toGame(game) {
+    const manifest=game.release_manifest;
     return {
       game_id: game.game_id,
-      game_name: game.name,
+      public_name: game.public_name ?? null,
+      game_name: manifest?.displayName??game.name,
       game_description: game.description,
       metadata: game.metadata,
       tags: game.tags,
       game_type: game.game_type,
       image_url: game.image_url,
-      min_players: game.min_players,
-      max_players: game.max_players,
+      min_players: manifest?.playerConfig.minPlayers??game.min_players,
+      max_players: manifest?.playerConfig.maxPlayers??game.max_players,
     };
   }
 
@@ -77,7 +80,7 @@ export class PostgresGameRepo extends GameRepository {
     const gameKey = this.GAME_LIST_KEY;
 
     try {
-      const cached = await this.redis.get(gameKey);
+      const cached = this.publishedReleases ? null : await this.redis.get(gameKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -86,10 +89,11 @@ export class PostgresGameRepo extends GameRepository {
     }
 
     const result = await this.pool.query(
-      `SELECT g.game_id, g.name, g.description, g.metadata, g.tags, g.game_type,
-              g.image_url, g.max_players, g.min_players
+      `SELECT g.game_id, g.public_name, g.name, g.description, g.metadata, g.tags, g.game_type,
+              g.image_url, g.max_players, g.min_players, r.descriptor->'manifest' AS release_manifest
        FROM Games g
        JOIN game_catalog gc ON gc.game_id = g.game_id
+       LEFT JOIN game_releases r ON r.id=g.published_release_id
        WHERE gc.is_enabled = true
        ORDER BY g.name`,
     );
@@ -110,7 +114,7 @@ export class PostgresGameRepo extends GameRepository {
     const cacheGameDetailKey = this._gameDetailKey(gameId);
 
     try {
-      const cachedGameDetail = await this.redis.get(cacheGameDetailKey);
+      const cachedGameDetail = this.publishedReleases ? null : await this.redis.get(cacheGameDetailKey);
       if (cachedGameDetail) {
         return JSON.parse(cachedGameDetail);
       }
@@ -120,9 +124,10 @@ export class PostgresGameRepo extends GameRepository {
 
     try {
       const result = await this.pool.query(
-        `SELECT g.*, COALESCE(gc.is_enabled, false) AS is_enabled
+        `SELECT g.*, r.descriptor->'manifest' AS release_manifest, COALESCE(gc.is_enabled, false) AS is_enabled
          FROM Games g
          LEFT JOIN game_catalog gc ON gc.game_id = g.game_id
+         LEFT JOIN game_releases r ON r.id=g.published_release_id
          WHERE g.game_id = $1`,
         [gameId],
       );
@@ -133,7 +138,7 @@ export class PostgresGameRepo extends GameRepository {
       const game = result.rows[0];
       const gameDetail = {
         ...this._toGame(game),
-        leaderboard_type: game.leaderboard_type,
+        leaderboard_type: game.release_manifest?.leaderboardTypes[0]??game.leaderboard_type,
         dev_id: game.dev_id,
         is_enabled: game.is_enabled,
         created_at: game.created_at,

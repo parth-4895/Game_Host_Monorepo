@@ -1,3 +1,4 @@
+import { boundAsyncResponse } from "../bridge/releaseRequests.js";
 import { AsyncResponseSchemas } from "@console/sdk-shared";
 import { runRestCommand } from "@console/shell-core";
 import { api } from "../api/clients.js";
@@ -9,7 +10,7 @@ export default async function handleLoadGameState({ frameId, args, nonce, cmd })
   const state = await runRestCommand({
     frameId, cmd, nonce,
     schema: AsyncResponseSchemas.LOAD_GAME_STATE,
-    request: () => api.get(matchPath(args.matchId)),
+    request: () => boundAsyncResponse(frameId,api.get(matchPath(args.matchId))),
   });
   if (state) watchMatch(frameId, state);
 }

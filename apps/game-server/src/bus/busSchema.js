@@ -23,6 +23,7 @@ export const BusKind = {
 export const AssignRoomPayload = z.object({
   gameId: z.string().min(1),
   version: z.string().optional(), // latest version when missing
+  releaseId: z.string().uuid().optional(),
   playerIds: z.array(z.string().min(1)).min(1),
   settings: z.record(z.string(), z.unknown()).optional(),
   restore: z.boolean().optional(), // rebuild from the saved snapshot (worker restart)

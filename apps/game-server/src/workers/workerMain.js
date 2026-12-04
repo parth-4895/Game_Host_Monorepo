@@ -14,6 +14,9 @@ import { CatalogUtils, GAMES_DIR, loadCatalog } from "../gameCatalogScripts/cata
 import { GameLoader } from "../plugins/GameLoader.js";
 import { PluginValidator } from "../plugins/PluginValidator.js";
 import { GameWorker } from "./GameWorker.js";
+import { createWorker } from "./createWorker.js";
+import { releaseWorkerDeps } from "../plugins/releaseWorkerDeps.js";
+import { ReleaseCatalog } from "../gameCatalogScripts/ReleaseCatalog.js";
 import { AppError, Errors } from "@game-portal/errors";
 import { getLogger, initLogging } from "@game-portal/observability";
 
@@ -35,6 +38,7 @@ if (!WORKER_ID) {
 }
 
 let pub, sub, data, asyncReader, gameLoader;
+const releaseDeps = releaseWorkerDeps();
 try {
   pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
   sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
@@ -42,7 +46,7 @@ try {
   data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
   // blocking reads of the async command stream need their own connection
   asyncReader = createRedisClient(env.REDIS_URL, `${WORKER_ID}:async-reader`);
-  gameLoader = new GameLoader(new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator());
+  gameLoader = new GameLoader(releaseDeps.releaseClient ? new ReleaseCatalog(releaseDeps.releaseClient) : new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator(), releaseDeps);
 } catch (err) {
   startupFailed(err);
 }
@@ -53,15 +57,6 @@ const bus = new BusClient({
   source: WORKER_ID,
 });
 const finishedPublisher = new StreamPublisher(data, { maxLen: 10_000 });
-const worker = new GameWorker({
-  bus,
-  workerId: WORKER_ID,
-  mainChannel: channels.mainIn(MACHINE_ID),
-  gameLoader,
-  snapshotRepo: new RedisGameStateRepo(data),
-  // finished matches with their final state, for the games' own stores (apps/chess-store)
-  onMatchFinished: (event) => finishedPublisher.publish(Streams.GAME_FINISHED, event),
-});
 
 // async (turn-by-turn) matches: the api sends each command with the match (it keeps them in
 // postgres), any worker of any machine runs the game's logic and answers
@@ -76,11 +71,22 @@ const asyncCommands = new StreamCommandConsumer({
   commandHandler: new AsyncCommandHandler({ processor: new AsyncMoveProcessor({ gameLoader }) }),
 });
 
+const workerInstance = createWorker({
+  machineId: MACHINE_ID,
+  workerId: WORKER_ID,
+  bus,
+  gameStateRepo: new RedisGameStateRepo(data),
+  publisher: finishedPublisher,
+  ...releaseDeps,
+  catalogUtils: releaseDeps.releaseClient ? new ReleaseCatalog(releaseDeps.releaseClient) : new CatalogUtils(loadCatalog()),
+  gamesDir: GAMES_DIR,
+  asyncCommands,
+});
+
 async function shutdown(signal) {
   log.info({ signal }, "shutting down");
   try {
-    await asyncCommands.stop();
-    await worker.stop();
+    await workerInstance.stop();
   } finally {
     pub.disconnect();
     sub.disconnect();
@@ -91,5 +97,5 @@ async function shutdown(signal) {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-await worker.start().catch(startupFailed);
-await asyncCommands.start().catch(startupFailed);
+await workerInstance.start().catch(startupFailed);
+

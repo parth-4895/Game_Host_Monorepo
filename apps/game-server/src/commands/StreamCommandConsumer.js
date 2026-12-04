@@ -7,6 +7,7 @@ import {
 } from "@game-portal/data/redis/gameCommandStreams.js";
 import { AppError, Errors, toAppError } from "@game-portal/errors";
 import { getLogger } from "@game-portal/observability";
+import { executeCommand } from "./executeCommand.js";
 
 const log = getLogger("commands");
 
@@ -169,22 +170,8 @@ export class StreamCommandConsumer {
       userId: cmd.userId,
       machineId: this.machineId,
     };
-    try {
-      const data = await this.commandHandler.run({
-        command: cmd.command,
-        userId: cmd.userId,
-        roomId: cmd.roomId || null,
-        payload: JSON.parse(cmd.payload ?? "{}"),
-      });
-      log.debug({ requestId: cmd.requestId, command: cmd.command }, "command done");
-      return { ...base, ok: true, data, finishedAt: Date.now() };
-    } catch (err) {
-      // only the code goes back to the api
-      const error = toAppError(err, Errors.COMMAND_FAILED, { command: cmd.command });
-      log.fail(error, "command failed", { requestId: cmd.requestId, command: cmd.command, userId: cmd.userId }, error.status >= 500 ? "error" : "debug");
-      // only the code goes back, plus the game's own text for a rejected move (E3007)
-      const reason = error.code === Errors.INVALID_ACTION.code ? error.details?.reason : undefined;
-      return { ...base, ok: false, error: { code: error.code, ...(reason ? { reason } : {}) }, finishedAt: Date.now() };
-    }
+    const res = await executeCommand(this.commandHandler, cmd, { machineId: this.machineId });
+    return { ...base, ...res, finishedAt: Date.now() };
   }
 }
+

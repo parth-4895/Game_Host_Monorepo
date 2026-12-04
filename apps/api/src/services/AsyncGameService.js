@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // apps/api/src/services/AsyncGameService.js
 // Async (turn-by-turn) matches. The api owns them (postgres) and the platform's own checks
 // (who may play: login, the game's type and player count, friends only); the game-server owns
@@ -48,6 +49,7 @@ const toCommandMatch = (m) => ({
   matchId: m.matchId,
   gameId: m.gameId,
   gameVersion: m.gameVersion ?? null,
+  releaseId: m.releaseId ?? null,
   status: m.status,
   playerIds: m.playerIds,
   resignedIds: m.resignedIds,
@@ -62,8 +64,9 @@ const toCommandMatch = (m) => ({
 export const TURN_SWEEP_MIN_IDLE_MS = 60 * 60 * 1000; // no game's turn clock is shorter than 1 hour
 
 export class AsyncGameService {
-  constructor({ pool, asyncGameRepo, gameService, friendService, publisher, gameCommands }) {
+  constructor({ pool, asyncGameRepo, gameService, friendService, publisher, gameCommands, releaseService = null }) {
     this.pool = pool;
+    this.releaseService = releaseService;
     this.asyncGameRepo = asyncGameRepo;
     this.gameService = gameService;
     this.friendService = friendService;
@@ -150,6 +153,11 @@ export class AsyncGameService {
     }
   }
 
+  async _public(match, view = match.state) {
+    const release = this.releaseService && match.releaseId ? await this.releaseService.publicPinned(match.releaseId) : null;
+    return {...publicMatch({...match,state:view}),...(release?{release}:{})};
+  }
+
   // -- Read ------------------------------------------------------------------
 
   async listActive(userId, gameId) {
@@ -162,7 +170,7 @@ export class AsyncGameService {
   async getMatch(userId, matchId) {
     const match = await this._ownMatch(matchId, userId);
     const { view } = await this._gameServer('ASYNC_VIEW', userId, { match: toCommandMatch(match) });
-    return publicMatch({ ...match, state: view });
+    return this._public(match,view);
   }
 
   // -- Write -----------------------------------------------------------------
@@ -171,7 +179,7 @@ export class AsyncGameService {
    * Start a match between the caller and their friends. Seat order is
    * [caller, ...opponents]; the game builds the initial state and says who moves first.
    */
-  async createMatch(userId, { gameId, opponentIds, settings }) {
+  async createMatch(userId, { gameId, opponentIds, settings, expectedReleaseId }) {
     const game = await this._requireAsyncGame(gameId);
 
     const opponents = [...new Set(opponentIds.map((id) => id.toLowerCase()))].filter((id) => id !== userId);
@@ -191,15 +199,19 @@ export class AsyncGameService {
       throw new AsyncGameError('You can only start a match with friends', 'NOT_FRIENDS');
     }
 
-    const created = await this._gameServer('ASYNC_CREATE_MATCH', userId, { gameId, playerIds, settings });
-    const match = await this.asyncGameRepo.create({
-      gameId,
-      gameVersion: created.gameVersion,
-      playerIds,
-      currentTurnUserId: created.currentTurnUserId,
-      state: created.state,
-    });
-    return publicMatch({ ...match, state: created.view });
+    const matchId = this.releaseService ? randomUUID() : null;
+    const release = this.releaseService ? await this.releaseService.pinPublished(gameId,'async',matchId,{expectedReleaseId}) : null;
+    try {
+      const created = await this._gameServer('ASYNC_CREATE_MATCH', userId, { gameId, playerIds, settings, ...(release?{releaseId:release.id}:{}) });
+      if(release && created.gameVersion!==release.version)throw new Error('Worker returned a different release version');
+      const match = await this.asyncGameRepo.create({ gameId, gameVersion: created.gameVersion, playerIds,
+        currentTurnUserId: created.currentTurnUserId, state: created.state, ...(release?{matchId,releaseId:release.id}:{}) });
+      return this._public(match,created.view);
+    } catch (e) {
+      // If insert committed but its reply was lost, the active match FK still protects artifacts.
+      if(release) await this.releaseService.releaseReference('async',matchId);
+      throw e;
+    }
   }
 
   async submitMove(userId, matchId, { move, expectedVersion }) {
@@ -219,8 +231,12 @@ export class AsyncGameService {
       return saved;
     });
 
-    if (match.status === 'completed') await this._publishCompleted(match);
-    return publicMatch({ ...match, state: view });
+    const response=await this._public(match,view);
+    if (match.status === 'completed') {
+      await this._publishCompleted(match);
+      if(match.releaseId) await this.releaseService?.releaseReference('async',match.matchId);
+    }
+    return response;
   }
 
   /**
@@ -248,6 +264,7 @@ export class AsyncGameService {
 
       const saved = await this.asyncGameRepo.updateIfVersion(match.matchId, match.version, answer.fields);
       if (!saved) continue; // someone moved meanwhile
+      if(saved.releaseId && saved.status==='completed') await this.releaseService?.releaseReference('async',saved.matchId);
       decided++;
       if (saved.status === 'completed') await this._publishCompleted(saved);
     }
@@ -259,12 +276,16 @@ export class AsyncGameService {
       const current = await this._ownMatch(matchId, userId);
       const { fields, view } = await this._gameServer('ASYNC_RESIGN', userId, { match: toCommandMatch(current) });
       // resigning twice, or from a finished match, changes nothing
-      if (!fields) return publicMatch({ ...current, state: view });
+      if (!fields) return this._public(current,view);
 
       const match = await this.asyncGameRepo.updateIfVersion(matchId, current.version, fields);
       if (match) {
-        if (match.status === 'completed') await this._publishCompleted(match);
-        return publicMatch({ ...match, state: view });
+        const response=await this._public(match,view);
+        if (match.status === 'completed') {
+          await this._publishCompleted(match);
+          if(match.releaseId) await this.releaseService?.releaseReference('async',match.matchId);
+        }
+        return response;
       }
       if (attempt >= RESIGN_ATTEMPTS) {
         throw new AsyncGameError('The match keeps changing; try again', 'STALE_STATE');

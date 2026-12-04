@@ -5,7 +5,7 @@
 // comes from games.metadata.frameUrl; in dev, ?frameUrl= overrides it so a game can be served
 // from a local dev server. GameView / GameSession do the rest (see src/host/).
 import { useEffect, useState } from "react";
-import { gameFrameOrigin } from "@console/shell-core";
+import { gameFrameOrigin, gameForRelease } from "@console/shell-core";
 import { supabase } from "supabase";
 import { API_URL } from "../config.js";
 import { GameView } from "../host/GameView.jsx";
@@ -38,13 +38,16 @@ async function loadUser(api) {
   return { id: profile.userId, email: profile.displayName };
 }
 
-async function loadGame(api, gameId, frameUrlOverride) {
+async function loadGame(api, gameId, frameUrlOverride, roomCode) {
   const game = await api.getGame(gameId);
   if (!REALTIME_TYPES.has(game.game_type)) {
     throw new Error(`${game.game_name} is an ${game.game_type} game; open it in shell-async`);
   }
-  const url = frameUrlOverride ?? game.metadata?.frameUrl;
-  if (!url) throw new Error(`${game.game_name} has no metadata.frameUrl to load`);
+  if(!frameUrlOverride) {
+    const release=roomCode?await api.getRoomRelease(roomCode):await api.getRelease(gameId);
+    return gameForRelease({gameId:game.game_id??gameId,name:game.game_name},release);
+  }
+  const url = frameUrlOverride;
   gameFrameOrigin(url); // throws for a same-origin or non-http(s) URL
   return { gameId: game.game_id ?? gameId, name: game.game_name, url };
 }
@@ -65,7 +68,7 @@ export default function PlayApp() {
   useEffect(() => {
     if (!gameId) return undefined;
     let cancelled = false;
-    Promise.all([loadUser(api), loadGame(api, gameId, frameUrlOverride)])
+    Promise.all([loadUser(api), loadGame(api, gameId, frameUrlOverride, roomCode)])
       .then(([user, game]) => !cancelled && setState({ status: "ready", user, game }))
       .catch((err) => {
         if (cancelled) return;
@@ -75,7 +78,7 @@ export default function PlayApp() {
     return () => {
       cancelled = true;
     };
-  }, [api, gameId, frameUrlOverride]);
+  }, [api, gameId, frameUrlOverride, roomCode]);
 
   if (state.status === "loading") return <p className="muted center">Loading…</p>;
   if (state.status === "error") return <p className="error center">{state.error}</p>;
@@ -83,7 +86,7 @@ export default function PlayApp() {
   return (
     <div className="host">
       <main className="host-main">
-        <GameView game={state.game} user={state.user} api={api} roomCode={roomCode} />
+        <GameView key={`${state.game.gameId}:${roomCode??''}`} game={state.game} user={state.user} api={api} roomCode={roomCode} />
       </main>
     </div>
   );

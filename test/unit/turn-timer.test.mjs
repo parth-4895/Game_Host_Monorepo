@@ -18,9 +18,9 @@ const dir = path.join(GS, "games");
 const catalog = buildCatalog(dir);
 const loader = new GameLoader({ getGame: async (id) => catalog[id] }, dir, new PluginValidator());
 const ttt = await loader.get(TTT_ID);
-const withAction = (turnTimeOutAction, extra = {}) => ({
+const withAction = (turnTimeoutAction, extra = {}) => ({
   ...ttt,
-  manifest: { ...ttt.manifest, turnConfig: { turnTimeOutSeconds: 30, turnTimeOutAction, ...extra } },
+  manifest: { ...ttt.manifest, turnConfig: { turnTimeoutSeconds: 30, turnTimeoutAction, ...extra } },
 });
 const move = (rt, player, cell, sequence) => rt.applyAction(player, { actionId: `${player}-${sequence}`, sequence, payload: { cell } });
 
@@ -28,7 +28,7 @@ test("rules: only sync_state games with turnConfig and getCurrentTurn get a cloc
   assert.deepEqual(turnClockOf(ttt.manifest, ttt.plugin), { ms: 30_000, action: "skip", maxWarnings: 2 });
   assert.equal(turnClockOf(ttt.manifest, { ...ttt.plugin, getCurrentTurn: undefined }), null);
   assert.equal(turnClockOf({ ...ttt.manifest, executionModel: "sync_tick" }, ttt.plugin), null);
-  assert.equal(turnClockOf(withAction("forefit").manifest, ttt.plugin).action, "forfeit", "the schema's spelling");
+  assert.equal(turnClockOf(withAction("forfeit").manifest, ttt.plugin).action, "forfeit", "the schema's spelling");
 
   const afk = { ms: 1, action: "afk_warning", maxWarnings: 2 };
   assert.deepEqual([0, 1, 2].map((n) => timeoutStep(afk, n).action), ["afk_warning", "afk_warning", "forfeit"]);
@@ -49,21 +49,21 @@ test("skip: the game passes the turn; clients get TURN_TIMEOUT + the game's even
 });
 
 test("forfeit: the game's leave handling ends the match; afk_warning forfeits after the warnings", () => {
-  const rt = new RoomRuntime({ roomId: "R2", game: withAction("forefit"), playerIds: ["x", "o"] });
+  const rt = new RoomRuntime({ roomId: "R2", game: withAction("forfeit"), playerIds: ["x", "o"] });
   const out = rt.turnTimeout();
   assert.equal(out.action, "forfeit");
   assert.equal(out.win.ended, true);
   assert.equal(out.win.result.winnerId, "o");
   assert.equal(rt.playerStatus.x, "left");
 
-  const afk = new RoomRuntime({ roomId: "R3", game: withAction("afk_warning", { afkWarningBeforeForeFit: 1 }), playerIds: ["x", "o"] });
+  const afk = new RoomRuntime({ roomId: "R3", game: withAction("afk_warning", { afkWarningsBeforeForfeit: 1 }), playerIds: ["x", "o"] });
   assert.equal(afk.turnTimeout(), null, "warning 1: tic-tac-toe ignores afk warnings, nothing changes");
   assert.equal(afk.turn.playerId, "x", "still x's turn, clock restarted");
   const second = afk.turnTimeout();
   assert.equal(second.action, "forfeit");
   assert.equal(second.win.ended, true);
 
-  const played = new RoomRuntime({ roomId: "R4", game: withAction("afk_warning", { afkWarningBeforeForeFit: 1 }), playerIds: ["x", "o"] });
+  const played = new RoomRuntime({ roomId: "R4", game: withAction("afk_warning", { afkWarningsBeforeForfeit: 1 }), playerIds: ["x", "o"] });
   played.turnTimeout();
   move(played, "x", 0, 1);
   assert.equal(played.afkWarnings.x, 0, "playing resets the missed turns");

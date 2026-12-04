@@ -1,3 +1,4 @@
+import { compareGameVersions } from "game-plugin-sdk/ManifestSchema.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -10,7 +11,7 @@ const log = getLogger("catalog");
 
 const CONSTANTS = {
   enabled: "ENABLED",
-  Max_MANIFEST_FILE_SIZE: 2000, // default size can be chnanged acc to the final decisions
+  Max_MANIFEST_FILE_SIZE: 16384, // 16 KB
   SERVER_ENTRY: "server/index.js",
 };
 // only these run in the game worker and need the server side code
@@ -24,15 +25,6 @@ const subFolders = (dir) =>
     .filter((dirent) => dirent.isDirectory() || (dirent.isSymbolicLink() && fs.statSync(path.join(dir, dirent.name), { throwIfNoEntry: false })?.isDirectory()))
     .map((dirent) => dirent.name);
 
-function compareVersions(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
 
 function readManifest(versionDir, versionFolder) {
   const manifestPath = path.join(versionDir, "manifest.json");
@@ -66,6 +58,9 @@ function readManifest(versionDir, versionFolder) {
 
 export function buildCatalog(gamesDir = GAMES_DIR) {
   log.info({ gamesDir }, "catalog build started");
+  if (!fs.existsSync(gamesDir)) {
+    throw new AppError(Errors.CATALOG_MISSING, { gamesDir, reason: "GAMES_DIR does not exist" });
+  }
   const catalog = {};
 
   for (const gameFolder of subFolders(gamesDir)) {
@@ -86,7 +81,7 @@ export function buildCatalog(gamesDir = GAMES_DIR) {
       }
     }
 
-    const sorted = Object.keys(versions).sort(compareVersions);
+    const sorted = Object.keys(versions).sort(compareGameVersions);
     if (!sorted.length) {
       log.warn({ game: gameFolder }, "no valid version, game left out of the catalog");
       continue;
@@ -116,6 +111,9 @@ export function buildCatalog(gamesDir = GAMES_DIR) {
     //we will have the db query here
 
     log.info({ gameId: latest.gameId, displayName: latest.displayName, versions: sorted }, "game added");
+  }
+  if (Object.keys(catalog).length === 0) {
+    throw new AppError(Errors.CATALOG_MISSING, { gamesDir, reason: `No valid games found in ${gamesDir}` });
   }
   return catalog;
 }

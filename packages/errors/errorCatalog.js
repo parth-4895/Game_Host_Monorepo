@@ -367,6 +367,19 @@ export const Errors = Object.freeze({
     message: "A room was asked for an async game (manifest executionModel \"async\"): async games are played through /api/async-games, not in rooms.",
   },
 
+  PLUGIN_CONTEXT_FAILED: {
+    code: "E6015", status: 500,
+    message: "A room plugin context failed to load, execute or serialize within its time limit.",
+  },
+  PLUGIN_CONTEXT_DISPOSED: {
+    code: "E6016", status: 500,
+    message: "The room plugin context has already been disposed.",
+  },
+  RELEASE_CHANGED: {
+    code: "E6017", status: 409,
+    message: "The published game release changed. Reload the matching client before creating a room.",
+  },
+
   // ── E7xxx redis / data layer ──────────────────────────────────────────────
   REDIS_URL_MISSING: {
     code: "E7001", status: 500,
@@ -436,6 +449,20 @@ export const Errors = Object.freeze({
     code: "E9001", status: 500,
     message: "An error that is not in this catalog (a plain Error / bug). The log line has the original message and stack.",
   },
+
+  // ── E91xx dev-kit only ────────────────────────────────────────────────────
+  // These codes are only ever returned by the local dev API (packages/dev-kit).
+  // They must never appear in the production api (apps/api).
+  DEVKIT_UNSUPPORTED: {
+    code: "E9101", status: 501,
+    message: "This route is intentionally not implemented by the local dev-kit API. Use the full platform API for this feature.",
+  },
+  DEVKIT_BUILD_FAILED: {code:'E9102',status:422,message:'The local game could not be built or loaded.'},
+  DEVKIT_PORT_IN_USE: {code:'E9103',status:409,message:'A required developer-kit port is unavailable.'},
+  DEVKIT_UNSUPPORTED_EXECUTION_MODEL: {code:'E9104',status:422,message:'The developer kit supports sync_state, async and singleplayer games; sync_tick is deferred.'},
+  DEVKIT_CLIENT_MISSING: {code:'E9105',status:422,message:'Build the shell/client assets or supply --client-url before starting the developer kit.'},
+  DEVKIT_INVALID_OPTIONS: {code:'E9106',status:400,message:'Invalid developer-kit options, player count or client URL.'},
+  DEVKIT_RUNTIME_FAILED: {code:'E9107',status:500,message:'The local developer runtime could not start or stop cleanly.'},
 });
 
 // code -> { key, code, status, message, retryable }

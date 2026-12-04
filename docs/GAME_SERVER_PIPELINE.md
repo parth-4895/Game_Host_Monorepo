@@ -523,3 +523,6 @@ node test/fullstack-smoke.mjs                                   # verify: one ma
 | `bd1e799` | Room-scoped delivery in `MessageDispatcher`; per-player WebRTC switch in the SDK (`setWebrtc`) and in Flappy Duel |
 | `2c9aede` | STUN/TURN guide, coturn verified, ICE config; the SDK stops reconnect loops |
 | *(this)* | Shell host: games in an iframe through ConsoleSDK (`apps/shell/src/host`), `serverSchemas.js`, Flappy Duel moved into the iframe |
+# Local runtime seam
+
+The developer kit injects a memory bus, room/ticket/reconnect/snapshot stores and local API services into the same `createGameServer` and `createWorker` factories. Production retains its existing adapters. See [DEV_KIT.md](DEV_KIT.md) for startup, supported models, reload semantics and acceptance status.

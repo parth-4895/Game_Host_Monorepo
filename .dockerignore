@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/.env
+**/.env.*
+**/.aws
+**/.codex
+**/.agents
+**/*.log
+**/dist
+.games-dist
+apps/game-server/src/generated
+docs
+supabase

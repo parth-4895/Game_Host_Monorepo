@@ -12,9 +12,8 @@ const { GameLoader } = await imp("apps/game-server/src/plugins/GameLoader.js");
 const { PluginValidator } = await imp("apps/game-server/src/plugins/PluginValidator.js");
 
 const CHESS = "39c5c0ad-5c98-4626-9270-4fb44c0eec33";
-const dir = path.join(GS, "games");
-const catalog = buildCatalog(dir);
-const loader = new GameLoader({ getGame: async (id) => catalog[id] }, dir, new PluginValidator());
+const { sourceGame } = await imp("test/helpers/source-game.mjs");
+const { loader } = sourceGame(path.resolve(GS, "../../games/chess-classic"));
 
 async function startWorker(onMatchFinished) {
   const handlers = {};

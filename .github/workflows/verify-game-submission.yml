@@ -1,0 +1,45 @@
+name: Verify game submission
+on:
+  pull_request:
+    paths: ["submissions/**"]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted validation code and registrations
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: platform
+          persist-credentials: false
+      - name: Check out submission data without running it
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: incoming
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+          package_json_file: platform/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: platform
+      - name: Verify registered ownership and immutable artifact
+        working-directory: platform
+        env:
+          INCOMING_CHECKOUT: ${{ github.workspace }}/incoming
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+        run: node packages/dev-kit/src/github/verifyPullRequest.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: submission-review
+          path: platform/submission-review.json

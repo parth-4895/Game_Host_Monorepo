@@ -8,3 +8,4 @@ export * from './frameMessaging.js';
 export * from './httpClient.js';
 export * from './restCommand.js';
 export * from './versionMatrix.js';
+export * from './releaseBinding.js';

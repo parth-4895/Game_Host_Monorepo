@@ -4,10 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "devkit:build":"pnpm --filter shell exec vite build --config vite.devkit.config.js",
+    "devkit":"node packages/dev-kit/src/cli.js",
     "test": "pnpm test:unit && pnpm test:rtc",
-    "test:unit": "LOG_LEVEL=silent node --test \"test/unit/*.test.mjs\" \"apps/flappy-duel/test/*.test.mjs\" \"apps/chess/test/*.test.mjs\" \"apps/chess-store/test/*.test.mjs\"",
-    "test:rtc": "LOG_LEVEL=silent node test/rtc-e2e.mjs && LOG_LEVEL=silent node test/rtc-e2e.mjs websocket",
-    "test:stack": "LOG_LEVEL=silent node --test --test-concurrency=1 --test-timeout=60000 \"test/stack/*.test.mjs\"",
+    "test:unit": "pnpm devkit:build && node --import ./test/helpers/env.mjs --test \"test/unit/*.test.mjs\" \"packages/game-plugin-sdk/test/*.test.mjs\" \"games/chess-classic/test/*.test.mjs\" \"apps/flappy-duel/test/*.test.mjs\" \"apps/chess/test/*.test.mjs\" \"apps/chess-store/test/*.test.mjs\"",
+    "test:rtc": "node --import ./test/helpers/env.mjs test/rtc-e2e.mjs && node --import ./test/helpers/env.mjs test/rtc-e2e.mjs websocket",
+    "test:stack": "node --import ./test/helpers/env.mjs --test --test-concurrency=1 --test-timeout=60000 \"test/stack/*.test.mjs\"",
     "error": "node packages/errors/explain.js",
     "demo:rtc": "node test/demo/server.mjs",
     "flappy": "pnpm --filter flappy-duel client",
@@ -26,6 +28,8 @@
   "type": "module",
   "dependencies": {
     "axios": "^1.18.0",
-    "dotenv": "^17.4.2"
+    "dotenv": "^17.4.2",
+    "game-plugin-sdk": "workspace:*",
+    "zod": "^4.6.7"
   }
 }
