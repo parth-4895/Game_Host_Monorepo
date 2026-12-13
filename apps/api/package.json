@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "test": "node --test \"test/*.test.js\""
   },
   "keywords": [],
   "author": "",
@@ -14,12 +15,15 @@
   "dependencies": {
     "@game-portal/config": "workspace:*",
     "@game-portal/data": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
     "@supabase/supabase-js": "^2.108.2",
     "cookie-parser": "^1.4.7",
     "crypto": "^1.0.1",
     "express": "^5.2.1",
     "ioredis": "^6.0.0",
     "nodemon": "^3.1.14",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "zod": "^4.4.3"
   }
 }

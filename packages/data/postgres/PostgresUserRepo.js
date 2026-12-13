@@ -238,12 +238,16 @@ export class PostgresUserRepo extends UserRepository {
 
   /**
    * Create (or upsert) a user from an OAuth provider profile.
-   * profile shape: { email, username, displayName, avatarUrl, oauthProvider, oauthProviderId }
+   * profile shape: { id?, email, username, displayName, avatarUrl, oauthProvider, oauthProviderId }
+   *
+   * Pass `id` = the Supabase auth user id so users.id lines up with the id
+   * authMiddleware puts on req.user. Omitted -> a random uuid is generated.
    *
    * Uses ON CONFLICT on email so re-authentication does not create duplicates.
    */
   async createFromOAuth(profile) {
     const {
+      id              = null,
       email,
       username,
       displayName,
@@ -255,8 +259,8 @@ export class PostgresUserRepo extends UserRepository {
     const client = await this.pool.connect();
     try {
       const { rows } = await client.query(
-        `INSERT INTO users (email, username, display_name, avatar_url, is_guest, oauth_provider, oauth_provider_id)
-         VALUES ($1, $2, $3, $4, false, $5, $6)
+        `INSERT INTO users (id, email, username, display_name, avatar_url, is_guest, oauth_provider, oauth_provider_id)
+         VALUES (COALESCE($7::uuid, gen_random_uuid()), $1, $2, $3, $4, false, $5, $6)
          ON CONFLICT (email)
          DO UPDATE SET
            display_name      = EXCLUDED.display_name,
@@ -265,7 +269,7 @@ export class PostgresUserRepo extends UserRepository {
            oauth_provider_id = COALESCE(EXCLUDED.oauth_provider_id, users.oauth_provider_id),
            updated_at        = now()
          RETURNING *`,
-        [email, username, displayName, avatarUrl, oauthProvider, oauthProviderId]
+        [email, username, displayName, avatarUrl, oauthProvider, oauthProviderId, id]
       );
       const user = this._rowToUser(rows[0]);
       await this._cacheUser(user);

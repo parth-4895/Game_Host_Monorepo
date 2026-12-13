@@ -19,6 +19,9 @@ class SupabaseAuthAdapter extends AuthAdapter {
       userId: user.id,
       email: user.email,
       metadata: user.user_metadata ?? {},
+      // Platform role from app_metadata: only the service key (dashboard / admin
+      // API) can set it, unlike user_metadata which the user can edit.
+      role: user.app_metadata?.role ?? "player",
     };
   }
 

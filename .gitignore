@@ -19,10 +19,10 @@ Thumbs.db
 *.sublime-workspace
 *.sublime-project
 
-# Environment variables
-# .env
-# .env.local
-# .env.*.local
+# Environment variables (the .env.example files stay tracked)
+.env
+.env.local
+.env.*.local
 
 # Logs
 *.log
@@ -70,3 +70,8 @@ ehthumbs.db
 .dynamodb/
 .tern-port
 Game-Portal-Architecture-Reference-v2.docx
+# Generated game catalog (built by apps/game-server build:catalog)
+apps/game-server/src/generated/
+.games-dist/
+.artifacts/
+apps/shell/dist-devkit/

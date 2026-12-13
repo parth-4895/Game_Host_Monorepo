@@ -1,14 +1,24 @@
-import { CommandSchemas, EventSchemas, ResponseSchemas } from "../shared/schema.js";
-import { CommandTimeout, Opcode, PlatformEvent, Command } from "../shared/constants.js";
+import {
+  CommandSchemas,
+  EventSchemas,
+  ResponseSchemas,
+  CommandTimeout,
+  Opcode,
+  PlatformEvent,
+  Command,
+  SDK_VERSION,
+  SDKErrorCode,
+} from "@console/sdk-shared";
+import { ConsoleSDKError } from "./consoleSDKError.js";
 
 export class ConsoleSDK {
   // ── Class Fields (Correctly initialized in JS) ────────────
-  SDKVERSION = "1.0.0";
+  SDKVERSION = SDK_VERSION;
   source = null;
-  token = null;
   frameId = null;
   clientId = null;
   roomCode = null;
+  launchToken = null;
   sourceOrigin = null;
   isReady = false;
 
@@ -31,10 +41,16 @@ export class ConsoleSDK {
 
     const params = new URLSearchParams(window.location.search);
 
-    // Keeping your logic: checking URL params for initialization
+    // The shell puts these on the iframe URL (see apps/shell buildFrameUrl).
+    // No auth token: the shell calls the backend with its own login, so the
+    // game never holds the player's credentials.
     this.frameId = params.get("frameId") ?? params.get("frame_id"); // Added fallback for both casings
     this.roomCode = params.get("roomCode") ?? params.get("room_code");
-    this.token = params.get("token"); 
+    // Per-frame launch secret, echoed in the HANDSHAKE when the shell sets one.
+    this.launchToken = params.get("token");
+    if (!this.frameId) {
+      console.warn("[ConsoleSDK] No frameId in the URL; was this page opened by the shell?");
+    }
 
     this.source = window.parent !== window ? window.parent : window.opener;
     // Using "*" is fine during dev; in production set this to your shell's origin.
@@ -77,7 +93,7 @@ export class ConsoleSDK {
     }
     for (const [nonce, pending] of this.#pendingCommands) {
       clearTimeout(pending.timeoutId);
-      pending.reject(new Error(reason));
+      pending.reject(new ConsoleSDKError({ code: SDKErrorCode.SOCKET_DISCONNECTED, message: reason }));
     }
     this.#pendingCommands.clear();
     this.#eventListeners.clear();
@@ -88,11 +104,11 @@ export class ConsoleSDK {
   handshake() {
     const handshakePayload = {
       v: 1,
-      token: this.token ? this.token : null,
       frameId: this.frameId,
       clientId: this.clientId,
-      roomCode: this.roomCode, 
-      sdkVersion: this.SDKVERSION
+      roomCode: this.roomCode,
+      sdkVersion: this.SDKVERSION,
+      ...(this.launchToken ? { token: this.launchToken } : {}),
     };
 
     const result = CommandSchemas.HANDSHAKE.safeParse(handshakePayload);
@@ -102,7 +118,7 @@ export class ConsoleSDK {
       this.source?.postMessage([Opcode.HANDSHAKE, validated], this.sourceOrigin);
       console.log("[ConsoleSDK] Handshake Valid");
     } else {
-      console.error("[ConsoleSDK] Handshake Validation failed:", result.error.flatten());
+      console.error("[ConsoleSDK] Handshake Validation failed:", result.error.issues);
     }
   }
 
@@ -140,7 +156,11 @@ export class ConsoleSDK {
     this.#pendingCommands.delete(data.nonce);
 
     if (data.error) {
-      pending.reject(new Error(data.error.message ?? "Unknown shell error"));
+      pending.reject(new ConsoleSDKError({
+        code: data.error.code ?? SDKErrorCode.SERVER_ERROR,
+        message: data.error.message ?? "Unknown shell error",
+        cause: data.error,
+      }));
       return;
     }
 
@@ -148,9 +168,11 @@ export class ConsoleSDK {
     if (schema) {
       const result = schema.safeParse(data.data);
       if (!result.success) {
-        pending.reject(
-          new Error(`[ConsoleSDK] Invalid response for ${data.cmd}: ${JSON.stringify(result.error.flatten())}`)
-        );
+        pending.reject(new ConsoleSDKError({
+          code: SDKErrorCode.INVALID_SCHEMA,
+          message: `[ConsoleSDK] Invalid response for ${data.cmd}`,
+          cause: result.error.issues,
+        }));
         return;
       }
       pending.resolve(result.data);
@@ -164,7 +186,11 @@ export class ConsoleSDK {
     if (schema) {
       const result = schema.safeParse(args);
       if (!result.success) {
-        return Promise.reject(new Error(`[ConsoleSDK] Invalid args for ${cmd}: ${JSON.stringify(result.error.flatten())}`));
+        return Promise.reject(new ConsoleSDKError({
+          code: SDKErrorCode.INVALID_SCHEMA,
+          message: `[ConsoleSDK] Invalid args for ${cmd}`,
+          cause: result.error.issues,
+        }));
       }
     }
 
@@ -176,13 +202,16 @@ export class ConsoleSDK {
     const promise = new Promise((resolve, reject) => {
       const timeoutId = setTimeout(() => {
         this.#pendingCommands.delete(nonce);
-        reject(new Error(`[ConsoleSDK] Command ${cmd} timed out after ${timeoutMs}ms`));
+        reject(new ConsoleSDKError({
+          code: SDKErrorCode.SHELL_TIMEOUT,
+          message: `[ConsoleSDK] Command ${cmd} timed out after ${timeoutMs}ms`,
+        }));
       }, timeoutMs);
 
       this.#pendingCommands.set(nonce, { resolve, reject, timeoutId });
     });
 
-    this.#postToShell([Opcode.FRAME, { cmd, args, nonce }]);
+    this.#postToShell([Opcode.FRAME, { cmd, args, nonce, frameId: this.frameId }]);
     
     return promise;
   }
@@ -209,7 +238,7 @@ export class ConsoleSDK {
       if (ReadySchema) {
         const result = ReadySchema.safeParse(rawData);
         if (!result.success) {
-          console.error("[ConsoleSDK] Invalid READY payload:", result.error.flatten());
+          console.error("[ConsoleSDK] Invalid READY payload:", result.error.issues);
           return;
         }
         this.isReady = true;
@@ -226,7 +255,7 @@ export class ConsoleSDK {
     if (schema && eventName !== PlatformEvent.READY) { // Don't parse READY twice
       const result = schema.safeParse(rawData);
       if (!result.success) {
-        console.warn(`[ConsoleSDK] Invalid event payload for ${eventName}:`, result.error.flatten());
+        console.warn(`[ConsoleSDK] Invalid event payload for ${eventName}:`, result.error.issues);
         return;
       }
       rawData = result.data; 
@@ -335,5 +364,26 @@ export class ConsoleSDK {
   purchaseItem(itemId, idempotencyKey) {
     if (!itemId) throw new Error("purchaseItem: itemId is required");
     return this.#sendCommand(Command.PURCHASE_ITEM, { itemId, idempotencyKey });
+  }
+
+  /** Invite a friend into the room you're in. */
+  sendInvite(friendUserId) {
+    if (!friendUserId) throw new Error("sendInvite: friendUserId is required");
+    return this.#sendCommand(Command.SEND_INVITE, { friendUserId });
+  }
+
+  // ── Singleplayer ───────────────────────────────────────────
+
+  /** Call when a run starts. Resolves to { sessionId, startedAt }. */
+  startSession() {
+    return this.#sendCommand(Command.START_SESSION, {});
+  }
+
+  /**
+   * Call when the run ends. Pass `score` to put it on the leaderboard.
+   * Resolves to { sessionId, durationMs, score: { storedScore, improved, ... } | null }.
+   */
+  endSession({ completed = true, score, metadata } = {}) {
+    return this.#sendCommand(Command.END_SESSION, { completed, score, metadata });
   }
 }

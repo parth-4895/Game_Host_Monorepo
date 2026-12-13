@@ -1,0 +1,14 @@
+name = "game-public-assets"
+main = "r2-assets-worker.js"
+compatibility_date = "2026-12-04"
+
+# Use a dedicated games domain, separate from the portal's registrable domain.
+routes = [{ pattern = "*.games.example.net/*", zone_name = "games.example.net" }]
+
+[[r2_buckets]]
+binding = "PUBLIC_GAME_ASSETS"
+bucket_name = "replace-with-public-client-bucket"
+
+[vars]
+GAME_ASSETS_DOMAIN = "games.example.net"
+GAME_SHELL_ORIGINS = "https://portal.example.com"

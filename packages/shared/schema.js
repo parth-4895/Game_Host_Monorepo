@@ -80,8 +80,12 @@ export const CommandSchemas = {
    */
   HANDSHAKE: z.object({
     v: z.number().int().positive(),
-    token: z.string().min(1),
+    // No auth token: games never hold the player's credentials. The shell
+    // makes every backend call itself with the login it shares with apps/web.
     frameId: z.string().uuid(),
+    // Per-frame launch secret (not a login): a shell that puts `token` on the
+    // iframe URL (FrameLaunchSchema) only accepts a HANDSHAKE echoing it back.
+    token: z.string().min(1).optional(),
     clientId: z.string().min(1),  // this is the game id
     roomCode: z.string().nullable(),
     sdkVersion: z.string(),
@@ -177,12 +181,37 @@ export const CommandSchemas = {
     idempotencyKey: z.string().uuid().optional(),
   }),
 
-  SEND_INVITE:z.object({
-     friendUserId: z.string() ,
-     type:z.string(), 
-     gameId:z.string()
-  })
+  // Invite a friend into the room the player is currently in.
+  SEND_INVITE: z.object({
+    friendUserId: z.string().min(1),
+  }),
+
+  // ── Connection (shell -> game-server, not sent by games) ─
+  /** The shell's page went to the background / came back (mobile): soft ghost at once. */
+  CLIENT_SUSPENDED: z.object({}),
+  CLIENT_RESUMED: z.object({}),
+
+  // ── Singleplayer sessions ────────────────────────────────
+  START_SESSION: z.object({}),
+
+  END_SESSION: z.object({
+    completed: z.boolean(),
+    /** Final score for this run; omit when the run shouldn't be ranked. */
+    score: z.number().finite().optional(),
+    metadata: maxKbLimit(4).optional(),
+  }),
 };
+
+/**
+ * Every Opcode.FRAME message a game sends to the shell.
+ * frameId tells the shell which session (iframe) the command belongs to.
+ */
+export const FrameMessageSchema = z.object({
+  cmd: z.string().min(1),
+  args: z.unknown().optional(),
+  nonce: z.string().min(1),
+  frameId: z.string().uuid(),
+});
 
 // ============================================================
 // SECTION 3: RESPONSE SCHEMAS  (Shell → Game, in reply to a command)
@@ -192,9 +221,27 @@ export const CommandSchemas = {
 
 export const ResponseSchemas = {
 
-  SEND_INVITE:z.object({
-    success: z.boolean(), 
-    reason: z.string().optional() 
+  SEND_INVITE: z.object({
+    success: z.boolean(),
+    inviteId: z.string().optional(),
+  }),
+
+  START_SESSION: z.object({
+    sessionId: z.string(),
+    startedAt: z.number(), // unix ms, server clock
+  }),
+
+  END_SESSION: z.object({
+    sessionId: z.string(),
+    durationMs: z.number().int().nonnegative(), // measured by the server
+    /** null when no score was submitted */
+    score: z
+      .object({
+        submissionId: z.string(),
+        storedScore: z.number(), // the player's best after this run
+        improved: z.boolean(),
+      })
+      .nullable(),
   }),
 
   GET_USER: z.object({

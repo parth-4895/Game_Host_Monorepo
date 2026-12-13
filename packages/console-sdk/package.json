@@ -8,5 +8,8 @@
   },
   "dependencies": {
     "@console/sdk-shared": "workspace:*"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
   }
 }

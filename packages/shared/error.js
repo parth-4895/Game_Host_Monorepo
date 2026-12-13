@@ -22,8 +22,12 @@ export const SDKErrorCode = Object.freeze({ //prevents the alteration at runtime
   SESSION_EXPIRED: "SESSION_EXPIRED",
   PLAYER_NOT_IN_ROOM: "PLAYER_NOT_IN_ROOM",
   GAME_ALREADY_STARTED: "GAME_ALREADY_STARTED",
-  GAME_NOT_STARTED: "GAME_NOT_STARTED"
-
+  GAME_NOT_STARTED: "GAME_NOT_STARTED",
+  MATCH_NOT_FOUND: "MATCH_NOT_FOUND",
+  SESSION_NOT_FOUND: "SESSION_NOT_FOUND",
+  STALE_STATE: "STALE_STATE", // async: someone moved since the state you hold
+  NOT_IMPLEMENTED: "NOT_IMPLEMENTED",
+  SERVER_ERROR: "SERVER_ERROR",
 });
 
 export const SDKErrorConfig = Object.freeze({
@@ -46,6 +50,17 @@ export const SDKErrorConfig = Object.freeze({
   [SDKErrorCode.SESSION_EXPIRED]:      { category: "APPLICATION", retryable: false },
   [SDKErrorCode.PLAYER_NOT_IN_ROOM]:   { category: "APPLICATION", retryable: false },
   [SDKErrorCode.GAME_ALREADY_STARTED]: { category: "APPLICATION", retryable: false },
-  [SDKErrorCode.GAME_NOT_STARTED]:     { category: "APPLICATION", retryable: false }
+  [SDKErrorCode.GAME_NOT_STARTED]:     { category: "APPLICATION", retryable: false },
+  [SDKErrorCode.MATCH_NOT_FOUND]:      { category: "APPLICATION", retryable: false },
+  [SDKErrorCode.SESSION_NOT_FOUND]:    { category: "APPLICATION", retryable: false },
+  [SDKErrorCode.STALE_STATE]:          { category: "APPLICATION", retryable: true },
+  [SDKErrorCode.NOT_IMPLEMENTED]:      { category: "APPLICATION", retryable: false },
+  [SDKErrorCode.SERVER_ERROR]:         { category: "APPLICATION", retryable: true },
 });
+
+/** Build the `error` object the shell sends back in a FRAME reply. */
+export function sdkError(code, message) {
+  const config = SDKErrorConfig[code] ?? SDKErrorConfig[SDKErrorCode.SERVER_ERROR];
+  return { code, message, category: config.category, retryable: config.retryable };
+}
 

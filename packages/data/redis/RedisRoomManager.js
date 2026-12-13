@@ -1,66 +1,47 @@
+import { AppError, Errors } from "@game-portal/errors";
+
 export class RedisRoomManager {
   constructor(redisClient) {
     this.redis = redisClient;
   }
 
   async addRoom(roomId, roomData, ttl = 86400) {
-    try {
-      if (!roomId || !roomData) {
-        throw new Error(
-          "[RedisRoomManager]: roomId and roomData are required for adding the room",
-        );
-      }
+    if (!roomId || !roomData) {
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "RedisRoomManager.addRoom", roomId });
+    }
 
-      const key = `RoomManager:${roomId.trim()}`;
-      const result = await this.redis.set(
-        key,
-        JSON.stringify(roomData),
-        "EX",
-        ttl,
-      );
+    const key = `RoomManager:${roomId.trim()}`;
+    const result = await this.redis.set(key, JSON.stringify(roomData), "EX", ttl);
 
-      if (result !== "OK") {
-        throw new Error(
-          "[RedisRoomManager]: Some Error occurred in Saving Data",
-        );
-      }
-    } catch (error) {
-      throw new Error(
-        `[RedisRoomManager]: unable to add in the room - ${error.message}`,
-      );
+    if (result !== "OK") {
+      throw new AppError(Errors.REDIS_WRITE_FAILED, { key, result });
     }
   }
 
   async getRoom(roomId) {
     if (!roomId) {
-      throw new Error(
-        "[RedisRoomManager]: roomId should be there to get the room",
-      );
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "RedisRoomManager.getRoom" });
     }
 
     const key = `RoomManager:${roomId.trim()}`;
     const room = await this.redis.get(key);
 
     if (!room) {
-      throw new Error(
-        "[RedisRoomManager]: the room is either not there or deleted",
-      );
+      throw new AppError(Errors.ROOM_NOT_FOUND, { roomId, source: "redis" });
     }
     return JSON.parse(room);
   }
 
   async delRoom(roomId, hostId) {
     if (!roomId || !hostId) {
-      throw new Error(
-        "[RedisRoomManager]: roomId and hostId should be there to del the room",
-      );
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "RedisRoomManager.delRoom", roomId, hostId });
     }
     const room = await this.getRoom(roomId);
 
     if (hostId !== room.host) {
-      throw new Error("[RedisRoomManager]: only host can delete the room");
+      throw new AppError(Errors.NOT_HOST, { roomId, userId: hostId });
     }
     const key = `RoomManager:${roomId.trim()}`;
     await this.redis.expire(key, 300);
-  } 
+  }
 }

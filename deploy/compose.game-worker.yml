@@ -1,0 +1,58 @@
+name: game-worker-local
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["worker-redis:/data"]
+    networks: [worker-bus]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/game-worker.Dockerfile
+      target: worker
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m,uid=1000,gid=1000"]
+    restart: unless-stopped
+    stop_grace_period: 10s
+    environment:
+      NODE_ENV: production
+      WORKER_ID: worker-0
+      MACHINE_ID: local
+      REDIS_URL: redis://redis:6379
+      BUS_REDIS_URL: redis://redis:6379
+      TRANSPORT_MODE: websocket
+      RELEASE_API_URL: http://host.docker.internal:3000
+      RELEASE_INTERNAL_TOKEN: ${RELEASE_INTERNAL_TOKEN:?Set the shared internal release token}
+      ARTIFACT_STORAGE: local
+      ARTIFACT_LOCAL_ROOT: /artifacts
+      GAME_ASSETS_BASE_URL: http://127.0.0.1:4309
+      PLUGIN_CACHE_DIR: /tmp/plugins
+      ENABLE_ISOLATED_PLUGINS: "false"
+      SANDBOX_MAX_CONTEXTS: "4"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ../.artifacts:/artifacts:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [worker-bus]
+networks:
+  # No direct Internet route. Main/API on the host use the localhost Redis port.
+  worker-bus:
+    internal: true
+volumes:
+  worker-redis:

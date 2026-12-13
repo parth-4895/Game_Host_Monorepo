@@ -1,0 +1,23 @@
+{
+  "gameId": "0b7f7d3c-6a55-4b1e-9d53-2f1c7a7e0001",
+  "displayName": "Tick Counter (test fixture)",
+  "version": "1.0.0",
+  "executionModel": "sync_tick",
+  "playerConfig": {
+    "minPlayers": 1,
+    "maxPlayers": 4
+  },
+  "leaderboardTypes": [
+    "score"
+  ],
+  "tickConfig": {
+    "tickRateHz": 20,
+    "tickBudgetMs": 10,
+    "cpuCost": 1
+  },
+  "capabilities": {},
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/tick-counter-test-fixture"
+}
