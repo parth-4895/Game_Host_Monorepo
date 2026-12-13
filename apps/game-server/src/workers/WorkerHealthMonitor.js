@@ -17,7 +17,7 @@ const log = getLogger("worker-health");
 // pm2 restarts the worker process, this class only reacts to it
 export class WorkerHealthMonitor {
   #timer = null;
-  #workers = new Map(); // workerId -> { status: "up" | "down", lastSeen, downSince, rooms, rssMb }
+  #workers = new Map(); // workerId -> { status, lastSeen, rooms, rssMb, sandboxContexts, sandboxMaxContexts, ... }
   #restores = new Map(); // roomId -> restore count
 
   // matchEvents: MatchEventReporter (optional), a failed match is published as abandoned
@@ -56,10 +56,10 @@ export class WorkerHealthMonitor {
     return Object.fromEntries(this.#workers);
   }
 
-  #seen({ workerId, rooms, rssMb }) {
+  #seen({ workerId, rooms, rssMb, sandboxContexts = 0, sandboxMaxContexts = 0 }) {
     const worker = this.#workers.get(workerId) ?? { status: "up" };
     // a down worker only comes back through WORKER_READY (its rooms must be restored first)
-    this.#workers.set(workerId, { ...worker, lastSeen: Date.now(), rooms, rssMb });
+    this.#workers.set(workerId, { ...worker, lastSeen: Date.now(), rooms, rssMb, sandboxContexts, sandboxMaxContexts });
   }
 
   async #workerReady(workerId) {

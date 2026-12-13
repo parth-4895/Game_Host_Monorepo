@@ -4,4 +4,5 @@ packages:
   - "games/*"
 allowBuilds:
   esbuild: true
+  isolated-vm: true
   msgpackr-extract: false

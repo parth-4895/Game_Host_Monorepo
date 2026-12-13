@@ -6,6 +6,7 @@ import { GameWorker } from "./GameWorker.js";
 import { channels } from "../bus/channels.js";
 import { Streams } from "@game-portal/data/streams/StreamNames.js";
 import { AppError, Errors } from "@game-portal/errors";
+import { SandboxContextBudget } from "../plugins/SandboxContextBudget.js";
 
 export function createWorker({
   machineId = process.env.MACHINE_ID ?? "local",
@@ -18,6 +19,8 @@ export function createWorker({
   asyncCommands = null,
   releaseClient = null,
   pluginCache = null,
+  isolatedPluginsEnabled = false,
+  sandboxContextBudget = new SandboxContextBudget(),
 } = {}) {
   if (!bus) {
     throw new AppError(Errors.BUS_CONFIG_MISSING, { workerId, machineId });
@@ -25,7 +28,9 @@ export function createWorker({
 
   const catalog = catalogUtils ?? (releaseClient ? new ReleaseCatalog(releaseClient) : new CatalogUtils(loadCatalog()));
   const resolvedGamesDir = gamesDir ?? GAMES_DIR;
-  const gameLoader = new GameLoader(catalog, resolvedGamesDir, new PluginValidator(), { releaseClient, pluginCache });
+  const gameLoader = new GameLoader(catalog, resolvedGamesDir, new PluginValidator(), {
+    releaseClient, pluginCache, isolatedPluginsEnabled, sandboxContextBudget,
+  });
 
   const onMatchFinished = publisher
     ? (event) =>

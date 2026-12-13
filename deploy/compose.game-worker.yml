@@ -40,6 +40,8 @@ services:
       ARTIFACT_LOCAL_ROOT: /artifacts
       GAME_ASSETS_BASE_URL: http://127.0.0.1:4309
       PLUGIN_CACHE_DIR: /tmp/plugins
+      ENABLE_ISOLATED_PLUGINS: "false"
+      SANDBOX_MAX_CONTEXTS: "4"
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:

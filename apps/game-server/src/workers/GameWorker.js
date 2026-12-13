@@ -355,12 +355,15 @@ export class GameWorker {
 
   // main marks the worker down after missing heartbeats, pm2 is the one restarting it
   #sendHeartbeat() {
+    const sandbox = this.gameLoader.sandboxUsage?.() ?? { active: 0, maxContexts: 0 };
     this.bus
       .publish(this.mainChannel, BusKind.HEARTBEAT, {
         payload: {
           workerId: this.workerId,
           rooms: this.rooms.size,
           rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+          sandboxContexts: sandbox.active,
+          sandboxMaxContexts: sandbox.maxContexts,
         },
       })
       .catch((err) => log.fail(new AppError(Errors.HEARTBEAT_FAILED, { workerId: this.workerId }, err), "heartbeat failed", {}, "warn"));

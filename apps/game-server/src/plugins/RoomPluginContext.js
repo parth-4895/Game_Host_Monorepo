@@ -1,5 +1,6 @@
 import vm from "node:vm";
 import { AppError, Errors } from "@game-portal/errors";
+import { createContractChecks } from './contractChecks.js';
 
 export const PLUGIN_HOOKS = Object.freeze([
   "getInitialState", "applyAction", "checkWinCondition", "onTick", "getPlayerView",
@@ -10,14 +11,16 @@ export const PLUGIN_HOOKS = Object.freeze([
 // the outer failure boundary. No plugin function or schema executes in the host realm.
 // vm does not enforce a per-context heap cap; an OOM can still restart the whole worker.
 export class RoomPluginContext {
-  constructor(script, { timeoutMs = 50, startupTimeoutMs = 1000 } = {}) {
+  constructor(script, { timeoutMs = 50, startupTimeoutMs = 1000, conformance = false } = {}) {
     this.timeoutMs = timeoutMs;
+    this.conformance = conformance;
     this.context = vm.createContext(Object.create(null), {
       codeGeneration: { strings: false, wasm: false }, microtaskMode: "afterEvaluate",
     });
     try {
       script.runInContext(this.context, { timeout: startupTimeoutMs });
       this.run("globalThis.__roomPlugin = new ConsoleGame.default();", startupTimeoutMs);
+      if (conformance) this.run(`globalThis.__contractChecks = (${createContractChecks.toString()})();`, startupTimeoutMs);
       const methods = JSON.parse(this.run(`JSON.stringify(${JSON.stringify(PLUGIN_HOOKS)}.filter(k => typeof __roomPlugin[k] === 'function'))`));
       this.plugin = Object.fromEntries(methods.map(method => [method, (...args) => this.call(method, args)]));
       this.actionSchema = { safeParse: payload => this.call("$validate", [payload]) };
@@ -44,9 +47,12 @@ export class RoomPluginContext {
       // JSON encoding, getters, schema refinements and error inspection also run under timeout.
       envelope = JSON.parse(this.run(`(() => {
         try {
-          const args = JSON.parse(${input});
+          ${this.conformance ? '__contractChecks.start();' : ''}
+          const args = ${this.conformance ? '__contractChecks.readonly' : ''}(JSON.parse(${input}));
           const value = ${expression};
           if (value && typeof value.then === 'function') throw new Error('Plugin hooks must be synchronous');
+          ${this.conformance ? `__contractChecks.finish();
+          if (value !== undefined || !['getCurrentTurn','onPlayerConnectionChange','onTurnTimeout'].includes(${JSON.stringify(method)})) __contractChecks.assertJSON(value);` : ''}
           return JSON.stringify({ ok: true, value });
         } catch (e) { return JSON.stringify({ ok: false, name: String(e?.name), message: String(e?.message) }); }
       })()`));
