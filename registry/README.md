@@ -20,7 +20,11 @@ reviewed registration update. None of these values replaces the game's UUID.
 
 The developer builds from the version tag with the same local CLI used by the
 `game-bundle` workflow, attaches `game-bundle.zip` and its `.sha256` file to that
-GitHub Release, and opens a PR adding `submissions/<UUID>/<version>.json`:
+GitHub Release, and opens a PR adding `submissions/<UUID>/<version>.json`. The
+submission PR must change exactly one JSON file under `submissions/`; do not include
+source code, workflow changes, registration edits, or generated bundles. Use the
+following metadata shape (the full example is also available at
+`registry/templates/submission.json`):
 
 ```json
 {
@@ -32,8 +36,8 @@ GitHub Release, and opens a PR adding `submissions/<UUID>/<version>.json`:
 }
 ```
 
-The PR job runs code and reads registrations from the base commit. It treats the
-incoming checkout as data, checks the PR author's numeric identity, downloads only
+The PR job runs trusted validation code and reads registrations from the base
+commit. It treats the incoming checkout as data, checks the PR author's numeric identity, downloads only
 from approved GitHub hosts, verifies the hash, and statically validates archive and
 manifest. No submitted code executes, and no platform secrets enter the job.
 
