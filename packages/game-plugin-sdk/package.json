@@ -2,6 +2,20 @@
   "name": "game-plugin-sdk",
   "version": "1.0.0",
   "type": "module",
+  "files": [
+    "GamePluginContract.js",
+    "ManifestSchema.js",
+    "PluginErrors.js",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./GamePluginContract.js",
+    "./GamePluginContract.js": "./GamePluginContract.js",
+    "./ManifestSchema.js": "./ManifestSchema.js",
+    "./PluginErrors.js": "./PluginErrors.js",
+    "./manifest": "./ManifestSchema.js",
+    "./errors": "./PluginErrors.js"
+  },
   "dependencies": {
     "zod": "^3.23.0",
     "semver": "^7.8.5"

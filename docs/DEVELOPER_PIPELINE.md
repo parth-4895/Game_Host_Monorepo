@@ -53,7 +53,9 @@ the neutral server build. Static source scans are not a security sandbox.
 `bundle` runs artifact validation and writes a deterministic ZIP plus its SHA-256
 beside the output directory. The release tag must equal `v` + the manifest version.
 The GitHub build workflow runs the exact same CLI and uploads the ZIP/hash as Actions
-artifacts. Upload those files to the game's GitHub Release as `game-bundle.zip` and
+artifacts. Before building, it packs the SDK and installs it into a clean temporary
+sample game outside the workspace to check the external package imports. Run that
+check locally with `node tools/check-sdk-package.mjs`. Upload the bundle files to the game's GitHub Release as `game-bundle.zip` and
 `game-bundle.zip.sha256`, then submit the release URL/hash to the registry.
 
 See `registry/README.md` for registration and submission JSON formats. The PR gate
@@ -93,13 +95,22 @@ Unbundled source-tree first-party fixtures retain an ESM compatibility path with
 fresh class instance but shared ESM module globals. This path is for internal source
 tests, not uploads. Rebuilt release bundles use full room-specific realms.
 
-**Security boundary:** Node `vm` is not a hostile-code security sandbox and has no
-per-room heap limit. Timeouts protect bounded synchronous execution; OOM/native
-failure can still restart a worker and affect its rooms. Catalog entries explicitly
-marked `trustLevel: sandboxed` fail closed until a production isolation backend is
-available. Do not mark a third-party game trusted merely to bypass that gate. The
-runtime change enables context separation for reviewed/trusted code and local
-development, not unrestricted third-party production execution.
+**Security boundary:** Node `vm` is not a hostile-code security sandbox. A candidate
+`isolated-vm` backend now creates a separate V8 isolate for each sandbox-required
+room and exposes only JSON copies to plugin hooks and action-schema checks. It has a
+per-call timeout and a 16 MiB V8 heap guideline. `ENABLE_ISOLATED_PLUGINS` is off by
+default, and sandbox-required releases fail closed unless an operator explicitly
+enables it. Do not mark a third-party game trusted to bypass that gate.
+
+This is a candidate boundary, not security approval: the isolate runs in the worker
+OS process, `isolated-vm` documents that its heap limit is approximate and that V8
+failures can disrupt the process. The Docker worker adds an outer resource/network
+boundary but does not protect other rooms from a worker-process failure. A shared
+worker-wide budget limits sandbox contexts to four by default, covering both realtime
+rooms and async commands; heartbeats report current and maximum use. Public execution
+stays disabled until security review, load/scale review of that cap, failure recovery
+and staging attack tests are complete. Keep Node 24 and `--no-node-snapshot` for this
+native backend.
 
 ## Local async and singleplayer API testing
 
@@ -140,7 +151,7 @@ publish a game, establish content safety or replace browser/database acceptance.
 ## Docker worker boundary
 
 Docker is useful as an outer worker boundary, not one container per room. The added
-Dockerfile/Compose example runs one worker process with multiple contexts, non-root,
+Dockerfile/Compose example runs one worker process with multiple room contexts, non-root,
 read-only filesystem, dropped capabilities, no privilege escalation, CPU/memory/PID
 limits, read-only artifact mounts, and an internal Redis network. It is a
 local deployment example; Redis has no authentication and is published only on host
