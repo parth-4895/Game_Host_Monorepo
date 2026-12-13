@@ -274,6 +274,10 @@ export const Errors = Object.freeze({
     code: "E4016", status: 503,
     message: "A worker missed its heartbeats for DOWN_AFTER_MS and was marked down; its players got LOADING.",
   },
+  SANDBOX_CAPACITY_REACHED: {
+    code: "E4017", status: 503, retryable: true,
+    message: "This worker reached its configured sandbox context limit. Retry after a sandbox context is released.",
+  },
 
   // ── E5xxx room commands (api -> redis stream -> game-server) ──────────────
   COMMAND_UNSUPPORTED: {

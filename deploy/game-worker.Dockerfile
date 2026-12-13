@@ -12,6 +12,11 @@ ENTRYPOINT ["node", "packages/dev-kit/src/cli.js"]
 
 # One process per container, many room contexts per process. No game builds here.
 FROM base AS worker
-RUN pnpm install --prod --frozen-lockfile --ignore-scripts --filter game-server...
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && pnpm install --prod --frozen-lockfile --filter game-server... \
+ && apt-get purge -y --auto-remove python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
 USER node
+ENV NODE_OPTIONS=--no-node-snapshot
 CMD ["node", "apps/game-server/src/workers/workerMain.js"]

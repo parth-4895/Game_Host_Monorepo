@@ -16,6 +16,7 @@ import { PluginValidator } from "../plugins/PluginValidator.js";
 import { GameWorker } from "./GameWorker.js";
 import { createWorker } from "./createWorker.js";
 import { releaseWorkerDeps } from "../plugins/releaseWorkerDeps.js";
+import { SandboxContextBudget, DEFAULT_MAX_SANDBOX_CONTEXTS } from "../plugins/SandboxContextBudget.js";
 import { ReleaseCatalog } from "../gameCatalogScripts/ReleaseCatalog.js";
 import { AppError, Errors } from "@game-portal/errors";
 import { getLogger, initLogging } from "@game-portal/observability";
@@ -37,16 +38,19 @@ if (!WORKER_ID) {
   startupFailed(new AppError(Errors.WORKER_ID_MISSING));
 }
 
-let pub, sub, data, asyncReader, gameLoader;
+let pub, sub, data, asyncReader, gameLoader, sandboxContextBudget;
 const releaseDeps = releaseWorkerDeps();
 try {
+  sandboxContextBudget = new SandboxContextBudget(Number(process.env.SANDBOX_MAX_CONTEXTS ?? DEFAULT_MAX_SANDBOX_CONTEXTS));
   pub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:pub`);
   sub = createRedisClient(BUS_REDIS_URL, `${WORKER_ID}:sub`);
   // room snapshots live in the shared redis
   data = createRedisClient(env.REDIS_URL, `${WORKER_ID}:data`);
   // blocking reads of the async command stream need their own connection
   asyncReader = createRedisClient(env.REDIS_URL, `${WORKER_ID}:async-reader`);
-  gameLoader = new GameLoader(releaseDeps.releaseClient ? new ReleaseCatalog(releaseDeps.releaseClient) : new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator(), releaseDeps);
+  gameLoader = new GameLoader(releaseDeps.releaseClient ? new ReleaseCatalog(releaseDeps.releaseClient) : new CatalogUtils(loadCatalog()), GAMES_DIR, new PluginValidator(), {
+    ...releaseDeps, sandboxContextBudget,
+  });
 } catch (err) {
   startupFailed(err);
 }
@@ -78,6 +82,8 @@ const workerInstance = createWorker({
   gameStateRepo: new RedisGameStateRepo(data),
   publisher: finishedPublisher,
   ...releaseDeps,
+  isolatedPluginsEnabled: process.env.ENABLE_ISOLATED_PLUGINS === "true",
+  sandboxContextBudget,
   catalogUtils: releaseDeps.releaseClient ? new ReleaseCatalog(releaseDeps.releaseClient) : new CatalogUtils(loadCatalog()),
   gamesDir: GAMES_DIR,
   asyncCommands,
