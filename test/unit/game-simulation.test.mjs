@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { buildServer } from '../../packages/dev-kit/src/game/buildServer.js';
 import { simulateGame } from '../../packages/dev-kit/src/game/simulateGame.js';
+import { checkAuthorGame } from '../../tools/check-author-game.mjs';
 
 const chess=JSON.parse(await fs.readFile(new URL('../../games/chess-classic/manifest.json',import.meta.url),'utf8'));
 const plugin=`
@@ -84,6 +85,33 @@ test('conformance rejects nondeterministic initialization and malformed wins',as
   await assert.rejects(simulateGame({directory:malformed,games:1}),/ended: boolean/);
   const transitions=await artifact(t,{code:plugin.replace('state.n+payload.add','state.n+payload.add+Math.random()')});
   await assert.rejects(simulateGame({directory:transitions,games:1}),/action result differs/);
+});
+
+test('conformance rejects input mutation even when the plugin catches the write error',async t=>{
+  const code=plugin.replace('getPlayerView(state){return state;}', 'getPlayerView(state){try{state.n=99;}catch{}return state;}');
+  const directory=await artifact(t,{code});
+  await assert.rejects(simulateGame({directory,games:1,validationOnly:true}),/mutated an input argument/);
+  const nested=await artifact(t,{code:plugin.replace('return {newState:', 'state.players.push("intruder");return {newState:')});
+  await assert.rejects(simulateGame({directory:nested,games:1}),/mutated an input argument/);
+  const descriptors=await artifact(t,{code:plugin.replace('getPlayerView(state){return state;}', 'getPlayerView(state){Object.getOwnPropertyDescriptor(state,"players").value.push("intruder");return state;}')});
+  await assert.rejects(simulateGame({directory:descriptors,games:1,validationOnly:true}),/mutated an input argument/);
+});
+
+test('conformance rejects values before lossy JSON serialization hides them',async t=>{
+  for(const value of ['NaN','undefined','new Date(0)','new Map()','[,1]','(()=>{const a={};a.self=a;return a;})()']){
+    const directory=await artifact(t,{code:plugin.replace('n:0,players',`n:${value},players`)});
+    await assert.rejects(simulateGame({directory,games:1,validationOnly:true}),/JSON|cycle|sparse/);
+  }
+});
+
+test('author CI runner performs gameplay and accepts scenarios for games without bots',async t=>{
+  const directory=await artifact(t,{model:'async',code:plugin.replace('getLegalActions(){return [{add:1}];}','')});
+  // Keep scripts outside the immutable release artifact; validation rejects extra files.
+  const script=path.join(path.dirname(directory),path.basename(directory)+'-actions.json');t.after(()=>fs.rm(script,{force:true}));
+  await fs.writeFile(script,JSON.stringify([{player:0,payload:{add:1}},{player:1,payload:{add:1}},{player:0,payload:{add:1}}]));
+  const result=await checkAuthorGame({directory,scenarioPath:script});
+  assert.equal(result.simulation.runs[0].status,'ended');
+  await assert.rejects(checkAuthorGame({directory}),/E9110/);
 });
 
 test('simulation enforces parent deadline, option and scenario bounds',async t=>{
