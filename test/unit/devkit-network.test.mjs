@@ -31,6 +31,18 @@ test('local connection drop uses a non-final code and keeps reconnect lifecycle 
   socket.disconnect();assert.equal(tools.dropConnection(),0);
 });
 
+test('zero delay cannot overtake queued messages after the event loop stalls',()=>{
+  let time=0,callbacks;const jobs=new Set(),sent=[],received=[];
+  const tools=createNetworkTools({now:()=>time,setTimer:callback=>{jobs.add(callback);return callback;},clearTimer:callback=>jobs.delete(callback),
+    createSocket:options=>{callbacks=options;return {send:m=>sent.push(m),disconnect(){}};}});
+  const socket=tools.createSocket({onMessage:m=>received.push(m)});
+  tools.setLatency(100);socket.send('first');callbacks.onMessage('first');
+  time=200;tools.setLatency(0);socket.send('second');callbacks.onMessage('second');
+  assert.deepEqual(sent,[]);assert.deepEqual(received,[]);
+  for(const callback of [...jobs]){jobs.delete(callback);callback();}
+  assert.deepEqual(sent,['first','second']);assert.deepEqual(received,['first','second']);socket.disconnect();
+});
+
 test('local API delay keeps methods and getters usable without changing the API object',async()=>{
   let calls=0;
   const original={get user(){return 'Alice';},async profile(){calls++;return this.user;}};

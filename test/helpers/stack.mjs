@@ -41,7 +41,7 @@ export async function requireStack() {
 const users = new Map();
 export async function user(name) {
   if (users.has(name)) return users.get(name);
-  const email = `${name}@test.local`;
+  const email = `${process.env.TEST_USER_PREFIX ? process.env.TEST_USER_PREFIX + '-' : ''}${name}@test.local`;
   const password = `${name}-password-1`;
   const { SUPABASE_URL, SERVICE_ROLE_KEY } = process.env;
   if (SUPABASE_URL && SERVICE_ROLE_KEY) {

@@ -11,7 +11,7 @@ import { requireStack, health, user, createRoom, ticket, wait } from "../helpers
 const { RTCPeerConnection } = await imp("apps/game-server/node_modules/node-datachannel/dist/esm/polyfill/index.mjs");
 const { SocketManager } = await imp("apps/shell/src/socket/socketManager.js");
 
-const CONFIG = path.join(ROOT, "packages/config/transport.json");
+const CONFIG = process.env.TRANSPORT_CONFIG ?? path.join(ROOT, "packages/config/transport.json");
 const original = fs.readFileSync(CONFIG, "utf8");
 
 async function setMode(mode) {

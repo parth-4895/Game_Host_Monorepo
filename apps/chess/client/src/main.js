@@ -94,8 +94,24 @@ $("copyCode").addEventListener("click", () => navigator.clipboard?.writeText(gam
 $("startMatch").addEventListener("click", async () => {
   try { await sdk.startMatch(); } catch (err) { game.note = explain(err); render(); }
 });
+// Native confirm() is blocked in the hosted game's sandboxed iframe; use an in-game dialog.
 $("resign").addEventListener("click", () => {
-  if (game.match && confirm("Resign this game?")) send({ resign: true });
+  if (game.match && !game.ended && !game.pending) {
+    $("resignConfirm").hidden = false;
+    $("cancelResign").focus();
+  }
+});
+$("cancelResign").addEventListener("click", () => {
+  $("resignConfirm").hidden = true;
+  $("resign").focus();
+});
+$("resignConfirm").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("cancelResign").click();
+});
+$("confirmResign").addEventListener("click", () => {
+  if (!game.match || game.ended || game.pending) return;
+  $("resignConfirm").hidden = true;
+  send({ resign: true });
 });
 
 // ---------- events from the platform ----------
@@ -116,6 +132,7 @@ sdk.on("MATCH_JOINED", (d) => {
 });
 sdk.on("MATCH_STATE_UPDATE", (d) => { accept(d.gameState); render(); });
 sdk.on("MATCH_ENDED", (d) => {
+  $("resignConfirm").hidden = true;
   const r = d.result ?? {};
   const title = r.winnerId === game.me.userId ? "You win!" : r.winnerId ? "You lose" : "Draw";
   const why = {
@@ -126,6 +143,7 @@ sdk.on("MATCH_ENDED", (d) => {
   game.ended = { title, text: why };
   game.selected = null;
   render();
+  $("toLobby").focus();
 });
 sdk.on("PLAYER_CONNECTION_LOST", () => { game.note = "opponent connection lost…"; render(); });
 sdk.on("PLAYER_CONNECTION_RESTORED", () => { game.note = ""; render(); });
