@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import { releases, GAME_ID } from '../helpers/releases.mjs';
 import { RETENTION_MS, publicRelease } from '../../packages/data/releases/releasePolicy.js';
 
+test('untrusted server releases cannot be published without the production isolation backend',async t=>{
+  for(const model of ['sync_state','async']){
+    const f=await releases(t);
+    f.repo.shared.games.get(GAME_ID).trustLevel='sandboxed';
+    const candidate=await f.stage('1.0.0',model);
+    await assert.rejects(f.service.publish(candidate.id),error=>error.code==='SANDBOX_REQUIRED'&&error.status===403);
+    await assert.rejects(f.service.getPublished(GAME_ID),error=>error.code==='RELEASE_UNAVAILABLE');
+    assert.equal((await f.repo.get(candidate.id)).publishedAt,null);
+  }
+});
+
 test('publication is explicit, rollback restarts retention, and public metadata omits private artifacts',async t=>{
   const f=await releases(t),a=await f.stage('1.0.0'),b=await f.stage('2.0.0');
   await assert.rejects(f.service.getPublished(GAME_ID),e=>e.code==='RELEASE_UNAVAILABLE');

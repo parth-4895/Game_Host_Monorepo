@@ -18,9 +18,11 @@ references, SDK notices and release FKs on async matches and score submissions.
 Release identity, hashes, descriptor and creation time cannot be updated. A delete
 trigger retains release audit metadata permanently; collection removes objects,
 not rows. Reviewed first-party chess/flappy identities retain trusted execution;
-other games default to sandbox-required execution. Public untrusted server
-execution still requires the later isolation backend and cannot bypass this gate
-through a manifest or publication request.
+other games default to sandbox-required execution. An `isolated-vm` execution
+candidate is integrated for sandbox-required releases, but
+`ENABLE_ISOLATED_PLUGINS` defaults off. The production gate remains closed until
+security review and load/recovery acceptance; manifests and publication requests
+cannot bypass it.
 
 The API owns Postgres publication/retention metadata. Main/worker game processes
 use authenticated `/internal/releases/*` calls and do not receive a Postgres
