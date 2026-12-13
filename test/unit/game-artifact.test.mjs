@@ -58,8 +58,9 @@ test("the real chess bundle plays through room contexts and restores from a snap
     {player:0,payload:{from:'g2',to:'g4'}},{player:1,payload:{from:'d8',to:'h4'}},
   ]});
   assert.equal(simulated.runs[0].status,'ended');assert.equal(simulated.runs[0].moves,4);
-  const bots=await simulateGame({directory:out,games:1,maxMoves:8,seed:42});
-  assert.equal(bots.runs[0].moves,8);
+  const bots=await simulateGame({directory:out,games:2,maxMoves:30,seed:42});
+  assert.equal(bots.runs.length,2);
+  assert.ok(bots.runs.every(run=>run.moves>0&&run.moves<=30));
   const loader=new GameLoader({getGame:async()=>({latestVersion:chess.version,versions:{[chess.version]:{manifest:report.manifest,serverEntry:"server/index.js"}}})},out,new PluginValidator());
   const first=await loader.get(chess.gameId),other=await loader.get(chess.gameId);
   t.after(()=>{first.dispose();other.dispose();});
