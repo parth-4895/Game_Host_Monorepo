@@ -48,6 +48,18 @@ jobs:
           test ! -e platform/community-games/external-game
           mkdir -p platform/community-games/external-game
           rsync -a --exclude='.git' --exclude='node_modules' game-source/ platform/community-games/external-game/
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          const workspaceFile = 'platform/pnpm-workspace.yaml';
+          let workspace = await readFile(workspaceFile, 'utf8');
+          if (!workspace.includes('"community-games/*"')) {
+            if (!workspace.includes('\nallowBuilds:')) {
+              throw new Error('Could not add the external game to pnpm-workspace.yaml');
+            }
+            workspace = workspace.replace('\nallowBuilds:', '\n  - "community-games/*"\nallowBuilds:');
+            await writeFile(workspaceFile, workspace);
+          }
+          NODE
 
       - name: Set up pnpm and Node.js
         uses: pnpm/action-setup@v4
