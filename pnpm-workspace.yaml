@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "apps/*"
   - "games/*"
+  - "community-games/*"
 allowBuilds:
   esbuild: true
   isolated-vm: true
