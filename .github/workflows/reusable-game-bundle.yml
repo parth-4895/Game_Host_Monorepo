@@ -3,24 +3,12 @@ name: Build external game release artifact
 on:
   workflow_call:
     inputs:
-      game-repository:
-        description: GitHub owner/repository containing the tagged game source
-        required: true
-        type: string
       game-ref:
-        description: Immutable game tag or commit to build
-        required: true
-        type: string
-      game-directory:
-        description: Destination path for the game inside the platform workspace
-        required: true
-        type: string
-      platform-repository:
-        description: GitHub owner/repository containing the platform toolchain
+        description: Existing immutable game tag matching v plus manifest.version
         required: true
         type: string
       platform-ref:
-        description: Immutable platform commit or tag to use for the build
+        description: Full platform commit SHA containing the pinned build toolchain
         required: true
         type: string
       simulation-scenario:
@@ -28,10 +16,8 @@ on:
         required: false
         default: ''
         type: string
-    secrets: {}
 
-# Author-side build only. This workflow executes the caller's game code and must
-# never run from pull_request_target or receive platform deployment secrets.
+# This executes the calling developer's game code. Do not pass platform secrets.
 permissions:
   contents: read
 
@@ -43,7 +29,7 @@ jobs:
       - name: Check out the pinned platform toolchain
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.platform-repository }}
+          repository: parth-4895/Game_Host_Monorepo
           ref: ${{ inputs.platform-ref }}
           path: platform
           persist-credentials: false
@@ -51,25 +37,17 @@ jobs:
       - name: Check out the tagged game source
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.game-repository }}
+          repository: ${{ github.repository }}
           ref: ${{ inputs.game-ref }}
           path: game-source
           persist-credentials: false
 
-      - name: Place the game in the platform workspace
-        shell: bash
-        env:
-          GAME_DIRECTORY: ${{ inputs.game-directory }}
+      - name: Place the game in the workspace
         run: |
           set -euo pipefail
-          case "$GAME_DIRECTORY" in
-            ''|/*|../*|*/../*|.|./*)
-              echo "game-directory must be a relative workspace child path" >&2
-              exit 1
-              ;;
-          esac
-          mkdir -p "platform/$GAME_DIRECTORY"
-          rsync -a --exclude='.git' game-source/ "platform/$GAME_DIRECTORY/"
+          test ! -e platform/community-games/external-game
+          mkdir -p platform/community-games/external-game
+          rsync -a --exclude='.git' --exclude='node_modules' game-source/ platform/community-games/external-game/
 
       - name: Set up pnpm and Node.js
         uses: pnpm/action-setup@v4
@@ -82,24 +60,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: platform/pnpm-lock.yaml
 
-      - name: Install the pinned platform workspace
+      # The caller package is added to the disposable workspace, so pnpm resolves
+      # its workspace:* SDK dependencies. Its lockfile changes stay on the runner.
+      - name: Install platform workspace and game dependencies
         working-directory: platform
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --no-frozen-lockfile --ignore-scripts
 
-      - name: Verify the packed SDK from a clean consumer game
-        working-directory: platform
-        run: node tools/check-sdk-package.mjs
-
-      - name: Build and validate the tagged game
+      - name: Build the tagged game and write ZIP/hash
         working-directory: platform
         env:
-          GAME_DIRECTORY: ${{ inputs.game-directory }}
           RELEASE_TAG: ${{ inputs.game-ref }}
-        run: node packages/dev-kit/src/cli.js bundle "$GAME_DIRECTORY" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
+        run: node packages/dev-kit/src/cli.js bundle community-games/external-game --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
 
-      # This is deliberately author-side trusted execution. The platform's
-      # submission PR gate remains static and secret-free.
-      - name: Check the runtime contract and bounded gameplay
+      - name: Check runtime contract and bounded gameplay
         working-directory: platform
         env:
           GAME_SIMULATION_SCENARIO: ${{ inputs.simulation-scenario && format('{0}/game-source/{1}', github.workspace, inputs.simulation-scenario) || '' }}

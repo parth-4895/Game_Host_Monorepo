@@ -38,6 +38,28 @@ node packages/dev-kit/src/cli.js bundle games/chess-classic --out .games-dist/ch
 node packages/dev-kit/src/cli.js validate .games-dist/chess-release/1.0.0
 ```
 
+These commands currently require the platform monorepo workspace. The checked-in
+community sample can build here because `@console/sdk` and `game-plugin-sdk` are
+workspace packages. An independent game repository must not keep `workspace:*`
+dependencies: npm/pnpm cannot resolve those specifiers outside this workspace. In
+particular, an external client using `@console/sdk` also needs `@console/sdk-shared`.
+Those packages have not yet been published to a public registry, and the dev-kit is
+marked private. Therefore a tagged repo such as TestGame cannot yet run this build
+workflow standalone. As a temporary CI bridge, call
+`.github/workflows/reusable-game-bundle.yml` from the game's repository, pinning the
+workflow to a reviewed full platform commit SHA. Pass the same SHA as `platform-ref`
+and the immutable game tag as `game-ref`. The reusable workflow checks out both
+repos, puts the external game at a fixed path inside a disposable platform checkout,
+then installs the workspace with scripts disabled and without a frozen lockfile.
+That lets pnpm resolve `workspace:*`; lockfile changes exist only on the runner. No
+deployment secrets are passed, and the workflow runs only in the developer's repo.
+It uploads a reviewable ZIP/hash and conformance report; it never publishes.
+
+This bridge supports CI builds, not independent local installs. The next milestone
+is to publish compatible versions of `@console/sdk-shared`, `@console/sdk` and
+`game-plugin-sdk` (in dependency order), package the CLI, and move external manifests
+to released semver ranges. Keep local workspace references in monorepo sample games.
+
 Choose a new output directory for each build. The build never removes an existing
 caller-provided directory. It creates a candidate directory and renames it only
 after successful server/client builds. Source game projects need a Vite config and
