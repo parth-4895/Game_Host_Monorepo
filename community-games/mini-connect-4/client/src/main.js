@@ -1,7 +1,7 @@
 import { ConsoleSDK } from "@console/sdk";
 import "./style.css";
 
-const GAME_ID = "7a4e8c12-9b3d-4f1a-8e2c-5d6f7a8b9c01";
+const GAME_ID = "3cd7b52f-a08b-441a-a160-1bcd6d1bfe66";
 const $ = (id) => document.getElementById(id);
 const show = (name) => {
   for (const s of ["boot", "lobby", "game"]) $(`screen-${s}`).hidden = s !== name;

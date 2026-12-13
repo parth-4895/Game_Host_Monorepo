@@ -22,27 +22,32 @@ reviewed registration update. None of these values replaces the game's UUID.
 
 ## TestGame pilot handoff
 
-The current `parth-4895/TestGame` manifest identity is game UUID
-`7a4e8c12-9b3d-4f1a-8e2c-5d6f7a8b9c01` and public name
+The canonical `parth-4895/TestGame` manifest identity is game UUID
+`3cd7b52f-a08b-441a-a160-1bcd6d1bfe66` and public name
 `community/mini-connect-4`. Its registration record is
-`registrations/7a4e8c12-9b3d-4f1a-8e2c-5d6f7a8b9c01.json`. Keep that UUID: the
-separately generated UUIDs are not present in the tagged manifest. The external
-tagged build and runtime check passed in [Actions run #5](https://github.com/parth-4895/TestGame/actions/runs/49120047398),
-which uploaded `game-bundle-v1.0.0` as an Actions artifact.
+`registrations/3cd7b52f-a08b-441a-a160-1bcd6d1bfe66.json`. The corrected source
+uses version `1.0.1`; the prior `v1.0.0` tag and Actions artifact contain the old
+UUID and must not be submitted for this registration. The corrected tag build and
+runtime check still need to run.
 
 Before opening the submission PR:
 
-1. Merge the reviewed registration record to the platform's protected default
+1. Merge the identity/version correction to `parth-4895/TestGame`'s `master`
+   branch and create/push the immutable `v1.0.1` tag. Do not move the existing
+   `v1.0.0` tag.
+2. Manually dispatch the reusable workflow from `codex/platform-bundle-workflow`
+   with `game-ref` set to `v1.0.1`; verify its build and gameplay checks pass.
+3. Merge the reviewed registration record to the platform's protected default
    branch. The PR validator reads registrations from its base commit.
-2. Create and publish the `v1.0.0` GitHub Release in `parth-4895/TestGame`, then
-   attach `game-bundle.zip` and `game-bundle.zip.sha256` from the Actions artifact.
+4. Create and publish the `v1.0.1` GitHub Release in `parth-4895/TestGame`, then
+   attach `game-bundle.zip` and `game-bundle.zip.sha256` from the corrected Actions artifact.
    An Actions artifact is not a GitHub Release asset, and a tag alone does not
    create a Release.
-3. Add exactly `submissions/7a4e8c12-9b3d-4f1a-8e2c-5d6f7a8b9c01/1.0.0.json` with
-   the registered UUID/name, version `1.0.0`, release URL ending in
-   `/releases/download/v1.0.0/game-bundle.zip`, and the lowercase 64-character
+5. Add exactly `submissions/3cd7b52f-a08b-441a-a160-1bcd6d1bfe66/1.0.1.json` with
+   the registered UUID/name, version `1.0.1`, release URL ending in
+   `/releases/download/v1.0.1/game-bundle.zip`, and the lowercase 64-character
    digest from `game-bundle.zip.sha256`.
-4. Open the PR from the GitHub account authorized by the registration. The PR
+6. Open the PR from the GitHub account authorized by the registration. The PR
    must contain only that submission JSON file; the gate verifies the asset hash
    and manifest but does not publish the game.
 

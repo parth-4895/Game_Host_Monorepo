@@ -4,7 +4,7 @@ No live provisioning, publication or deployment has been performed. Credentials 
 
 | Area | Implemented locally | Remaining acceptance |
 | --- | --- | --- |
-| Developer pipeline | Strict versioned manifests; immutable artifact ZIP/hash; GitHub identity/registration checks; TestGame `v1.0.0` external build and runtime check passed in [Actions run #5](https://github.com/parth-4895/TestGame/actions/runs/49120047398) with artifact/report uploaded | Merge the reviewed TestGame registration to the protected default branch; publish the `v1.0.0` Release assets; open and pass the one-file submission PR; inspect its review report |
+| Developer pipeline | Strict versioned manifests; immutable artifact ZIP/hash; GitHub identity/registration checks; TestGame `v1.0.0` external build passed in [Actions run #5](https://github.com/parth-4895/TestGame/actions/runs/49120047398), but that artifact contains a superseded game UUID | Run the corrected TestGame `v1.0.1` build; merge its reviewed registration to the protected default branch; publish the matching Release assets; open and pass the one-file submission PR; inspect its review report |
 | Runtime conformance | Immutable inputs and lossless JSON checks; seeded/scenario simulation; replay and snapshot checks; broken fixtures | Game-specific coverage as more games are added |
 | Local developer kit | Memory APIs; separate player origins; hot reload; reconnect; latency/drop controls | Phase 1 browser walkthrough passed: two panes, moves, refresh, reconnect, delay, checkmate and rebuild safety |
 | Production service path | Shared server/worker factories and API services | 34 isolated PG/Redis/Auth stack checks and database-backed chess end-to-end passed; repeat against each target staging environment |
