@@ -1,0 +1,6 @@
+{
+  "gameId": "00000000-0000-4000-8000-000000000000",
+  "publicName": "your-developer/your-game",
+  "repository": "your-github-owner/your-game-repository",
+  "allowedSubmitterIds": ["123456"]
+}
