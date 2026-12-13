@@ -1,3 +1,5 @@
+import { SDKErrorConfig } from "@console/sdk-shared";
+
 export class ConsoleSDKError extends Error {
   /**
    * @param {object} options

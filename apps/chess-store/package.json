@@ -1,0 +1,17 @@
+{
+  "name": "chess-store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Saves finished chess games (game.finished stream) into the chess schema of the platform's Postgres (Supabase)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@game-portal/config": "workspace:*",
+    "@game-portal/data": "workspace:*",
+    "ioredis": "^6.0.0"
+  }
+}

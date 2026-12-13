@@ -2,21 +2,38 @@
   "name": "game-server",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "src/index.js",
+  "exports": {
+    "./createGameServer": "./src/createGameServer.js",
+    "./createWorker": "./src/workers/createWorker.js"
+  },
   "scripts": {
-    "start": "node index.js"
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "build:catalog": "node src/gameCatalogScripts/buildCatalog.js",
+    "worker": "node src/workers/workerMain.js",
+    "pm2:start": "pm2 start ecosystem.config.cjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@console/sdk-shared": "workspace:*",
     "@game-portal/config": "workspace:*",
+    "@game-portal/data": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1",
     "express": "^5.2.1",
+    "game-plugin-sdk": "workspace:*",
+    "isolated-vm": "6.0.2",
     "jsonwebtoken": "^9.0.3",
     "ws": "^8.21.0",
     "zod": "^4.4.3"
+  },
+  "optionalDependencies": {
+    "node-datachannel": "^0.33.4"
   }
 }

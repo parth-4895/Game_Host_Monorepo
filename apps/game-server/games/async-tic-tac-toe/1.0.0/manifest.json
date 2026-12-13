@@ -1,0 +1,22 @@
+{
+  "gameId": "70cb0da0-29c6-462b-bec0-2f9a67703afc",
+  "displayName": "Tic Tac Toe (by mail)",
+  "version": "1.0.0",
+  "executionModel": "async",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "asyncConfig": {
+    "turnTimeoutHours": 72,
+    "abandonmentAction": "forfeit"
+  },
+  "capabilities": {},
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/tic-tac-toe-by-mail"
+}

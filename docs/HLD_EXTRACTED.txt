@@ -1,0 +1,270 @@
+Game Portal: Third-Party Developer Platform HLD
+Oct 9, 2026 · @Parth
+Third-party developers ship a pre-built client bundle and server plugin; the platform validates, sandboxes and hosts them, and never runs their build. Build order: prove the loop with first-party chess, package it as a dev kit, then add isolation and ingestion before any outside game goes live.
+Goals and principles
+Goals
+A developer builds, tests and validates a game on a laptop with no Postgres, Redis or Supabase.
+Games run through the same contract (GamePluginContract + console-sdk) whether first-party or third-party.
+Third-party code cannot crash the game-server, read user tokens, or alter other games.
+Every published game version is immutable, reviewable and instantly disableable.
+Non-goals for this phase
+Exposing the internal api or game-server to developers.
+Monetization, payments and the Store page.
+Developer analytics dashboards beyond aggregate leaderboard health.
+Principles
+The public API is two packages and a manifest. If chess needs anything else, the SDK has a gap: fix the SDK.
+Trust is platform-owned data, never a manifest field a developer can set.
+Artifacts only: no npm install or build scripts on platform infrastructure.
+The dev kit runs the real game-server code with in-memory storage, not a reimplementation.
+Validation runs locally first (same Zod schema), then again server-side.
+Trust model and threat model
+Every game is either trusted (first-party, in-process) or sandboxed (third-party, isolate). Trust level lives in the games table, defaults to sandboxed, and only allowlisted first-party gameIds are trusted. It is never read from manifest.json: a malicious developer would simply set it to false.
+Attack surface
+Threat
+Control
+Server plugin
+while(true){} or process.exit() takes down every room
+Isolate with CPU timeout and memory cap; no Node built-ins
+Server plugin
+Reads env vars, DB or Redis credentials
+Isolate has no globals beyond the contract; bundle built with no Node targets
+Client bundle
+Reads shell localStorage, cookies or JWT
+Separate registrable domain for games; tokens never reachable from the iframe
+Client bundle
+Spoofs postMessage to the shell
+Shell checks parsed hostname against the games domain; per-frame session binding
+Client bundle
+Malicious scripts, trackers, huge assets
+CSP, iframe sandbox, file-type allowlist and size budget at ingestion
+Artifact
+Zip-slip, zip bomb, swapped file after review
+Hardened extraction, size limits, sha256 pinned in the PR and re-verified
+Registry repo
+Overwriting another developer's gameId
+Namespaced IDs (devslug/game) plus CODEOWNERS
+Registry CI
+Contributor code reads CI secrets
+pull_request trigger only, never pull_request_target; no secrets in validation jobs
+Published game
+A bad version is live
+Immutable versions, kill switch, rollback is a pointer change
+Trusted games still go through the same review. The difference is only where they execute.
+System overview
+A developer ships one bundle; the platform owns everything between that bundle and a running match.
+publish path and runtime path · 8 components
+The top rows are the publish path and the bottom row is what runs when players start a match. Client assets go to the games domain; the server plugin goes to a private bucket that only game-server can read. The internal api and the database are not exposed to developers at any point.
+Phase 0: chess through the full loop
+Get one game working end to end before building any developer tooling. The dev kit is this loop packaged for someone else, so it cannot be designed ahead of it.
+Scope
+Move chess to games/chess-classic/ with manifest.json, server/ChessPlugin.js and a client/ Vite app.
+Run it through ChessPlugin → StateGameHost → WebSocket → shell → iframe → console-sdk.
+Enforce a lint rule: the game may import only @console/game-plugin-sdk and @console/console-sdk, never apps/* or packages/data.
+Keep a running list of every place the public SDK was not enough. Each entry becomes an SDK change, not a rule exception.
+Known contract gaps to fix here
+The chess example calls Chess.fromFEN, which is not a chess.js API; the real call is new Chess(fen).
+applyAction receives the whole action (action.payload, action.actionId). Docs, harness and plugins must agree on that shape.
+Add an optional getLegalActions(state, playerId) hook so bots can play any game. Without it, "random valid actions" cannot exist.
+Exit criteria
+Two browser tabs play a full game, including a mid-game reconnect.
+Chess builds into the final bundle layout (manifest.json, client/, server/plugin.js) with a single script.
+The import lint passes with zero exceptions.
+Phase 1: in-memory storage, embeddable server, dev kit
+The dev kit runs the real game-server code against in-memory repositories. The repository-interface pattern in 03-DATA-LAYER.md exists for exactly this swap.
+1.1 In-memory repositories
+Add packages/data/memory/ implementing the interfaces game-server needs: GameStateRepository, SessionRepository, MatchHistoryRepository, LeaderboardRepository, GamePopularityRepository and a stub AuthAdapter with fake users. Plain Maps and arrays, no dependencies.
+Select them with a new variable, STORAGE=memory | postgres_redis. Do not reuse EXECUTION_STRATEGY: it chooses child_process vs worker_threads for tick games and is unrelated to storage.
+1.2 Embeddable game-server
+Refactor apps/game-server so src/createGameServer.js exports createGameServer(config) returning { start, stop, port }. index.js becomes a thin caller that reads env vars and calls it. The dev kit imports the same function with STORAGE=memory. Add in-memory event emission in place of Redis Streams so match.completed and score.submitted still fire.
+1.3 Static shell
+Build apps/shell as static assets with API and WebSocket URLs read from runtime config (not build-time env). The dev kit ships this build.
+1.4 packages/dev-kit and console-game dev
+It is a published CLI, so it lives in packages/, not apps/. The command:
+Reads the local manifest.json and validates it.
+Starts createGameServer with memory storage and the developer's server/plugin.js loaded as a trusted plugin (local code, local machine).
+Serves the developer's built client/ (or proxies their Vite dev server) on localhost.
+Serves the static shell with two side-by-side iframes, "Player 1" and "Player 2", each with a fake user.
+Watches server/ and client/ and reloads on change.
+Later additions: simulated disconnects (drop socket, background the tab), bot players, latency throttling.
+Exit criteria
+npx console-game dev in the chess folder plays a full two-player game with no external services.
+The same createGameServer code path is used in production and in the dev kit.
+Phase 2: testing tools
+Three tools catch most contract violations on the developer's machine, before anything reaches review.
+2.1 simulateGame in game-plugin-sdk
+It replays a list of { playerId, action } steps and enforces the contract's invariants:
+applyAction receives the whole action object, matching the contract and the chess plugin.
+State is deep-frozen before each call (shallow Object.freeze misses nested mutation), and compared to a pre-call snapshot afterwards.
+Each step runs twice and the results must be deep-equal, which proves determinism.
+State and results must be JSON-serializable.
+checkWinCondition runs after every step; the game ends when it reports ended.
+InvalidActionError propagates so developers can assert on illegal moves in Vitest or Jest.
+export function simulateGame(PluginClass, steps, { playerIds = ['p1', 'p2'], settings = {} } = {}) {  const plugin = new PluginClass();  let state = plugin.getInitialState(playerIds, settings);  assertSerializable(state);  for (const { playerId, action } of steps) {    const before = JSON.stringify(state);    deepFreeze(state);    const a = plugin.applyAction(state, action, playerId);    const b = plugin.applyAction(state, action, playerId);    assertDeepEqual(a, b, 'applyAction is not deterministic');    if (JSON.stringify(state) !== before) throw new Error('state was mutated');    assertSerializable(a.newState);    state = a.newState;    const end = plugin.checkWinCondition(state);    if (end.ended) return { state, result: end.result };  }  return { state, result: null };}
+2.2 console-game validate
+Runs the Zod ManifestSchema plus the checklist from 04-PLUGIN-CONTRACT.md (unique gameId, execution model matches getExecutionModel(), maxPlayers ≤ 8, required config blocks present, SDK version compatible, bundle size within budget). Ingestion runs the identical code, so local pass means server-side pass.
+2.3 Bots via getLegalActions
+Add an optional getLegalActions(state, playerId) to GamePluginContract returning an array of valid actions. console-game dev --bots 1 then runs a bot as an in-process WebSocket client that picks a random legal action on its turn. No Puppeteer or Playwright: a headless browser is heavy, slow and unnecessary for server-side logic testing. Games that omit the hook simply cannot use bots.
+2.4 Tick-game helper
+simulateTicks(plugin, state, { ticks, deltaMs }) measures per-tick time against tickBudgetMs and reports overruns, since tick games are where budget bugs hide.
+Exit criteria
+Chess passes simulateGame and validate unchanged.
+A deliberately impure plugin (mutates state, uses Math.random) fails with a clear message.
+Phase 3: SDK publishing and template repo
+Only after chess and the dev kit work should the public surface be frozen and published.
+3.1 Publish the packages
+Package
+Contents
+Notes
+@console/game-plugin-sdk
+GamePluginContract, InvalidActionError, ManifestSchema, simulateGame, simulateTicks
+Build with tsup; ship ESM + .d.ts; "private": false
+@console/console-sdk
+iframe SDK, SessionSurvivalManager, ActionBuffer
+Same build setup; browser-only, no Node imports
+@console/dev-kit
+console-game CLI: dev, validate, bundle
+Depends on the two above; bundles the static shell
+Use semver. The shell's VersionMatrix maps SDK versions to supported, deprecated or unsupported, so a breaking change ships as a major version with a deprecation window.
+3.2 console-game bundle
+Produces the artifact ingestion expects: runs the client build, bundles server/plugin.js with esbuild (single file, dependencies included, no Node built-ins, browser/neutral platform), writes the zip and prints its sha256. The template's release workflow just calls this command.
+3.3 Template repo
+create-console-game scaffolds from github.com/<org>/console-game-template, extracted from games/chess-classic once it passes Phase 2:
+manifest.json with every field commented.
+server/Plugin.js extending GamePluginContract, with a Vitest file using simulateGame.
+client/: Vite app importing @console/console-sdk.
+.github/workflows/release.yml: runs console-game bundle and attaches the zip and its sha256 to a GitHub Release.
+3.4 Documentation
+A short quickstart (scaffold, dev, test, validate, release), the contract reference from 04-PLUGIN-CONTRACT.md, and a page on sandbox limits (no Node APIs, no network from server code, memory and time budgets per call).
+Exit criteria
+Someone outside the team follows the quickstart and plays their own game locally in under an hour.
+Phase 4: PluginLoader and isolate sandbox
+Sandboxing is about how plugin code is loaded and called, so it gets its own abstraction. ExecutionStrategy stays as it is: it manages the process pool for tick games.
+4.1 PluginLoader interface
+// apps/game-server/src/plugins/PluginLoader.jsexport class PluginLoader {  // Load a bundle and return a handle implementing every contract method.  async load({ gameId, version, serverBundle, limits }) {}   // -> LoadedPlugin}// LoadedPlugin mirrors GamePluginContract, but every method is async-safe://   getInitialState, applyAction, checkWinCondition, onTick,//   getPlayerView, onPlayerConnectionChange, getLegalActions//   dispose()
+Implementation
+Used for
+Mechanism
+InProcessLoader
+Trusted first-party games, dev kit
+import() the bundle directly
+IsolateLoader
+All third-party games
+isolated-vm: one V8 isolate per room
+PluginRegistry picks the loader from the trust_level column, never from the manifest.
+4.2 Isolate rules
+Every contract method is proxied, not only applyAction: getInitialState, checkWinCondition, getPlayerView, onPlayerConnectionChange, onTick and getLegalActions. A forgotten method would silently run unsandboxed code.
+Values cross the boundary as JSON strings. State is serialised in, result serialised out; no references leak.
+Per-call CPU timeout (start with 50 ms for applyAction, tickBudgetMs for onTick) and a per-isolate memory limit (start with 32 MB). Both are env-tunable.
+A timeout or out-of-memory error disposes the isolate, ends the room as an error, and records a strike against that game version. Repeated strikes auto-disable the version.
+The bundle is built for a neutral platform: no fs, net, process or require. console-game validate rejects bundles that reference them.
+InvalidActionError is detected by name across the boundary and mapped to accepted: false, as today.
+4.3 Tick games
+Third-party sync_tick rooms run an isolate inside the tick worker process. Start workers with Node's permission flag (no filesystem or child-process access beyond what the worker needs) and an OS-level memory limit. Because onTick crosses the isolate boundary every tick, measure the overhead: at 20 Hz it is 20 crossings per second per room. If it breaks the budget, cap third-party tick rates (for example at 10 Hz) before building anything fancier.
+4.4 Performance check before committing
+Benchmark applyAction for chess through both loaders. Record the per-call overhead; if it is a meaningful share of the call timeout, create isolates lazily and reuse them per room rather than per call.
+Exit criteria
+A test plugin that loops forever, allocates without bound, or calls process.exit() is contained: the room errors, the server and other rooms keep running.
+Chess runs identically through InProcessLoader and IsolateLoader.
+Phase 5: origin isolation and client hosting
+The manifest requires allow-same-origin so the SDK's postMessage works. That is only safe if the game's origin is not the shell's origin.
+5.1 Separate registrable domain
+Buy a dedicated domain for games (placeholder: games-cdn.example). It must not be a subdomain of the main site, so cookies and localStorage can never be shared. Serve each game at https://<gameId-slug>.games-cdn.example/<version>/index.html, backed by object storage behind a CDN. Per-game subdomains also stop one game reading another's storage.
+5.2 Shell changes
+FrameRegistry.js and buildFrameUrl.js build URLs from the game_versions row (slug + version), not from a hard-coded map.
+ALLOWED_ORIGINS becomes a validator, not a list: parse event.origin with new URL() and require the hostname to end in .games-cdn.example after a dot-boundary check, exact scheme https. A naive endsWith or includes would accept evil-games-cdn.example.
+Bind each iframe's contentWindow to its session in SessionStore, and accept messages only from that window and that origin.
+Never put auth tokens in the URL, postMessage payloads to the iframe, or anything the iframe can read. The shell holds the token and acts on the game's behalf.
+5.3 Headers on game assets
+Content-Security-Policy restricting connect-src to what the SDK needs (shell via postMessage only; no arbitrary network by default) and frame-ancestors to the shell origin.
+iframe sandbox attribute generated from the manifest's sandboxPermissions, with allow-scripts always on and allow-top-navigation always off.
+Long-lived immutable cache headers on versioned paths.
+5.4 Dev kit parity
+The dev kit serves the game from localhost:<port> and the shell from a different localhost port (different origin), so developers hit the same cross-origin behavior locally.
+Exit criteria
+A test game that reads parent.localStorage, document.cookie or parent.document fails.
+Messages from a look-alike hostname are rejected.
+Data model
+03-DATA-LAYER.md defines a GameRepository but no table behind it, and users has no role column. These tables close both gaps. Developer rights come from a developers table and game ownership, not a role flag on users.
+CREATE TABLE developers (  user_id UUID PRIMARY KEY REFERENCES users(id),  slug TEXT UNIQUE NOT NULL,            -- namespace for gameIds: slug/game  created_at TIMESTAMPTZ DEFAULT NOW());CREATE TABLE games (  id TEXT PRIMARY KEY,                  -- 'slug/game-name'; first-party: 'chess-classic'  owner_user_id UUID REFERENCES users(id),   -- NULL for first-party  display_name TEXT NOT NULL,  trust_level TEXT NOT NULL DEFAULT 'sandboxed'    CHECK (trust_level IN ('trusted', 'sandboxed')),  published_version_id UUID,            -- pointer; rollback = move this  disabled_at TIMESTAMPTZ,              -- kill switch  created_at TIMESTAMPTZ DEFAULT NOW());CREATE TABLE game_versions (  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),  game_id TEXT NOT NULL REFERENCES games(id),  version TEXT NOT NULL,                -- semver from manifest  manifest JSONB NOT NULL,  bundle_sha256 TEXT NOT NULL,  client_prefix TEXT NOT NULL,          -- CDN path of the client assets  server_bundle_key TEXT,               -- private bucket key; NULL for singleplayer  status TEXT NOT NULL DEFAULT 'draft'    CHECK (status IN ('draft', 'in_review', 'published', 'disabled')),  strikes INTEGER NOT NULL DEFAULT 0,   -- sandbox timeouts / OOM  created_at TIMESTAMPTZ DEFAULT NOW(),  UNIQUE (game_id, version));CREATE TABLE draft_testers (             -- staging visibility  game_id TEXT REFERENCES games(id),  user_id UUID REFERENCES users(id),  PRIMARY KEY (game_id, user_id));
+Rules the schema supports
+A version row is never updated after publish except status and strikes. New code means a new version.
+Rooms store the game_version_id they started on, so a live match finishes on the code it began with.
+matches and leaderboard_entries should gain a game_version_id column for audit and per-version anomaly stats.
+trust_level has no API path from any developer-facing endpoint. Only a platform admin migration or tool changes it.
+Existing GameRepository gets: getPublishedVersion(gameId), getVersion(id), listDraftsForTester(userId), recordStrike(versionId), disable(gameId).
+Phase 6: bundle format, registry repo and ingestion
+Developers publish through a registry repository on GitHub. A pull request is the submission, CI is the first gate, and a human review is the second. A GitHub App that reacts to release tags can replace the PR flow later without changing the pipeline behind it.
+6.1 Bundle format
+bundle.zip├── manifest.json├── client/│   ├── index.html│   └── assets/*└── server/    └── plugin.js        # esbuild single file, all deps included, no Node built-ins
+Singleplayer games omit server/. Limits (initial, tunable): total unzipped size, per-file size and file count; allowed client file types are html, js, css, json, png, jpg, webp, svg, woff2, mp3, ogg and wasm.
+6.2 Registry repo
+A developer forks console-game-registry and adds games/<slug>/<game>/submission.json:
+{  "gameId": "acme/word-race",  "version": "1.2.0",  "release_url": "https://github.com/acme/word-race/releases/download/v1.2.0/bundle.zip",  "sha256": "<hash of bundle.zip>"}
+CODEOWNERS maps games/<slug>/ to that developer's GitHub account, so only they can change their game.
+The registry CI runs on pull_request with no secrets. It downloads the zip, checks the sha256, runs console-game validate and the sandbox conformance test, and reports pass or fail on the PR.
+A platform reviewer merges. Merging does not publish: it creates an in_review version.
+6.3 Ingestion pipeline (runs on the platform, triggered by merge)
+Download from release_url over HTTPS with size and time limits; compute sha256 and compare with the one reviewed in the PR.
+Extract with a hardened extractor: reject absolute paths, .. segments, symlinks, and any file outside the layout; enforce unzipped-size and file-count limits to stop zip bombs.
+Validate the manifest with ManifestSchema, check the gameId namespace matches the submitter, and check sdkVersion against VersionMatrix.
+Scan the client: allowlisted file types only, size budget for mid-range Android on 4G, no references to disallowed external hosts.
+Load server/plugin.js into an isolate; verify getExecutionModel() matches the manifest, run getInitialState and a conformance sequence, and run simulateGame-style purity checks.
+Upload the client to the CDN bucket under <slug>/<version>/ and the server bundle to a private bucket readable only by game-server.
+Insert the game_versions row as in_review; a platform admin approves, which sets published_version_id.
+Publish a game.published event so game-servers load the version (Redis pub/sub; they also load all published versions on startup).
+6.4 Runtime behavior
+PluginRegistry loads server bundles from the private bucket, caches them locally by sha256, and constructs the loader from trust_level.
+New rooms use published_version_id; existing rooms keep their version until they end.
+Kill switch: setting games.disabled_at stops new rooms immediately and, optionally, ends live ones; the catalog hides the game.
+Rollback: set published_version_id to an earlier published version.
+Exit criteria
+A PR with a tampered zip, a path-traversal entry, an oversized asset or a process.exit() plugin is rejected with a readable reason.
+Publishing, rolling back and disabling a game each work without a deploy.
+Phase 7: hosted staging and Phase 8: developer portal
+Phase 7: hosted staging
+Developers need to test on real phones and networks before review. Staging is a separate deployment of the same code with its own database, Redis and game-server.
+A draft version is visible only to its owner and users in draft_testers.
+console-game push --staging uploads a bundle straight to staging (authenticated with a developer API key) and runs the same ingestion steps 1 to 6, skipping PR review.
+Staging sandbox limits equal production limits, so a game that works there will not be rejected for timeouts later.
+API keys are scoped to a developer, rate-limited, revocable and stored hashed.
+Staging data is disposable and never copied to production.
+Phase 8: developer portal
+Defer until games are actually being ingested. Then:
+apps/api/src/routes/developer.js: games owned by the caller, versions and statuses, strike counts, API key management.
+Aggregate health from AnomalyFlagRepository.getAggregateForGame (total submissions, verified-clean percentage, flagged in 30 days). Detection methodology stays hidden.
+Usage from MatchHistoryRepository: matches per day, average match duration, daily active players.
+apps/developer-portal (React) authenticates through AuthAdapter and restricts access to users with a developers row.
+Draft tester management and a rollback button that moves published_version_id.
+Build order, risks and open decisions
+No third-party game goes live until Phases 4, 5 and 6 are complete. Phases 0 to 3 can proceed with outside developers only as private alpha testers on the dev kit.
+build order · 5 bands, 2 gates
+The first gate opens a private alpha on the dev kit; the second, after ingestion exists, allows outside games to reach players.
+Risks
+Risk
+Impact
+Mitigation
+isolated-vm overhead too high for tick games
+Third-party real-time games feel laggy
+Benchmark in Phase 4; cap tick rate for sandboxed games; reuse isolates per room
+isolated-vm is a native module
+Build and deploy friction across platforms
+Pin versions; test in the production container image; keep InProcessLoader for trusted games
+Contract changes after publishing
+Breaks every third-party game
+Freeze only after chess and the dev kit; semver plus VersionMatrix deprecation windows
+Review becomes a bottleneck
+Developers wait on the team
+Automate every check possible in CI; review only game behavior and content
+Dev kit drifts from production
+Games pass locally, fail in review
+Same createGameServer, same validate code, staging with production limits
+Mid-range Android performance
+Games unusable on target devices
+Enforce bundle-size budget at ingestion; test chess on a reference device
+Open decisions [OPEN]
+Games domain name and CDN/object storage provider (R2 or S3).
+Initial sandbox limits: CPU ms per call and memory per isolate, to be set from the Phase 4 benchmark.
+Whether trusted games also move to the bundle pipeline or stay in the monorepo.
+Review policy: content rules, age rating, who approves.
+Whether to move to a GitHub App (release-tag trigger) once more than a handful of developers exist.
+Regional hosting: PII stays in region (DPDP, PDP), but game bundles are not PII and can be served globally from the CDN.

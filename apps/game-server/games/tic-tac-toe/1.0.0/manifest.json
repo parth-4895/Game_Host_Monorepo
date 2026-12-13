@@ -1,0 +1,22 @@
+{
+  "gameId": "a81557c4-a456-447e-902f-a417a7a34242",
+  "displayName": "Tic Tac Toe",
+  "version": "1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "turnConfig": {
+    "turnTimeoutSeconds": 30,
+    "turnTimeoutAction": "skip"
+  },
+  "capabilities": {},
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/tic-tac-toe"
+}

@@ -1,0 +1,22 @@
+{
+  "gameId": "39c5c0ad-5c98-4626-9270-4fb44c0eec33",
+  "displayName": "Chess",
+  "version": "1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "turnConfig": {
+    "turnTimeoutSeconds": 180,
+    "turnTimeoutAction": "forfeit"
+  },
+  "capabilities": {},
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/chess-classic"
+}

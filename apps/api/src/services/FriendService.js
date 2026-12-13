@@ -6,12 +6,28 @@ export class FriendError extends Error {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export class FriendService {
-  constructor(friendGraphRepo) {
+  constructor({ friendGraphRepo, userService }) {
     this.friendGraphRepo = friendGraphRepo;
+    this.userService = userService;
   }
 
-  async sendRequest(userId, targetUserId) {
+  /**
+   * Validate a user id taken from the request and lowercase it. The repo orders
+   * each pair with a JS string compare, which only matches Postgres' uuid
+   * ordering (and the CHECK user_first_id < user_second_id) for lowercase ids.
+   */
+  _normalizeId(id) {
+    if (typeof id !== 'string' || !UUID_RE.test(id)) {
+      throw new FriendError('userId must be a valid uuid', 'USER_ID_INVALID');
+    }
+    return id.toLowerCase();
+  }
+
+  async sendRequest(userId, rawTargetUserId) {
+    const targetUserId = this._normalizeId(rawTargetUserId);
     if (userId === targetUserId) {
       throw new FriendError('Cannot send a friend request to yourself', 'SELF_FRIEND_REQUEST');
     }
@@ -34,6 +50,11 @@ export class FriendService {
     // blocking or re-request-cooldown logic implemented yet. Revisit
     // once blocking is a real feature.
 
+    const target = await this.userService.getPlayerProfile(targetUserId);
+    if (!target) {
+      throw new FriendError('User not found', 'USER_NOT_FOUND');
+    }
+
     try {
       await this.friendGraphRepo.addFriendship(userId, targetUserId, userId);
     } catch (error) {
@@ -47,7 +68,8 @@ export class FriendService {
     return { requested: true, targetUserId };
   }
 
-  async acceptRequest(userId, requesterId) {
+  async acceptRequest(userId, rawRequesterId) {
+    const requesterId = this._normalizeId(rawRequesterId);
     const existing = await this.friendGraphRepo.getFriendshipStatus(userId, requesterId);
 
     if (!existing || existing.status !== 'pending') {
@@ -61,7 +83,8 @@ export class FriendService {
     return { accepted: true, friendId: requesterId };
   }
 
-  async declineRequest(userId, requesterId) {
+  async declineRequest(userId, rawRequesterId) {
+    const requesterId = this._normalizeId(rawRequesterId);
     const existing = await this.friendGraphRepo.getFriendshipStatus(userId, requesterId);
 
     if (!existing || existing.status !== 'pending') {
@@ -72,7 +95,8 @@ export class FriendService {
     return { declined: true, friendId: requesterId };
   }
 
-  async removeFriend(userId, friendId) {
+  async removeFriend(userId, rawFriendId) {
+    const friendId = this._normalizeId(rawFriendId);
     const existing = await this.friendGraphRepo.getFriendshipStatus(userId, friendId);
 
     if (!existing || existing.status !== 'friends') {
@@ -96,11 +120,11 @@ export class FriendService {
   }
 
   async getMutualFriends(userA, userB) {
-    return this.friendGraphRepo.getMutualFriends(userA, userB);
+    return this.friendGraphRepo.getMutualFriends(userA, this._normalizeId(userB));
   }
 
   async getFriendshipStatus(userA, userB) {
-    const existing = await this.friendGraphRepo.getFriendshipStatus(userA, userB);
+    const existing = await this.friendGraphRepo.getFriendshipStatus(userA, this._normalizeId(userB));
     return existing?.status ?? 'none';
   }
 
@@ -108,19 +132,20 @@ export class FriendService {
     return this.friendGraphRepo.getRecentlyActiveFriends(userId, windowMs);
   }
 
-  async getFriendList(userId){
+  /**
+   * Bare list of friend ids. Used by LeaderboardService for friend rankings.
+   */
+  async getFriendList(userId) {
     const user = await this.userService.getPlayerProfile(userId);
-    if(!user){
-      throw new FriendError("User Not Found", "FRIEND_ERROR");
+    if (!user) {
+      throw new FriendError('User not found', 'USER_NOT_FOUND');
     }
 
-    try{
-      const friendIds = await this.friendGraphRepo.fetchFriendIds(userId);
-      return friendIds;
-    }catch(error){
-      throw new FriendError("Failed to fetch friend list", "FRIEND_ERROR");
-
-      
+    try {
+      return await this.friendGraphRepo.fetchFriendIds(userId);
+    } catch (error) {
+      console.error('[FriendService.getFriendList]', error);
+      throw new FriendError('Failed to fetch friend list', 'FRIEND_LIST_FAILED');
     }
   }
 }

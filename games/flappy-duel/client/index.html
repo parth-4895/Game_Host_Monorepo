@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <title>Flappy Duel</title>
+  </head>
+  <body>
+    <main class="app">
+      <!-- 0. not inside the shell / waiting for READY -->
+      <section class="screen" id="screen-boot">
+        <h2 id="bootTitle">Connecting to the platform…</h2>
+        <p class="muted" id="bootText"></p>
+      </section>
+
+      <!-- 1. lobby -->
+      <section class="screen" id="screen-lobby" hidden>
+        <h2>Flappy Duel</h2>
+        <p class="muted">Two birds, one course. The last bird flying wins.</p>
+        <button class="primary big" id="createRoom">Create a room</button>
+        <p class="muted or">or join a friend's room</p>
+        <form id="joinForm" class="row">
+          <input name="code" placeholder="ROOM CODE" maxlength="8" autocomplete="off" required />
+          <button type="submit">Join</button>
+        </form>
+        <p class="error" id="lobbyError"></p>
+      </section>
+
+      <!-- 2. room + match -->
+      <section class="screen" id="screen-game" hidden>
+        <div class="bar">
+          <div>Room <b id="roomCode"></b> <button class="link" id="copyCode">copy</button></div>
+          <span class="badge" id="who"></span>
+        </div>
+        <div class="stage">
+          <canvas id="canvas" width="480" height="640"></canvas>
+          <div class="overlay" id="overlay">
+            <div class="panel">
+              <h2 id="overlayTitle"></h2>
+              <p id="overlayText"></p>
+              <button class="primary" id="startMatch" hidden>Start match</button>
+              <button id="toLobby" hidden>Back to lobby</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint">Flap: <kbd>Space</kbd>, <kbd>↑</kbd>, click or tap.</p>
+        <button class="link" id="leaveRoom">Leave room</button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

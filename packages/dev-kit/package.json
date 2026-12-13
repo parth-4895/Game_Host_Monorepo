@@ -1,0 +1,24 @@
+{
+  "name": "@game-portal/dev-kit",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./createDevApiApp": "./src/devApi/createDevApiApp.js",
+    "./startDevKit":"./src/startDevKit.js"
+  },
+  "dependencies": {
+    "@game-portal/data": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
+    "express": "^4.21.2",
+    "game-plugin-sdk": "workspace:*",
+    "esbuild": "^0.28.2",
+    "vite": "^8.0.12"
+  },
+  "bin": {
+    "console-game": "./src/cli.js"
+  },
+  "private": true
+}

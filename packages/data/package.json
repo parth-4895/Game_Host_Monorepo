@@ -7,7 +7,16 @@
     ".": "./index.js",
     "./*": "./*"
   },
+  "scripts": {
+    "migrate": "node scripts/migrate.js",
+    "migrate:status": "node scripts/migrate.js --status"
+  },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@game-portal/config": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
+    "game-plugin-sdk": "workspace:*",
     "ioredis": "^6.0.0",
     "pg": "^8.11.0"
   }

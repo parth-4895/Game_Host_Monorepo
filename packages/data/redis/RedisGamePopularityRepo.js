@@ -1,40 +1,69 @@
 import { GamePopularityRepository } from "../interfaces/GamePopularityRepository.js";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TRENDING_DAYS = 7;
+const TRENDING_DECAY = 0.8;
+// Daily buckets only need to live as long as the read window looks back.
+export const TRENDING_BUCKET_TTL_SEC = (TRENDING_DAYS + 1) * 24 * 60 * 60;
+
+/** UTC calendar day, e.g. '2026-09-29'. */
+export function dayStamp(date) {
+  return new Date(date).toISOString().slice(0, 10);
+}
+
+/**
+ * Key for one day's trending bucket. Writers (analytics-worker TrendingScorer)
+ * and readers (getTrending) must agree on this, hence one exported helper.
+ * scope: 'global' | regionCode
+ */
+export function trendingKey(scope, date) {
+  return scope === "global"
+    ? `trending:d:${dayStamp(date)}`
+    : `trending:${scope}:d:${dayStamp(date)}`;
+}
+
 export class RedisGamePopularityRepo extends GamePopularityRepository{
   constructor(redis){
     super();
     this.redis=redis;
   }
-  
+
+  // Write methods accept an optional `multi`. When given, commands are queued
+  // on it and the caller execs (so the writes commit atomically with a stream
+  // consumer's dedupe marker). When omitted, the method runs its own pipeline.
+  async _run(multi, queue){
+    const p = multi ?? this.redis.pipeline();
+    queue(p);
+    if(!multi) await p.exec();
+  }
 
   //----------------------------------------WRITE OPS-----------------------------------------
-  async recordSessionStart(gameId, userId, regionCode ){
-    const pipeline = this.redis.pipeline();
-    pipeline.hincrby(`stats:${gameId}`, "totalSessions", 1);
-    pipeline.hincrby(`stats:${gameId}:region:${regionCode}`, "totalSessions", 1);
-    await pipeline.exec();
-
-    this.recordUniquePlayer(gameId, regionCode, userId);
-  }
-  async recordSessionEnd(gameId, userId, regionCode, durationMs, completed){
-    const pipeline = this.redis.pipeline();
-    pipeline.hincrby(`stats:${gameId}`, "totalDurationMs", durationMs);
-    pipeline.hincrby(`stats:${gameId}:region:${regionCode}`, "totalDurationMs", durationMs);
-
-    if(completed){
-      pipeline.hincrby(`stats:${gameId}`, completedSessions, 1);
-      pipeline.hincrby(`stats:${gameId}:region:${regionCode}`, completedSessions, 1);
-    }
-
-    await pipeline.exec();
+  async recordSessionStart(gameId, userId, regionCode, multi = null){
+    await this._run(multi, (p)=>{
+      p.hincrby(`stats:${gameId}`, "totalSessions", 1);
+      p.pfadd(`uniq:${gameId}`, userId);
+      if(regionCode){
+        p.hincrby(`stats:${gameId}:region:${regionCode}`, "totalSessions", 1);
+        p.pfadd(`uniq:${gameId}:region:${regionCode}`, userId);
+      }
+    });
   }
 
-  //----------------------------------------READ OPS------------------------------------------
-  
+  async recordSessionEnd(gameId, userId, regionCode, durationMs, completed, multi = null){
+    await this._run(multi, (p)=>{
+      p.hincrby(`stats:${gameId}`, "totalDurationMs", durationMs);
+      if(completed) p.hincrby(`stats:${gameId}`, "completedSessions", 1);
+      if(regionCode){
+        p.hincrby(`stats:${gameId}:region:${regionCode}`, "totalDurationMs", durationMs);
+        if(completed) p.hincrby(`stats:${gameId}:region:${regionCode}`, "completedSessions", 1);
+      }
+    });
+  }
+
   //----------------------------------------STATS------------------------------------------
   async getCumulativeStats(gameId, regionCode=null){
     const key = regionCode? `stats:${gameId}:region:${regionCode}`:`stats:${gameId}`;
-    const raw = this.redis.hgetall(key);
+    const raw = await this.redis.hgetall(key);
 
     const totalSessions = Number(raw.totalSessions ??0);
     const totalDurationMs = Number(raw.totalDurationMs ??0);
@@ -47,79 +76,57 @@ export class RedisGamePopularityRepo extends GamePopularityRepository{
     };
   }
 
-  async recordRolling30DayCount(gameId, sessionId, timestamp = Date.now()){
+  async recordRolling30DayCount(gameId, sessionId, timestamp = Date.now(), multi = null){
     const key = `sessions:30d:${gameId}`;
-  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-
-  const pipeline = this.redis.pipeline();
-  pipeline.zadd(key, timestamp, sessionId);
-  // Trim anything older than the window on every write —
-  // keeps the structure self-cleaning, no separate sweep job needed
-  pipeline.zremrangebyscore(key, '-inf', timestamp - THIRTY_DAYS_MS);
-  await pipeline.exec();
+    await this._run(multi, (p)=>{
+      p.zadd(key, timestamp, sessionId);
+      // Trim anything older than the window on every write —
+      // keeps the structure self-cleaning, no separate sweep job needed
+      p.zremrangebyscore(key, '-inf', timestamp - 30 * DAY_MS);
+    });
   }
 
   async getRolling30DayCount(gameId) {
-  const key = `sessions:30d:${gameId}`;
-  const cutoff = Date.now() - (30 * 24 * 60 * 60 * 1000);
-  // Trim on read too — covers games with no recent writes to trigger cleanup
-  await this.redis.zremrangebyscore(key, '-inf', cutoff);
-  return this.redis.zcard(key);
-}
+    const key = `sessions:30d:${gameId}`;
+    const cutoff = Date.now() - 30 * DAY_MS;
+    // Trim on read too — covers games with no recent writes to trigger cleanup
+    await this.redis.zremrangebyscore(key, '-inf', cutoff);
+    return this.redis.zcard(key);
+  }
 
-  
-  async getTrending(scope, limit, region){
-    const days= 7;
+  //----------------------------------------TRENDING------------------------------------------
+  // One sorted set per day; decay is applied at read time by weighting
+  // day i back by 0.8^i, so writes stay a plain ZINCRBY.
+  // scope: 'global' | regionCode → Array<{ gameId, trendingScore }>, best first
+  async getTrending(scope = "global", limit = 20){
     const keys=[];
     const weights=[];
-
-    for(let i=0; i<days; i++){
-      const date = getDateNDaysAgo(i);
-      keys.push(`trending:${region}:d:${date}`);
-      weights.push(Math.pow(0.8,i));
+    for(let i=0; i<TRENDING_DAYS; i++){
+      keys.push(trendingKey(scope, Date.now() - i * DAY_MS));
+      weights.push(Math.pow(TRENDING_DECAY, i));
     }
 
-    const tempKey = `trending:${region}:computed`;
-    await this.redis.zunionstore(tempKey, keys, {weights, aggregate:"SUM"});
+    const tempKey = `trending:${scope}:computed`;
+    await this.redis.zunionstore(tempKey, keys.length, ...keys, "WEIGHTS", ...weights, "AGGREGATE", "SUM");
     await this.redis.expire(tempKey, 300);
 
-    return this.redis.zrevrange(tempKey, 0, limit-1, 'WITHSCORES');
-  }
-
-  async getTrending(scope,limit){
-    const days= 7;
-    const keys=[];
-    const weights=[];
-
-    for(let i=0; i<days; i++){
-      const date = getDateNDaysAgo(i);
-      keys.push(`trending:d:${date}`);
-      weights.push(Math.pow(0.8,i));
+    const flat = await this.redis.zrevrange(tempKey, 0, limit-1, 'WITHSCORES');
+    const result = [];
+    for(let i=0; i<flat.length; i+=2){
+      result.push({ gameId: flat[i], trendingScore: Number(flat[i+1]) });
     }
-
-    const tempKey = `trending_computed`;
-    await this.redis.zunionstore(tempKey, keys, {weights, aggregate:"SUM"});
-    await this.redis.expire(tempKey, 300);
-
-    return this.redis.zrevrange(tempKey, 0, limit-1, 'WITHSCORES');
-  }
-
-  getDateNDaysAgo(N){
-    const date = new Date();
-    date.setDate(date.getDate-days);
-    return date;
-  }
-
-  async markPlayerActive(gameId, frameId){
-    const key =`active:heartbeat:${gameId}`;
-    const result=await this.redis.sadd(key, frameId);
     return result;
+  }
+
+  //----------------------------------------ACTIVE PLAYERS------------------------------------------
+  async markPlayerActive(gameId, frameId){
+    const key =`active:players:${gameId}`;
+    return this.redis.sadd(key, frameId);
   }
 
   async markPlayerInactive(gameId, frameId){
     const key= `active:players:${gameId}`;
-    const result = this.redis.srem(key,frameId);
-    return result;
+    return this.redis.srem(key,frameId);
   }
 
   async heartbeatPlayerActive(gameId, frameId, ttlMs=3000){
@@ -134,16 +141,11 @@ export class RedisGamePopularityRepo extends GamePopularityRepository{
   }
 
   async getActivePlayersMultiplayer(gameId){
-    const key=`active:players:${gameId}`;
-    const players=await this.redis.scard(key);
-    return players;
+    return this.redis.scard(`active:players:${gameId}`);
   }
 
   async getActivePlayersSingleplayer(gameId){
-    const key=`active:heartbeat:${gameId}`;
-    const now= Date.now();
-    const players=await this.redis.zcount(key, now, "+inf");
-    return players;
+    return this.redis.zcount(`active:heartbeat:${gameId}`, Date.now(), "+inf");
   }
 
   async getActivePlayersAsync(gameId){
@@ -153,46 +155,35 @@ export class RedisGamePopularityRepo extends GamePopularityRepository{
   async getActivePlayersBatchMultiplayer(gameIds){
     const pipeline = this.redis.pipeline();
     gameIds.forEach(id=>pipeline.scard(`active:players:${id}`));
-    const results=await pipeline.execute();
-    return new Map(gameIds.map((id,i)=>(id,results[i][1])));
+    const results=await pipeline.exec();
+    return new Map(gameIds.map((id,i)=>[id,results[i][1]]));
   }
 
   async getActivePlayersBatchSingleplayer(gameIds){
     const now=Date.now();
     const pipeline = this.redis.pipeline();
     gameIds.forEach(id=>pipeline.zcount(`active:heartbeat:${id}`, now, "+inf"));
-    const results=await pipeline.execute();
-    return new Map(gameIds.map((id,i)=>(id,results[i][1])));
+    const results=await pipeline.exec();
+    return new Map(gameIds.map((id,i)=>[id,results[i][1]]));
   }
 
-
-  async recordUniquePlayer(gameId, regionCode, userId){
-    const globalKey =  `uniq:${gameId}`;
-    const regionKey = `uniq:${gameId}:region:${regionCode}`;
-
-    const pipeline = this.redis.pipeline();
-    pipeline.pfadd(globalKey, userId);
-    pipeline.pfadd(regionKey, userId);
-    await pipeline.exec();
+  //----------------------------------------UNIQUE PLAYERS------------------------------------------
+  async recordUniquePlayer(gameId, regionCode, userId, multi = null){
+    await this._run(multi, (p)=>{
+      p.pfadd(`uniq:${gameId}`, userId);
+      if(regionCode) p.pfadd(`uniq:${gameId}:region:${regionCode}`, userId);
+    });
   }
 
   async getUniquePlayers(gameId, regionCode=null){
     const key = regionCode? `uniq:${gameId}:region:${regionCode}` : `uniq:${gameId}`;
-
     return this.redis.pfcount(key);
   }
 
   async getUniquePlayersBatch(gameIds, regionCode=null){
-    if(regionCode!==null)
-    {const pipeline = this.redis.pipeline();
-    gameIds.forEach(id=>(pipeline.pfcount(`uniq:${id}:region:${regionCode}`)));
-    const result = await pipeline.exec();}
-    else{
-      const pipeline = this.redis.pipeline();
-    gameIds.forEach(id=>(pipeline.pfcount(`uniq:${id}`)));
+    const pipeline = this.redis.pipeline();
+    gameIds.forEach(id=>pipeline.pfcount(regionCode? `uniq:${id}:region:${regionCode}` : `uniq:${id}`));
     const result = await pipeline.exec();
-    }
-
     return new Map(gameIds.map((id, i)=> [id, result[i][1]]));
   }
 }

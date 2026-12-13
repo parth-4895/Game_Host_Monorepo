@@ -1,4 +1,8 @@
+import { AppError, Errors } from "@game-portal/errors";
+import { getLogger } from "@game-portal/observability";
+
 const HARD_FALLBACK_TTL = 86400; // 24 hours
+const log = getLogger("redis");
 
 export class RedisRecconectToken {
   constructor(redisClient) {
@@ -7,72 +11,60 @@ export class RedisRecconectToken {
 
   async saveSession(token, sessionData, ttl) {
     if (!token || !sessionData) {
-      throw new Error(
-        "[RedisSessionRP]: Save session cannot have empty token or sessionData",
-      );
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "RedisRecconectToken.saveSession" });
     }
 
     const key = `Gamesession:${token.trim()}`;
-
     const dataToSave = {
       ...sessionData,
       createdAt: sessionData.createdAt || Date.now(),
     };
 
-    const finalTtl = ttl || HARD_FALLBACK_TTL;
-    const result = await this.redis.set(
-      key,
-      JSON.stringify(dataToSave),
-      "EX",
-      finalTtl,
-    );
-
+    const result = await this.redis.set(key, JSON.stringify(dataToSave), "EX", ttl || HARD_FALLBACK_TTL);
     if (result !== "OK") {
-      throw new Error("[RedisSessionRP]: Some Error occurred in Saving Data");
+      throw new AppError(Errors.REDIS_WRITE_FAILED, { key: "Gamesession:*", result });
     }
   }
 
   async markDisconnected(token, ttl = 300) {
     if (!token) {
-      throw new Error(
-        "[RedisSessionRP]: token not provided in markDisconnected",
-      );
+      throw new AppError(Errors.REDIS_ARGS_MISSING, { method: "RedisRecconectToken.markDisconnected" });
     }
 
     const key = `Gamesession:${token.trim()}`;
     const rawSession = await this.redis.get(key);
 
     if (!rawSession) {
-      console.log("[RedisSessionRepo]: The Session is already gone");
+      log.debug("markDisconnected: the session is already gone");
       return;
     }
 
     const session = JSON.parse(rawSession);
-
     if (!session.disconnectedAt) {
       session.disconnectedAt = Date.now();
     }
     await this.saveSession(token, session, ttl);
   }
 
+  // single use: the token is deleted as it is read
   async consumeToken(token) {
-    try {
-      if (!token) {
-        throw new Error(
-          "[RedisSessionRepo]: token caanot be empty ffor the consumeSession",
-        );
-      }
-      const key = `Gamesession:${token.trim()}`;
-      const result = this.redis.getdel(key);
-      if (!result) {
-        throw new Error(
-          "[RedisSessionRepo]: either the token is expired or invalid",
-        );
-      }
-      const session = JSON.parse(result);
-      return session;
-    } catch (error) {
-      throw new Error(`"[RedisSessionRepo]: Some error had occured " ${error}`)
+    if (!token) {
+      throw new AppError(Errors.WS_TOKEN_MISSING);
     }
+    const result = await this.redis.getdel(`Gamesession:${token.trim()}`);
+    if (!result) {
+      throw new AppError(Errors.WS_RESUME_TOKEN_INVALID);
+    }
+    const session = JSON.parse(result);
+    if (!session.userId || !session.roomId) {
+      throw new AppError(Errors.WS_TOKEN_DATA_INVALID, { kind: "reassumption token" });
+    }
+    return session;
+  }
+
+  // makes a token unusable (player left the match, or a newer token was issued)
+  async revokeToken(token) {
+    if (!token) return;
+    await this.redis.del(`Gamesession:${token.trim()}`);
   }
 }

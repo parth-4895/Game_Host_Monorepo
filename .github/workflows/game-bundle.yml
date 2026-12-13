@@ -1,0 +1,72 @@
+name: Build game release artifact
+on:
+  workflow_dispatch:
+    inputs:
+      game-directory:
+        description: Game source directory in this repository
+        required: true
+        default: games/chess-classic
+      release-tag:
+        description: Existing source tag matching v plus manifest.version
+        required: true
+      simulation-scenario:
+        description: Optional repository path to an action scenario (required without getLegalActions)
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      game-directory:
+        type: string
+        required: true
+      release-tag:
+        type: string
+        required: true
+      simulation-scenario:
+        type: string
+        required: false
+        default: ''
+
+# Author-side build only. Never run this on pull_request_target or pass platform secrets.
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release-tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify the packed SDK from a clean consumer game
+        run: node tools/check-sdk-package.mjs
+      - name: Build and validate using the local CLI
+        env:
+          GAME_DIRECTORY: ${{ inputs.game-directory }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: node packages/dev-kit/src/cli.js bundle "$GAME_DIRECTORY" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
+      # Author-owned CI only: executes local game code. Never add this to the
+      # platform's PR ingestion gate, which must remain static and secret-free.
+      - name: Check the runtime contract and bounded gameplay
+        env:
+          GAME_SIMULATION_SCENARIO: ${{ inputs.simulation-scenario }}
+        run: node tools/check-author-game.mjs "$RUNNER_TEMP/game-bundle" > "$RUNNER_TEMP/game-checks.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-bundle
+          path: |
+            ${{ runner.temp }}/game-bundle.zip
+            ${{ runner.temp }}/game-bundle.zip.sha256
+            ${{ runner.temp }}/game-checks.json
+          if-no-files-found: error
+
+# This produces reviewable ZIP/hash assets. Upload them to the game's GitHub Release
+# and submit their URL/hash to the registry. Building or merging never publishes a game.

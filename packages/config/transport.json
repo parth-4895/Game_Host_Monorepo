@@ -1,0 +1,16 @@
+{
+  "_help": "mode: websocket (everything over the websocket) | webrtc (websocket for control + a WebRTC DataChannel for fast game data, falls back to the websocket by itself). Saved changes apply to new connections within ~1s. TRANSPORT_MODE env overrides mode. Details: docs/GAME_SERVER_PIPELINE.md and docs/Game_Server_Setup_and_WebRTC.docx",
+  "mode": "websocket",
+  "webrtc": {
+    "_help": "fastMessages: server->client types sent over the DataChannel. inboundMessages: client->server types accepted over it. iceServers: stun/turn urls. The channel is unordered with no retransmits. reliableTailMs: when no newer fast message of a type follows within this time, the last one is sent again over the websocket (a lost final state update is never stuck), 0 = off.",
+    "fastMessages": ["MATCH_STATE_UPDATE"],
+    "inboundMessages": ["SEND_ACTION"],
+    "iceServers": ["stun:stun.l.google.com:19302"],
+    "portRangeBegin": 50000,
+    "portRangeEnd": 50100,
+    "connectTimeoutMs": 5000,
+    "maxFastMessageBytes": 8192,
+    "maxBufferedBytes": 65536,
+    "reliableTailMs": 250
+  }
+}

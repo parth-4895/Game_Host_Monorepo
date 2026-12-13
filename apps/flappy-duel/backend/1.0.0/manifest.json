@@ -1,0 +1,23 @@
+{
+  "gameId": "359e912b-0dbd-4481-8a4e-bbd18df20b78",
+  "displayName": "Flappy Duel",
+  "version": "1.0.0",
+  "executionModel": "sync_tick",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "score"
+  ],
+  "tickConfig": {
+    "tickRateHz": 30,
+    "tickBudgetMs": 5,
+    "cpuCost": 1
+  },
+  "capabilities": {},
+  "sandboxPermissions": {},
+  "manifestVersion": 1,
+  "sdkVersion": "^1.0.0",
+  "publicName": "platform/flappy-duel"
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Transport Demo</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="title">
+        <h1>WebSocket / WebRTC demo</h1>
+        <p>Two clients built on the shell SDK (<code>SocketManager</code> + <code>RtcTransport</code>) playing tic-tac-toe on the real game-server transport.</p>
+      </div>
+
+      <div class="controls">
+        <div class="group">
+          <span class="label">Server transport</span>
+          <div class="segmented" id="mode">
+            <button data-mode="websocket">WebSocket</button>
+            <button data-mode="webrtc">WebRTC</button>
+          </div>
+        </div>
+        <div class="group">
+          <label class="label" for="loss">Channel packet loss <b id="lossValue">0%</b></label>
+          <input id="loss" type="range" min="0" max="60" step="5" value="0" />
+        </div>
+        <div class="group">
+          <label class="label" for="room">Room</label>
+          <input id="room" value="DEMO" maxlength="12" />
+        </div>
+      </div>
+      <p class="server-stats" id="serverStats">server: …</p>
+      <p class="hint">Mode changes apply to <b>new</b> connections: disconnect and connect a client to see it switch. Open channels keep running.</p>
+    </header>
+
+    <main id="clients"></main>
+
+    <template id="clientTemplate">
+      <section class="client">
+        <div class="client-head">
+          <input class="name" maxlength="24" />
+          <label class="toggle"><input type="checkbox" class="useRtc" checked /> offer WebRTC</label>
+        </div>
+
+        <div class="badges">
+          <span class="badge ws" data-state="idle">WS: idle</span>
+          <span class="badge rtc" data-state="off">RTC: off</span>
+          <span class="badge role"></span>
+        </div>
+
+        <div class="buttons">
+          <button class="connect primary">Connect</button>
+          <button class="start" disabled>Start match</button>
+          <button class="leave" disabled>Leave match</button>
+          <button class="kill" disabled title="close this player's DataChannel on the server to see the fallback">Kill channel</button>
+        </div>
+
+        <div class="game">
+          <div class="board">
+            <button data-cell="0"></button><button data-cell="1"></button><button data-cell="2"></button>
+            <button data-cell="3"></button><button data-cell="4"></button><button data-cell="5"></button>
+            <button data-cell="6"></button><button data-cell="7"></button><button data-cell="8"></button>
+          </div>
+          <div class="status">Not connected</div>
+        </div>
+
+        <dl class="stats">
+          <div><dt>State updates via RTC</dt><dd class="s-state-rtc">0</dd></div>
+          <div><dt>State updates via WS</dt><dd class="s-state-ws">0</dd></div>
+          <div><dt>Moves sent via RTC</dt><dd class="s-act-rtc">0</dd></div>
+          <div><dt>Moves sent via WS</dt><dd class="s-act-ws">0</dd></div>
+          <div><dt>Last move round trip</dt><dd class="s-rtt">–</dd></div>
+          <div><dt>Resends / stale dropped</dt><dd class="s-resend">0 / 0</dd></div>
+        </dl>
+
+        <ol class="log"></ol>
+      </section>
+    </template>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
