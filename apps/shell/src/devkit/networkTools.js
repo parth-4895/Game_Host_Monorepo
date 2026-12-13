@@ -1,7 +1,7 @@
 import { SocketManager } from '../socket/socketManager.js';
 
 // Delays application messages, not TCP packets. Production sockets/APIs are untouched.
-export function createNetworkTools({ createSocket = options => new SocketManager(options) } = {}) {
+export function createNetworkTools({ createSocket = options => new SocketManager(options), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let latency = 0;
   const sockets = new Set();
   const delay = () => latency ? new Promise(resolve => setTimeout(resolve, latency)) : Promise.resolve();
@@ -20,17 +20,21 @@ export function createNetworkTools({ createSocket = options => new SocketManager
       } });
     },
     createSocket(options) {
-      const timers = new Set();
-      const due = { in: 0, out: 0 };
+      const queues = { in: [], out: [] }, timers = { in: null, out: null };
       let closed = false;
-      const clear = () => { for (const timer of timers) clearTimeout(timer); timers.clear(); due.in = due.out = 0; };
+      const clear = () => {
+        for (const direction of ['in', 'out']) { if (timers[direction] !== null) clearTimer(timers[direction]); timers[direction] = null; queues[direction] = []; }
+      };
+      const drain = direction => {
+        timers[direction] = null;
+        while (!closed && queues[direction][0]?.at <= now()) queues[direction].shift().callback();
+        if (!closed && queues[direction].length) timers[direction] = setTimer(() => drain(direction), Math.max(0, queues[direction][0].at - now()));
+      };
       const schedule = (direction, callback) => {
         if (closed) return;
-        const now = Date.now(), at = Math.max(now + latency, due[direction]);
-        due[direction] = at;
-        if (at <= now) return callback();
-        const timer = setTimeout(() => { timers.delete(timer); if (!closed) callback(); }, at - now);
-        timers.add(timer);
+        const queue = queues[direction];
+        queue.push({ at: Math.max(now() + latency, queue.at(-1)?.at ?? 0), callback });
+        if (timers[direction] === null) drain(direction);
       };
       const socket = createSocket({ ...options,
         onMessage: (...args) => args[0]?.__internal ? options.onMessage(...args) : schedule('in', () => options.onMessage(...args)),

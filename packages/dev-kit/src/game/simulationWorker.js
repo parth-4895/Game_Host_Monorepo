@@ -34,7 +34,7 @@ async function run(options) {
     return { latestVersion: manifest.version, versions: { [manifest.version]: { manifest, serverEntry: 'server/index.js' } } };
   } };
   const ids = FAKE_USERS.slice(0, players).map(u => u.id);
-  const loader = new GameLoader(catalogUtils, directory, new PluginValidator());
+  const loader = new GameLoader(catalogUtils, directory, new PluginValidator(), { contextOptions: { conformance: true, timeoutMs: 200 } });
   const processor = new AsyncMoveProcessor({ gameLoader: loader });
   const report = { gameId: manifest.gameId, version: manifest.version, executionModel: manifest.executionModel, seed,
     checks: [], runs: [], scope: 'local trusted code; not publication or security approval' };
@@ -141,7 +141,7 @@ async function run(options) {
       report.runs.push({ game: i + 1, status, moves, rejections, ...(ended ? { result: finalWin.result ?? null } : {}), traceHash: trace.digest('hex') });
     } finally { game.dispose(); mirror.dispose(); }
   }
-  report.checks.push('plugin contract', 'fresh-context initial state', 'player views', 'win result');
+  report.checks.push('plugin contract', 'immutable hook inputs', 'lossless JSON output', 'fresh-context initial state', 'player views', 'win result');
   if (!validationOnly) report.checks.push('action schema and production move path', manifest.executionModel === 'sync_state' ? 'snapshot restore after every accepted move' : 'fresh context per persisted async move');
   report.note = 'A move-limit result is not proof of termination. Seeds reproduce action selection only; plugins must implement deterministic state transitions.';
   return report;
@@ -152,6 +152,9 @@ try {
   for await (const chunk of process.stdin) { input += chunk; if (Buffer.byteLength(input) > 2 * 1024 * 1024) throw new Error('E9106: worker input exceeds 2 MB'); }
   process.stdout.write(JSON.stringify({ ok: true, report: await run(JSON.parse(input)) }));
 } catch (err) {
-  process.stdout.write(JSON.stringify({ ok: false, error: err.message }));
+  const messages=[];
+  for(let error=err,depth=0;error&&depth<5;error=error.cause,depth++)
+    messages.push([error.message,error.details?.method,error.details?.reason].filter(Boolean).join(': '));
+  process.stdout.write(JSON.stringify({ ok: false, error: messages.join(' → ') }));
   process.exitCode = 1;
 }
