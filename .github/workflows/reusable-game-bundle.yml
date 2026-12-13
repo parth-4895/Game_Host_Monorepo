@@ -16,6 +16,10 @@ on:
         required: false
         default: ''
         type: string
+    secrets:
+      platform-read-token:
+        description: Read-only token for checking out the private platform repository
+        required: true
 
 # This executes the calling developer's game code. Do not pass platform secrets.
 permissions:
@@ -32,6 +36,7 @@ jobs:
           repository: parth-4895/Game_Host_Monorepo
           ref: ${{ inputs.platform-ref }}
           path: platform
+          token: ${{ secrets.platform-read-token }}
           persist-credentials: false
 
       - name: Check out the tagged game source
