@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "gameId": "7a4e8c12-9b3d-4f1a-8e2c-5d6f7a8b9c01",
+  "publicName": "community/mini-connect-4",
+  "displayName": "Mini Connect-4",
+  "version": "1.0.0",
+  "sdkVersion": "^1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "turnConfig": {
+    "turnTimeoutSeconds": 60,
+    "turnTimeoutAction": "forfeit"
+  },
+  "capabilities": {},
+  "sandboxPermissions": {}
+}

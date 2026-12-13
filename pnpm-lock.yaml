@@ -547,6 +547,22 @@ importers:
         specifier: ^8.0.12
         version: 8.0.16(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)
 
+  community-games/mini-connect-4:
+    dependencies:
+      '@console/sdk':
+        specifier: workspace:*
+        version: link:../../packages/console-sdk
+      game-plugin-sdk:
+        specifier: workspace:*
+        version: link:../../packages/game-plugin-sdk
+      zod:
+        specifier: ^4.4.3
+        version: 4.6.7
+    devDependencies:
+      vite:
+        specifier: ^8.0.12
+        version: 8.0.16(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)
+
   games/chess-classic:
     dependencies:
       '@console/sdk':
@@ -3998,8 +4014,8 @@ snapshots:
       '@babel/parser': 7.29.7
       eslint: 10.5.0(jiti@2.7.0)(supports-color@5.5.0)
       hermes-parser: 0.25.1
-      zod: 4.4.3
-      zod-validation-error: 4.0.2(zod@4.4.3)
+      zod: 4.6.7
+      zod-validation-error: 4.0.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -4009,8 +4025,8 @@ snapshots:
       '@babel/parser': 7.29.7
       eslint: 10.5.0(jiti@2.7.0)
       hermes-parser: 0.25.1
-      zod: 4.4.3
-      zod-validation-error: 4.0.2(zod@4.4.3)
+      zod: 4.6.7
+      zod-validation-error: 4.0.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -5156,9 +5172,9 @@ snapshots:
 
   yocto-queue@0.1.0: {}
 
-  zod-validation-error@4.0.2(zod@4.4.3):
+  zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
   zod@3.25.76: {}
 
