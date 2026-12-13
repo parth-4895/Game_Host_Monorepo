@@ -1,6 +1,6 @@
 {
   "name": "mini-connect-4",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Third-party Mini Connect-4 game plugin for Game_Host_Monorepo",
   "type": "module",

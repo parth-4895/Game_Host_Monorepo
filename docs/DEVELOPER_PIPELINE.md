@@ -54,11 +54,14 @@ That lets pnpm resolve `workspace:*`; lockfile changes exist only on the runner.
 deployment secrets are passed, and the workflow runs only in the developer's repo.
 It uploads a reviewable ZIP/hash and conformance report; it never publishes.
 
-This bridge has passed its first external end-to-end build for
+This bridge passed its first external end-to-end build for
 `parth-4895/TestGame` tag `v1.0.0`: [Actions run #5](https://github.com/parth-4895/TestGame/actions/runs/49120047398)
 built the bundle, completed the runtime/bounded-gameplay check and uploaded the
-artifact. The next external validation step is to attach that ZIP and hash file to
-a GitHub Release, then submit the one-file metadata PR described in `registry/README.md`.
+artifact. That tag contains the superseded game UUID, so it is not eligible for the
+current registration. The corrected source uses game UUID
+`3cd7b52f-a08b-441a-a160-1bcd6d1bfe66` and version `1.0.1`; rerun the build against
+tag `v1.0.1` after that tag has been merged to TestGame's default branch. Dispatch
+the reusable workflow with `game-ref=v1.0.1`; do not move the existing `v1.0.0` tag.
 
 This bridge supports CI builds, not independent local installs. The next milestone
 is to publish compatible versions of `@console/sdk-shared`, `@console/sdk` and
