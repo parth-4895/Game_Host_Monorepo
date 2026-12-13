@@ -1,0 +1,116 @@
+name: Build external game release artifact
+
+on:
+  workflow_call:
+    inputs:
+      game-repository:
+        description: GitHub owner/repository containing the tagged game source
+        required: true
+        type: string
+      game-ref:
+        description: Immutable game tag or commit to build
+        required: true
+        type: string
+      game-directory:
+        description: Destination path for the game inside the platform workspace
+        required: true
+        type: string
+      platform-repository:
+        description: GitHub owner/repository containing the platform toolchain
+        required: true
+        type: string
+      platform-ref:
+        description: Immutable platform commit or tag to use for the build
+        required: true
+        type: string
+      simulation-scenario:
+        description: Optional scenario path relative to the game repository
+        required: false
+        default: ''
+        type: string
+    secrets: {}
+
+# Author-side build only. This workflow executes the caller's game code and must
+# never run from pull_request_target or receive platform deployment secrets.
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pinned platform toolchain
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.platform-repository }}
+          ref: ${{ inputs.platform-ref }}
+          path: platform
+          persist-credentials: false
+
+      - name: Check out the tagged game source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.game-repository }}
+          ref: ${{ inputs.game-ref }}
+          path: game-source
+          persist-credentials: false
+
+      - name: Place the game in the platform workspace
+        shell: bash
+        env:
+          GAME_DIRECTORY: ${{ inputs.game-directory }}
+        run: |
+          set -euo pipefail
+          case "$GAME_DIRECTORY" in
+            ''|/*|../*|*/../*|.|./*)
+              echo "game-directory must be a relative workspace child path" >&2
+              exit 1
+              ;;
+          esac
+          mkdir -p "platform/$GAME_DIRECTORY"
+          rsync -a --exclude='.git' game-source/ "platform/$GAME_DIRECTORY/"
+
+      - name: Set up pnpm and Node.js
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: platform/pnpm-lock.yaml
+
+      - name: Install the pinned platform workspace
+        working-directory: platform
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verify the packed SDK from a clean consumer game
+        working-directory: platform
+        run: node tools/check-sdk-package.mjs
+
+      - name: Build and validate the tagged game
+        working-directory: platform
+        env:
+          GAME_DIRECTORY: ${{ inputs.game-directory }}
+          RELEASE_TAG: ${{ inputs.game-ref }}
+        run: node packages/dev-kit/src/cli.js bundle "$GAME_DIRECTORY" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
+
+      # This is deliberately author-side trusted execution. The platform's
+      # submission PR gate remains static and secret-free.
+      - name: Check the runtime contract and bounded gameplay
+        working-directory: platform
+        env:
+          GAME_SIMULATION_SCENARIO: ${{ inputs.simulation-scenario && format('{0}/game-source/{1}', github.workspace, inputs.simulation-scenario) || '' }}
+        run: node tools/check-author-game.mjs "$RUNNER_TEMP/game-bundle" > "$RUNNER_TEMP/game-checks.json"
+
+      - name: Upload reviewable bundle and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-bundle-${{ inputs.game-ref }}
+          path: |
+            ${{ runner.temp }}/game-bundle.zip
+            ${{ runner.temp }}/game-bundle.zip.sha256
+            ${{ runner.temp }}/game-checks.json
+          if-no-files-found: error
