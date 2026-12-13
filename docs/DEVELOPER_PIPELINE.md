@@ -41,11 +41,10 @@ node packages/dev-kit/src/cli.js validate .games-dist/chess-release/1.0.0
 These commands currently require the platform monorepo workspace. The checked-in
 community sample can build here because `@console/sdk` and `game-plugin-sdk` are
 workspace packages. An independent game repository must not keep `workspace:*`
-dependencies: npm/pnpm cannot resolve those specifiers outside this workspace. In
-particular, an external client using `@console/sdk` also needs `@console/sdk-shared`.
-Those packages have not yet been published to a public registry, and the dev-kit is
-marked private. Therefore a tagged repo such as TestGame cannot yet run this build
-workflow standalone. As a temporary CI bridge, call
+dependencies for a standalone install: npm/pnpm cannot resolve those specifiers
+outside this workspace. In particular, an external client using `@console/sdk` also
+needs `@console/sdk-shared`. Those packages have not yet been published to a public
+registry, and the dev-kit is marked private. As a temporary CI bridge, call
 `.github/workflows/reusable-game-bundle.yml` from the game's repository, pinning the
 workflow to a reviewed full platform commit SHA. Pass the same SHA as `platform-ref`
 and the immutable game tag as `game-ref`. The reusable workflow checks out both
@@ -54,6 +53,12 @@ then installs the workspace with scripts disabled and without a frozen lockfile.
 That lets pnpm resolve `workspace:*`; lockfile changes exist only on the runner. No
 deployment secrets are passed, and the workflow runs only in the developer's repo.
 It uploads a reviewable ZIP/hash and conformance report; it never publishes.
+
+This bridge has passed its first external end-to-end build for
+`parth-4895/TestGame` tag `v1.0.0`: [Actions run #5](https://github.com/parth-4895/TestGame/actions/runs/49120047398)
+built the bundle, completed the runtime/bounded-gameplay check and uploaded the
+artifact. The next external validation step is to attach that ZIP and hash file to
+a GitHub Release, then submit the one-file metadata PR described in `registry/README.md`.
 
 This bridge supports CI builds, not independent local installs. The next milestone
 is to publish compatible versions of `@console/sdk-shared`, `@console/sdk` and
