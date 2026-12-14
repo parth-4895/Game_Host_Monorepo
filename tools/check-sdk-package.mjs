@@ -6,23 +6,37 @@ import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 
 const exec = promisify(execFile);
-const npm = process.platform === 'win32'
-  ? [process.execPath, path.resolve(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')]
-  : ['npm'];
-const npmExec = (args, options) => exec(npm[0], [...npm.slice(1), ...args], options);
+const pnpm = process.platform === 'win32'
+  ? [process.execPath, path.join(process.env.APPDATA, 'npm/node_modules/pnpm/bin/pnpm.mjs')]
+  : ['pnpm'];
+const pnpmExec = (args, options) => exec(pnpm[0], [...pnpm.slice(1), ...args], options);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sdk = path.join(root, 'packages/game-plugin-sdk');
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'game-plugin-sdk-pack-'));
 try {
-  const npmCache = path.join(temp, 'npm-cache');
-  const packed = JSON.parse((await npmExec(['pack', '--json', '--cache', npmCache, '--pack-destination', temp], { cwd: sdk })).stdout);
-  const tarball = path.join(temp, packed[0].filename);
+  const packages = [
+    ['game-plugin-sdk', 'packages/game-plugin-sdk'],
+    ['@console/sdk-shared', 'packages/shared'],
+    ['@console/sdk', 'packages/console-sdk'],
+    ['@console/sdk-async', 'packages/console-sdk-async'],
+  ];
+  const tarballs = {};
+  for (const [name, directory] of packages) {
+    const packageDirectory = path.join(root, directory);
+    const before = new Set((await fs.readdir(temp)).filter(file => file.endsWith('.tgz')));
+    await pnpmExec(['pack', '--pack-destination', temp], { cwd: packageDirectory });
+    const created = (await fs.readdir(temp)).filter(file => file.endsWith('.tgz') && !before.has(file));
+    if (created.length !== 1) throw new Error(`Expected one packed archive for ${name}, found ${created.length}`);
+    tarballs[name] = path.join(temp, created[0]);
+  }
   const consumer = path.join(temp, 'sample-game');
+  const store = path.join(temp, 'pnpm-store');
   await fs.mkdir(path.join(consumer, 'server'), { recursive: true });
   await fs.writeFile(path.join(consumer, 'package.json'), JSON.stringify({
     name: 'sdk-package-smoke-game', private: true, type: 'module',
-    dependencies: { 'game-plugin-sdk': `file:${tarball}`, zod: '^3.23.0' },
+    dependencies: Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, `file:${tarball}`])),
   }, null, 2));
+  const overrides = Object.entries(tarballs).map(([name, tarball]) => `  ${JSON.stringify(name)}: ${JSON.stringify(`file:${tarball}`)}`).join('\n');
+  await fs.writeFile(path.join(consumer, 'pnpm-workspace.yaml'), `packages:\n  - .\noverrides:\n${overrides}\n`);
   await fs.writeFile(path.join(consumer, 'manifest.json'), JSON.stringify({
     manifestVersion: 1, gameId: '00000000-0000-4000-8000-000000000000',
     publicName: 'sample/game', displayName: 'SDK Package Smoke Game', version: '1.0.0',
@@ -34,17 +48,21 @@ try {
 import { GamePluginContract } from 'game-plugin-sdk';
 import { manifestSchema } from 'game-plugin-sdk/manifest';
 import { InvalidActionError } from 'game-plugin-sdk/errors';
+import { Opcode } from '@console/sdk-shared';
+import { ConsoleSDKError } from '@console/sdk';
+import { AsyncConsoleSDK } from '@console/sdk-async';
 import { z } from 'zod';
 export const actionSchema = z.object({ move: z.string() });
 export default class SampleGame extends GamePluginContract {
   getExecutionModel() { return 'sync_state'; }
 }
 const manifest = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-if (!manifestSchema.safeParse(manifest).success || typeof InvalidActionError !== 'function') process.exit(1);
+if (!manifestSchema.safeParse(manifest).success || typeof InvalidActionError !== 'function' ||
+    typeof Opcode !== 'object' || typeof ConsoleSDKError !== 'function' || typeof AsyncConsoleSDK !== 'function') process.exit(1);
 `);
-  await npmExec(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', npmCache], { cwd: consumer });
+  await pnpmExec(['install', '--ignore-scripts', '--no-frozen-lockfile', '--node-linker=hoisted', '--package-import-method=copy', '--store-dir', store], { cwd: consumer });
   await exec(process.execPath, ['--input-type=module', '-e', `await import('./server/context.js')`], { cwd: consumer });
-  console.log(`SDK tarball ${packed[0].filename} installed and sample game validated outside the workspace.`);
+  console.log(`All ${packages.length} SDK tarballs installed and imported by a sample game outside the workspace.`);
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

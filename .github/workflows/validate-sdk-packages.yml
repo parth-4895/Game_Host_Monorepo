@@ -1,0 +1,40 @@
+name: Validate published SDK packages
+on:
+  pull_request:
+    paths:
+      - "packages/game-plugin-sdk/**"
+      - "packages/shared/**"
+      - "packages/console-sdk/**"
+      - "packages/console-sdk-async/**"
+      - "tools/check-sdk-package.mjs"
+      - ".github/workflows/validate-sdk-packages.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/game-plugin-sdk/**"
+      - "packages/shared/**"
+      - "packages/console-sdk/**"
+      - "packages/console-sdk-async/**"
+      - "tools/check-sdk-package.mjs"
+      - ".github/workflows/validate-sdk-packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packed-consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pack and install all SDKs in an isolated sample game
+        run: node tools/check-sdk-package.mjs
