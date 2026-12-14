@@ -1,5 +1,5 @@
 {
-  "name": "@console/sdk-async",
+  "name": "@parthgoyal123/console-sdk-async",
   "version": "1.0.0",
   "description": "Async browser SDK for games hosted by Game Portal",
   "license": "ISC",
@@ -21,7 +21,7 @@
     ".": "./index.js"
   },
   "dependencies": {
-    "@console/sdk": "workspace:*",
-    "@console/sdk-shared": "workspace:*"
+    "@parthgoyal123/console-sdk": "workspace:^",
+    "@parthgoyal123/console-sdk-shared": "workspace:^"
   }
 }

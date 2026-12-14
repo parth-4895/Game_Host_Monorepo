@@ -1,4 +1,4 @@
-import { Opcode } from "@console/sdk-shared";
+import { Opcode } from "@parthgoyal123/console-sdk-shared";
 import { isFromFrame } from "./frameRegistry.js";
 
 /**

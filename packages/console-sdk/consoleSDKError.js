@@ -1,4 +1,4 @@
-import { SDKErrorConfig } from "@console/sdk-shared";
+import { SDKErrorConfig } from "@parthgoyal123/console-sdk-shared";
 
 export class ConsoleSDKError extends Error {
   /**

@@ -1,4 +1,4 @@
-import { AsyncResponseSchemas } from "@console/sdk-shared";
+import { AsyncResponseSchemas } from "@parthgoyal123/console-sdk-shared";
 import { runRestCommand } from "@console/shell-core";
 import { api } from "../api/clients.js";
 

@@ -1,4 +1,4 @@
-import { AsyncCommandSchemas, FrameMessageSchema, SDKErrorCode, sdkError } from "@console/sdk-shared";
+import { AsyncCommandSchemas, FrameMessageSchema, SDKErrorCode, sdkError } from "@parthgoyal123/console-sdk-shared";
 import { createMessageRouter, replyToFrame } from "@console/shell-core";
 import { handleAsyncHandshake } from "./AsyncHandshakeHandler.js";
 import { asyncCommandRegistry } from "../commands/index.js";

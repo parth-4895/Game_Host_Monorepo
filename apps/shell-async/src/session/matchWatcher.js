@@ -1,4 +1,4 @@
-import { AsyncEvent, AsyncGameStateSchema } from "@console/sdk-shared";
+import { AsyncEvent, AsyncGameStateSchema } from "@parthgoyal123/console-sdk-shared";
 import { emitToFrame } from "@console/shell-core";
 import { api } from "../api/clients.js";
 import { asyncSessions } from "./asyncSessions.js";

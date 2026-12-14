@@ -74,7 +74,7 @@ export const Errors = Object.freeze({
   },
   WS_INVALID_MESSAGE: {
     code: "E1012", status: 400,
-    message: "The message failed the shared zod schema (envelope {type, sequence, timestamp, data} or the command's data, @console/sdk-shared CommandSchemas). The log details have the zod issues.",
+    message: "The message failed the shared zod schema (envelope {type, sequence, timestamp, data} or the command's data, @parthgoyal123/console-sdk-shared CommandSchemas). The log details have the zod issues.",
   },
   WS_COMMAND_NOT_WIRED: {
     code: "E1013", status: 500,

@@ -1,4 +1,4 @@
-import { SDK_VERSION, SDKErrorCode } from "@console/sdk-shared";
+import { SDK_VERSION, SDKErrorCode } from "@parthgoyal123/console-sdk-shared";
 
 // Which SDK versions a game may be built against. Compared on the major
 // version: a game built with the current major is fine, one major behind

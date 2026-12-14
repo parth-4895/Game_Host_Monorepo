@@ -1,7 +1,7 @@
 // apps/api/src/routes/singleplayer.js
 // REST for singleplayer runs, called by the shell host's START_SESSION /
 // END_SESSION commands. Response bodies match ResponseSchemas in
-// @console/sdk-shared; SESSION_NOT_FOUND passes through to the game as-is.
+// @parthgoyal123/console-sdk-shared; SESSION_NOT_FOUND passes through to the game as-is.
 
 import { Router } from 'express';
 import { SessionError } from '../services/SessionManager.js';

@@ -1,5 +1,5 @@
 import { withAsyncMatch } from "../bridge/releaseRequests.js";
-import { AsyncResponseSchemas } from "@console/sdk-shared";
+import { AsyncResponseSchemas } from "@parthgoyal123/console-sdk-shared";
 import { runRestCommand } from "@console/shell-core";
 import { api } from "../api/clients.js";
 import { watchMatch } from "../session/matchWatcher.js";

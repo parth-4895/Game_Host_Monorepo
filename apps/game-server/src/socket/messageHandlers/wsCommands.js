@@ -2,7 +2,7 @@
 // and belongs to the api server (room creation reaches the game-server through the redis stream)
 //
 // to enable a command: add it here + add its handler in HandleMessage.js
-// (it also needs a schema in CommandSchemas of @console/sdk-shared, checked at startup)
+// (it also needs a schema in CommandSchemas of @parthgoyal123/console-sdk-shared, checked at startup)
 //
 //   phases   - room phases in which the command is accepted ("waiting" | "PLAYING" | "ENDED")
 //   hostOnly - only the room host may send it
