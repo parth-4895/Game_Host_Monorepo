@@ -1,6 +1,16 @@
 {
   "name": "game-plugin-sdk",
   "version": "1.0.0",
+  "description": "Game Portal server-plugin contract, manifest validation and standard plugin errors",
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/parth-4895/Game_Host_Monorepo.git",
+    "directory": "packages/game-plugin-sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "files": [
     "GamePluginContract.js",

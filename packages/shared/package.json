@@ -1,6 +1,25 @@
 {
   "name": "@console/sdk-shared",
   "version": "1.0.0",
+  "description": "Shared schemas and protocol values for the Game Portal console SDK",
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/parth-4895/Game_Host_Monorepo.git",
+    "directory": "packages/shared"
+  },
+  "files": [
+    "index.js",
+    "constants.js",
+    "error.js",
+    "schema.js",
+    "asyncSchema.js",
+    "serverSchemas.js",
+    "releaseSchema.js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "index.js",
   "exports": {
