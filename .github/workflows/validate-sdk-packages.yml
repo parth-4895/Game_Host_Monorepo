@@ -9,7 +9,7 @@ on:
       - "tools/check-sdk-package.mjs"
       - ".github/workflows/validate-sdk-packages.yml"
   push:
-    branches: [main]
+    branches: [main, "codex/**"]
     paths:
       - "packages/game-plugin-sdk/**"
       - "packages/shared/**"
