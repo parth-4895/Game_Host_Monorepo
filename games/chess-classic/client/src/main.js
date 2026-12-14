@@ -6,7 +6,7 @@
 //
 // It never decides anything: a move is a SEND_ACTION { from, to }, and it draws the state it gets back,
 // including the legal moves the server computed for this player.
-import { ConsoleSDK } from "@console/sdk";
+import { ConsoleSDK } from "@parthgoyal123/console-sdk";
 import "./style.css";
 
 const GAME_ID = "39c5c0ad-5c98-4626-9270-4fb44c0eec33"; // backend/1.0.0/manifest.json

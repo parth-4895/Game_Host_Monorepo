@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Opcode, SDKErrorCode } from '@console/sdk-shared';
+import { Opcode, SDKErrorCode } from '@parthgoyal123/console-sdk-shared';
 
 // A fake page inside an iframe: the SDK reads frameId from the URL and talks
 // to window.parent. Globals must exist before the SDK module is loaded.

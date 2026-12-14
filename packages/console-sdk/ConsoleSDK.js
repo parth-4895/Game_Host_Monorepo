@@ -8,7 +8,7 @@ import {
   Command,
   SDK_VERSION,
   SDKErrorCode,
-} from "@console/sdk-shared";
+} from "@parthgoyal123/console-sdk-shared";
 import { ConsoleSDKError } from "./consoleSDKError.js";
 
 export class ConsoleSDK {

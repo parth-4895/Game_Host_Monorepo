@@ -230,7 +230,7 @@ importers:
         version: link:../../packages/data
       bullmq:
         specifier: ^6.3.9
-        version: 6.3.9(ioredis@6.0.0)(pg@8.22.0)
+        version: 6.3.9(ioredis@6.0.0(supports-color@5.5.0))(pg@8.22.0)
       ioredis:
         specifier: ^6.0.0
         version: 6.0.0(supports-color@5.5.0)
@@ -294,10 +294,10 @@ importers:
 
   apps/chess:
     dependencies:
-      '@console/sdk':
+      '@parthgoyal123/console-sdk':
         specifier: workspace:*
         version: link:../../packages/console-sdk
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../../packages/shared
       game-plugin-sdk:
@@ -328,10 +328,10 @@ importers:
 
   apps/flappy-duel:
     dependencies:
-      '@console/sdk':
+      '@parthgoyal123/console-sdk':
         specifier: workspace:*
         version: link:../../packages/console-sdk
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../../packages/shared
       game-plugin-sdk:
@@ -347,9 +347,6 @@ importers:
 
   apps/game-server:
     dependencies:
-      '@console/sdk-shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@game-portal/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -362,6 +359,9 @@ importers:
       '@game-portal/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -408,12 +408,12 @@ importers:
 
   apps/shell:
     dependencies:
-      '@console/sdk-shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@console/shell-core':
         specifier: workspace:*
         version: link:../../packages/shell-core
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^19.2.6
         version: 19.2.7
@@ -454,12 +454,12 @@ importers:
 
   apps/shell-async:
     dependencies:
-      '@console/sdk-shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@console/shell-core':
         specifier: workspace:*
         version: link:../../packages/shell-core
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^19.2.6
         version: 19.2.7
@@ -494,10 +494,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@console/sdk':
+      '@parthgoyal123/console-sdk':
         specifier: workspace:*
         version: link:../../packages/console-sdk
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../../packages/shared
       react:
@@ -549,10 +549,10 @@ importers:
 
   games/chess-classic:
     dependencies:
-      '@console/sdk':
+      '@parthgoyal123/console-sdk':
         specifier: workspace:*
         version: link:../../packages/console-sdk
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../../packages/shared
       game-plugin-sdk:
@@ -580,10 +580,10 @@ importers:
 
   games/flappy-duel:
     dependencies:
-      '@console/sdk':
+      '@parthgoyal123/console-sdk':
         specifier: workspace:*
         version: link:../../packages/console-sdk
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../../packages/shared
       game-plugin-sdk:
@@ -611,17 +611,17 @@ importers:
 
   packages/console-sdk:
     dependencies:
-      '@console/sdk-shared':
-        specifier: workspace:*
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:^
         version: link:../shared
 
   packages/console-sdk-async:
     dependencies:
-      '@console/sdk':
-        specifier: workspace:*
+      '@parthgoyal123/console-sdk':
+        specifier: workspace:^
         version: link:../console-sdk
-      '@console/sdk-shared':
-        specifier: workspace:*
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:^
         version: link:../shared
 
   packages/data:
@@ -703,7 +703,7 @@ importers:
 
   packages/shell-core:
     dependencies:
-      '@console/sdk-shared':
+      '@parthgoyal123/console-sdk-shared':
         specifier: workspace:*
         version: link:../shared
       axios:
@@ -2353,6 +2353,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-datachannel@0.33.4:
     resolution: {integrity: sha512-qiUrdh8vY9XhglEnx91HK0N2JEAAu8qTZl0fcR3yQd0fFrdO39NwDeJD/KpG+WKUb9/o4p2UwnP+/HftA/xMbQ==}
@@ -3799,7 +3800,7 @@ snapshots:
       base64-js: 1.5.1
       ieee754: 1.2.1
 
-  bullmq@6.3.9(ioredis@6.0.0)(pg@8.22.0):
+  bullmq@6.3.9(ioredis@6.0.0(supports-color@5.5.0))(pg@8.22.0):
     dependencies:
       cron-parser: 5.10.1
       msgpackr: 2.1.0

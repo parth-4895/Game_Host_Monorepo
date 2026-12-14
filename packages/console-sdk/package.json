@@ -1,5 +1,5 @@
 {
-  "name": "@console/sdk",
+  "name": "@parthgoyal123/console-sdk",
   "version": "1.0.0",
   "description": "Browser SDK for games hosted by Game Portal",
   "license": "ISC",
@@ -24,7 +24,7 @@
     ".": "./index.js"
   },
   "dependencies": {
-    "@console/sdk-shared": "workspace:*"
+    "@parthgoyal123/console-sdk-shared": "workspace:^"
   },
   "scripts": {
     "test": "node --test \"test/*.test.js\""

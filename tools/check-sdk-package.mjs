@@ -14,19 +14,37 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'game-plugin-sdk-pack-'));
 try {
   const packages = [
-    ['game-plugin-sdk', 'packages/game-plugin-sdk'],
-    ['@console/sdk-shared', 'packages/shared'],
-    ['@console/sdk', 'packages/console-sdk'],
-    ['@console/sdk-async', 'packages/console-sdk-async'],
+    ['game-plugin-sdk', 'packages/game-plugin-sdk', []],
+    ['@parthgoyal123/console-sdk-shared', 'packages/shared', []],
+    ['@parthgoyal123/console-sdk', 'packages/console-sdk', ['@parthgoyal123/console-sdk-shared']],
+    ['@parthgoyal123/console-sdk-async', 'packages/console-sdk-async', [
+      '@parthgoyal123/console-sdk',
+      '@parthgoyal123/console-sdk-shared',
+    ]],
   ];
+  const versions = Object.fromEntries(await Promise.all(packages.map(async ([name, directory]) => {
+    const { version } = JSON.parse(await fs.readFile(path.join(root, directory, 'package.json'), 'utf8'));
+    return [name, version];
+  })));
   const tarballs = {};
-  for (const [name, directory] of packages) {
+  for (const [name, directory, internalDependencies] of packages) {
+    const expectedWorkspaceDependencies = Object.fromEntries(internalDependencies.map(dependency => [dependency, `^${versions[dependency]}`]));
     const packageDirectory = path.join(root, directory);
     const before = new Set((await fs.readdir(temp)).filter(file => file.endsWith('.tgz')));
     await pnpmExec(['pack', '--pack-destination', temp], { cwd: packageDirectory });
     const created = (await fs.readdir(temp)).filter(file => file.endsWith('.tgz') && !before.has(file));
     if (created.length !== 1) throw new Error(`Expected one packed archive for ${name}, found ${created.length}`);
     tarballs[name] = path.join(temp, created[0]);
+    const packedManifest = JSON.parse((await exec('tar', ['-xOf', tarballs[name], 'package/package.json'])).stdout);
+    if (packedManifest.name !== name) throw new Error(`Packed package name mismatch: expected ${name}, got ${packedManifest.name}`);
+    if (Object.values(packedManifest.dependencies ?? {}).some(version => version.startsWith('workspace:'))) {
+      throw new Error(`Packed package ${name} still contains a workspace dependency`);
+    }
+    for (const [dependency, range] of Object.entries(expectedWorkspaceDependencies)) {
+      if (packedManifest.dependencies?.[dependency] !== range) {
+        throw new Error(`Packed ${name} must depend on ${dependency}@${range}; got ${packedManifest.dependencies?.[dependency] ?? 'no dependency'}`);
+      }
+    }
   }
   const consumer = path.join(temp, 'sample-game');
   const store = path.join(temp, 'pnpm-store');
@@ -48,9 +66,9 @@ try {
 import { GamePluginContract } from 'game-plugin-sdk';
 import { manifestSchema } from 'game-plugin-sdk/manifest';
 import { InvalidActionError } from 'game-plugin-sdk/errors';
-import { Opcode } from '@console/sdk-shared';
-import { ConsoleSDKError } from '@console/sdk';
-import { AsyncConsoleSDK } from '@console/sdk-async';
+import { Opcode } from '@parthgoyal123/console-sdk-shared';
+import { ConsoleSDKError } from '@parthgoyal123/console-sdk';
+import { AsyncConsoleSDK } from '@parthgoyal123/console-sdk-async';
 import { z } from 'zod';
 export const actionSchema = z.object({ move: z.string() });
 export default class SampleGame extends GamePluginContract {

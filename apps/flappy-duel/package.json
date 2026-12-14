@@ -10,8 +10,8 @@
     "test": "LOG_LEVEL=silent node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@console/sdk": "workspace:*",
-    "@console/sdk-shared": "workspace:*",
+    "@parthgoyal123/console-sdk": "workspace:*",
+    "@parthgoyal123/console-sdk-shared": "workspace:*",
     "game-plugin-sdk": "workspace:*",
     "zod": "^4.4.3"
   },

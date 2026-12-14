@@ -5,7 +5,7 @@
 //   this page ──ConsoleSDK──▶ shell (apps/shell host) ──▶ api + game-server ──▶ worker: backend/
 //
 // It never decides anything: it sends flaps (SEND_ACTION) and draws the states it gets.
-import { ConsoleSDK } from "@console/sdk";
+import { ConsoleSDK } from "@parthgoyal123/console-sdk";
 import { WORLD } from "../../backend/1.0.0/server/world.js";
 import { Renderer } from "./render.js";
 import "./style.css";
