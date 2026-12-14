@@ -5,6 +5,42 @@ Existing first-party `sync_tick` games continue to work; public tick submissions
 are rejected. Production descriptors, storage and retention are covered in
 RELEASES_AND_STORAGE.md. Nothing in the GitHub workflows automatically publishes a game.
 
+## SDK package SemVer and registry release
+
+The public SDK packages currently remain on their existing import names so
+workspace consumers are not broken:
+
+| Package | Purpose | Current version |
+| --- | --- | --- |
+| `game-plugin-sdk` | Server plugin contract, manifest schema and errors | `1.0.0` |
+| `@console/sdk-shared` | Shared browser protocol values and schemas | `1.0.0` |
+| `@console/sdk` | Browser room/session/action SDK | `1.0.0` |
+| `@console/sdk-async` | Async browser SDK | `1.0.0` |
+
+All four packages declare public registry access, repository metadata and an
+explicit file list. Their versions follow SemVer: patch releases preserve the
+contract, minor releases add backward-compatible exports or hooks, and major
+releases may change the contract. A major SDK release requires a compatibility
+notice and the deprecation window recorded by the release service before the
+old major is disabled.
+
+The packages are still developed as one pnpm workspace. `workspace:*` entries
+are intentionally retained in the workspace manifests; pnpm rewrites them to
+the matching SemVer ranges when a package is packed for publication. Do not
+copy a workspace package.json directly into an independent game repository.
+Use the pinned external-game workflow or a published package tarball instead.
+
+The `Validate published SDK packages` workflow packs all four packages and installs
+them as tarball dependencies in a temporary sample game outside the workspace. The
+sample imports their public entry points and validates a manifest through the
+published plugin SDK surface. This catches missing packed files and dependencies
+that still point at `workspace:*` without publishing anything.
+
+Before publishing a version, review the generated archives from a clean checkout
+and confirm their public API and dependency versions. Publication is a separate
+authorized operation and requires registry credentials; this repository does not
+publish automatically from ordinary CI.
+
 ## Manifest format 1
 
 All checked-in manifests now use the shared SDK schema. The server re-exports that

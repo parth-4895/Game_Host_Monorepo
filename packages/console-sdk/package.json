@@ -1,6 +1,23 @@
 {
   "name": "@console/sdk",
   "version": "1.0.0",
+  "description": "Browser SDK for games hosted by Game Portal",
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/parth-4895/Game_Host_Monorepo.git",
+    "directory": "packages/console-sdk"
+  },
+  "files": [
+    "index.js",
+    "ConsoleSDK.js",
+    "consoleSDKError.js",
+    "ActionBuffer.js",
+    "SessionSurvivalManager.js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "index.js",
   "exports": {
