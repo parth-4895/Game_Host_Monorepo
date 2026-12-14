@@ -36,5 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install the workspace for pnpm pack resolution
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Pack and install all SDKs in an isolated sample game
         run: node tools/check-sdk-package.mjs
