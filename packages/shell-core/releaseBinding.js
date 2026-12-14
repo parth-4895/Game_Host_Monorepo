@@ -1,4 +1,4 @@
-import { PublicReleaseSchema } from '@console/sdk-shared';
+import { PublicReleaseSchema } from '@parthgoyal123/console-sdk-shared';
 import { gameFrameOrigin } from './frameRegistry.js';
 export function gameForRelease(game,raw) {
   const release=PublicReleaseSchema.parse(raw);

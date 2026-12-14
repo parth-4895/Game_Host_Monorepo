@@ -489,7 +489,7 @@ Phase 6
 Worker crash and main restart recovery tests
 Need real process control
 Existing backlog in the pipeline document
-Decisions to take later, with the date they matter. The gameId format (UUID today, slug/game in the HLD) and the npm package names (game-plugin-sdk and @game-portal/* today, @console/* in the HLD) must be settled before Phase 3 publishes anything. Phase 1 changes neither.
+Decisions to take later, with the date they matter. The gameId format (UUID today, slug/game in the HLD) and the npm package names (game-plugin-sdk and @game-portal/* today, @console/* in the HLD) must be settled before Phase 3 publishes anything. Phase 1 changes neither. Resolution for Phase 3: keep `game-plugin-sdk` unscoped and use `@parthgoyal123/console-sdk*` for the publishable scoped SDKs.
 Pre-flight checks (WP0)
 This strategy was written from the project documents, not from the source files. These ten read-only checks confirm the assumptions. Each has a fallback chosen in advance, so a surprising result changes a detail, not the plan. Record each result in the WP0 commit message or a short docs/DEV_KIT.md note.
 #

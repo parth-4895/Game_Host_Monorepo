@@ -10,7 +10,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
-    "@console/sdk-shared": "workspace:*",
+    "@parthgoyal123/console-sdk-shared": "workspace:*",
     "axios": "^1.18.0"
   },
   "devDependencies": {

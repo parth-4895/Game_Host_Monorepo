@@ -19,7 +19,7 @@ apps/flappy-duel/
 │       └── style.css
 ├── vite.config.js            serves / builds the client (port 4201)
 ├── test/backend.test.mjs     the game rules, loaded the way the worker loads them
-└── package.json              workspace app: zod + game-plugin-sdk (backend), @console/sdk + vite (client)
+└── package.json              workspace app: zod + game-plugin-sdk (backend), @parthgoyal123/console-sdk + vite (client)
 
 apps/game-server/games/flappy-duel -> ../../flappy-duel/backend     (symlink: registers the game)
 ```

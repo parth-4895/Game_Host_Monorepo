@@ -1,4 +1,4 @@
-import { Opcode } from "@console/sdk-shared";
+import { Opcode } from "@parthgoyal123/console-sdk-shared";
 import { getFrame } from "./frameRegistry.js";
 
 // Everything the shell sends into a game goes through here, always to the

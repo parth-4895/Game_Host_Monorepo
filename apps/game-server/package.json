@@ -19,7 +19,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@console/sdk-shared": "workspace:*",
+    "@parthgoyal123/console-sdk-shared": "workspace:*",
     "@game-portal/config": "workspace:*",
     "@game-portal/data": "workspace:*",
     "@game-portal/errors": "workspace:*",

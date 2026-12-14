@@ -12,8 +12,8 @@
 //
 // No DOM needed here (the iframe window, its origin and the socket factory are passed in), so
 // the whole bridge is unit tested (test/unit/shell-host.test.mjs).
-import { CommandSchemas, EventSchemas, ResponseSchemas, Opcode, SDK_VERSION } from "@console/sdk-shared";
-import { parseServerMessage, FrameLaunchSchema } from "@console/sdk-shared";
+import { CommandSchemas, EventSchemas, ResponseSchemas, Opcode, SDK_VERSION } from "@parthgoyal123/console-sdk-shared";
+import { parseServerMessage, FrameLaunchSchema } from "@parthgoyal123/console-sdk-shared";
 
 const COMMAND_TIMEOUT_MS = 8000;
 const MATCHMAKING_POLL_MS = 2000; // the api says how often in its join answer (pollIntervalMs)
