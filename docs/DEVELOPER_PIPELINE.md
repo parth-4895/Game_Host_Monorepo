@@ -41,6 +41,26 @@ and confirm their public API and dependency versions. Publication is a separate
 authorized operation and requires registry credentials; this repository does not
 publish automatically from ordinary CI.
 
+### Package release order and external-game migration
+
+Publish an SDK release manually and in dependency order: `game-plugin-sdk` and
+`@console/sdk-shared` first, then `@console/sdk`, then `@console/sdk-async`. Confirm
+each package name/version is available in the registry before publishing; never
+reuse a version with changed contents. Run the clean tarball workflow before the
+first publication and after every package change. Do not add registry credentials
+to the build or submission workflows.
+
+After the compatible `1.0.0` packages are available, migrate the sample game
+`parth-4895/TestGame` from its current `workspace:*` dependencies to ordinary
+SemVer ranges (currently `game-plugin-sdk` and `@console/sdk`). Generate and commit
+the lockfile from a clean external checkout, then install, build and run its tests
+without the platform workspace. Then run the SHA-pinned platform build workflow
+against a new immutable game tag and submit its generated ZIP/hash through the
+normal submission PR check. Published SDKs remove the workspace dependency bridge;
+the reusable platform workflow remains the bundle builder until the build CLI is
+available to external repositories independently. Recheck both the independent
+install and full submission flow before changing that workflow.
+
 ## Manifest format 1
 
 All checked-in manifests now use the shared SDK schema. The server re-exports that
