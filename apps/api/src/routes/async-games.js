@@ -37,7 +37,7 @@ function asyncGameErrorResponse(res, error) {
   return res.status(500).json({ error: 'Internal Server Error' });
 }
 
-// Limits mirror AsyncCommandSchemas in @console/sdk-shared.
+// Limits mirror AsyncCommandSchemas in @parthgoyal123/console-sdk-shared.
 const jsonUnder = (kb) =>
   z.unknown().refine((v) => {
     try {

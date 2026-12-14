@@ -4,13 +4,13 @@ import {
   PlatformEvent,
   PlayerProfileSchema,
   SDK_VERSION,
-} from "@console/sdk-shared";
+} from "@parthgoyal123/console-sdk-shared";
 import { getFrame, emitToFrame, checkSdkVersion } from "@console/shell-core";
 import { asyncSessions } from "../session/asyncSessions.js";
 import { api } from "../api/clients.js";
 import { ensureAsyncRelease } from './releaseBinding.js';
 import { watchMatch } from '../session/matchWatcher.js';
-import { AsyncGameStateSchema } from '@console/sdk-shared';
+import { AsyncGameStateSchema } from '@parthgoyal123/console-sdk-shared';
 
 // Same contract as the realtime shell: the router has verified the sender is
 // the iframe we launched; validate, open the session, load the player, READY.

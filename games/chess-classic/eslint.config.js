@@ -5,7 +5,7 @@ const forbiddenPlatformImports = [
   "@console/api",
   "@console/data",
   "@console/shared",
-  "@console/sdk-shared",
+  "@parthgoyal123/console-sdk-shared",
 ];
 
 export default [

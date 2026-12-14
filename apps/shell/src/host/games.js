@@ -1,6 +1,6 @@
 // the games this shell can host. gameId = the game-server catalog id (the game's manifest.json),
 // url = where the game's client is served; the shell loads it in an iframe with ConsoleSDK.
-import { HostedGameSchema } from "@console/sdk-shared";
+import { HostedGameSchema } from "@parthgoyal123/console-sdk-shared";
 
 const env = import.meta.env ?? {};
 

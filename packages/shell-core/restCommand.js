@@ -1,4 +1,4 @@
-import { SDKErrorCode, sdkError } from "@console/sdk-shared";
+import { SDKErrorCode, sdkError } from "@parthgoyal123/console-sdk-shared";
 import { replyToFrame } from "./frameMessaging.js";
 
 /**

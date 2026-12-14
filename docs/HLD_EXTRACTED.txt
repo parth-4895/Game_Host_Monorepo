@@ -59,7 +59,7 @@ Get one game working end to end before building any developer tooling. The dev k
 Scope
 Move chess to games/chess-classic/ with manifest.json, server/ChessPlugin.js and a client/ Vite app.
 Run it through ChessPlugin → StateGameHost → WebSocket → shell → iframe → console-sdk.
-Enforce a lint rule: the game may import only @console/game-plugin-sdk and @console/console-sdk, never apps/* or packages/data.
+Enforce a lint rule: the game may import only game-plugin-sdk and @parthgoyal123/console-sdk, never apps/* or packages/data.
 Keep a running list of every place the public SDK was not enough. Each entry becomes an SDK change, not a rule exception.
 Known contract gaps to fix here
 The chess example calls Chess.fromFEN, which is not a chess.js API; the real call is new Chess(fen).
@@ -115,10 +115,10 @@ Only after chess and the dev kit work should the public surface be frozen and pu
 Package
 Contents
 Notes
-@console/game-plugin-sdk
+game-plugin-sdk
 GamePluginContract, InvalidActionError, ManifestSchema, simulateGame, simulateTicks
 Build with tsup; ship ESM + .d.ts; "private": false
-@console/console-sdk
+@parthgoyal123/console-sdk
 iframe SDK, SessionSurvivalManager, ActionBuffer
 Same build setup; browser-only, no Node imports
 @console/dev-kit
@@ -131,7 +131,7 @@ Produces the artifact ingestion expects: runs the client build, bundles server/p
 create-console-game scaffolds from github.com/<org>/console-game-template, extracted from games/chess-classic once it passes Phase 2:
 manifest.json with every field commented.
 server/Plugin.js extending GamePluginContract, with a Vitest file using simulateGame.
-client/: Vite app importing @console/console-sdk.
+client/: Vite app importing @parthgoyal123/console-sdk.
 .github/workflows/release.yml: runs console-game bundle and attaches the zip and its sha256 to a GitHub Release.
 3.4 Documentation
 A short quickstart (scaffold, dev, test, validate, release), the contract reference from 04-PLUGIN-CONTRACT.md, and a page on sandbox limits (no Node APIs, no network from server code, memory and time budgets per call).

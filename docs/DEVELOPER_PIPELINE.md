@@ -7,15 +7,19 @@ RELEASES_AND_STORAGE.md. Nothing in the GitHub workflows automatically publishes
 
 ## SDK package SemVer and registry release
 
-The public SDK packages currently remain on their existing import names so
-workspace consumers are not broken:
+The npm login owns the `@parthgoyal123` scope, so the publishable scoped SDKs use
+that namespace. Their JavaScript exports and behavior stay the same; only scoped
+package specifiers change. The former `@console/*` SDK names were not published,
+so there is no released-package alias to preserve. The unscoped `game-plugin-sdk`
+name stays unchanged. Internal-only workspace packages such as
+`@console/shell-core` keep their existing names and are not published.
 
 | Package | Purpose | Current version |
 | --- | --- | --- |
 | `game-plugin-sdk` | Server plugin contract, manifest schema and errors | `1.0.0` |
-| `@console/sdk-shared` | Shared browser protocol values and schemas | `1.0.0` |
-| `@console/sdk` | Browser room/session/action SDK | `1.0.0` |
-| `@console/sdk-async` | Async browser SDK | `1.0.0` |
+| `@parthgoyal123/console-sdk-shared` | Shared browser protocol values and schemas | `1.0.0` |
+| `@parthgoyal123/console-sdk` | Browser room/session/action SDK | `1.0.0` |
+| `@parthgoyal123/console-sdk-async` | Async browser SDK | `1.0.0` |
 
 All four packages declare public registry access, repository metadata and an
 explicit file list. Their versions follow SemVer: patch releases preserve the
@@ -24,11 +28,11 @@ releases may change the contract. A major SDK release requires a compatibility
 notice and the deprecation window recorded by the release service before the
 old major is disabled.
 
-The packages are still developed as one pnpm workspace. `workspace:*` entries
-are intentionally retained in the workspace manifests; pnpm rewrites them to
-the matching SemVer ranges when a package is packed for publication. Do not
-copy a workspace package.json directly into an independent game repository.
-Use the pinned external-game workflow or a published package tarball instead.
+The packages are still developed as one pnpm workspace. SDK-to-SDK dependencies
+use `workspace:^`, which pnpm rewrites to SemVer-compatible ranges when packed.
+Other monorepo consumers may keep `workspace:*`. Do not copy a workspace
+package.json directly into an independent game repository. Use the pinned
+external-game workflow or a published package tarball instead.
 
 The `Validate published SDK packages` workflow packs all four packages and installs
 them as tarball dependencies in a temporary sample game outside the workspace. The
@@ -43,23 +47,30 @@ publish automatically from ordinary CI.
 
 ### Package release order and external-game migration
 
-Publish an SDK release manually and in dependency order: `game-plugin-sdk` and
-`@console/sdk-shared` first, then `@console/sdk`, then `@console/sdk-async`. Confirm
-each package name/version is available in the registry before publishing; never
-reuse a version with changed contents. Run the clean tarball workflow before the
-first publication and after every package change. Do not add registry credentials
-to the build or submission workflows.
+Publish a release in this order:
+
+1. `game-plugin-sdk` (unscoped and independent).
+2. `@parthgoyal123/console-sdk-shared` (independent).
+3. `@parthgoyal123/console-sdk` (depends on the shared package).
+4. `@parthgoyal123/console-sdk-async` (depends on the shared and console packages).
+
+Confirm each package name/version is available in the registry before publishing;
+never reuse a version with changed contents. Run the clean tarball workflow before
+the first publication and after every package change. Do not add registry
+credentials to the build or submission workflows.
 
 After the compatible `1.0.0` packages are available, migrate the sample game
-`parth-4895/TestGame` from its current `workspace:*` dependencies to ordinary
-SemVer ranges (currently `game-plugin-sdk` and `@console/sdk`). Generate and commit
-the lockfile from a clean external checkout, then install, build and run its tests
-without the platform workspace. Then run the SHA-pinned platform build workflow
-against a new immutable game tag and submit its generated ZIP/hash through the
-normal submission PR check. Published SDKs remove the workspace dependency bridge;
-the reusable platform workflow remains the bundle builder until the build CLI is
-available to external repositories independently. Recheck both the independent
-install and full submission flow before changing that workflow.
+`parth-4895/TestGame` from its current `workspace:*` dependencies and old import
+specifier to ordinary SemVer dependencies and `@parthgoyal123/console-sdk` imports.
+Keep `game-plugin-sdk` unscoped. Generate and commit the lockfile from a clean
+external checkout, then install, build and run its tests without the platform
+workspace. Then run the SHA-pinned platform build workflow against a new immutable
+game tag and submit its generated ZIP/hash through the normal submission PR check.
+Published SDKs remove the workspace dependency bridge; the reusable platform
+workflow remains the bundle builder until the build CLI is available to external
+repositories independently. Recheck both the independent install and full
+submission flow before changing that workflow. Until publication, keep TestGame's
+current dependencies and imports unchanged so its pinned bridge remains usable.
 
 ## Manifest format 1
 

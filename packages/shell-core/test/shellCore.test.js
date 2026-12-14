@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { Opcode, SDKErrorCode } from '@console/sdk-shared';
+import { Opcode, SDKErrorCode } from '@parthgoyal123/console-sdk-shared';
 import {
   registerFrame,
   unregisterFrame,

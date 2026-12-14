@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import { CommandSchemas, validateMessage } from "@console/sdk-shared";
+import { CommandSchemas, validateMessage } from "@parthgoyal123/console-sdk-shared";
 import { AppError, Errors, toAppError } from "@game-portal/errors";
 import { getLogger } from "@game-portal/observability";
 import { WS_COMMANDS } from "./wsCommands.js";

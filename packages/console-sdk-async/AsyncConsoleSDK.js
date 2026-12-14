@@ -1,6 +1,6 @@
 // SDK for async (turn-by-turn) games, hosted by apps/shell-async.
 //
-// Same transport as @console/sdk: [opcode, data] tuples over postMessage,
+// Same transport as @parthgoyal123/console-sdk: [opcode, data] tuples over postMessage,
 // commands matched to replies by nonce. The difference is the command set:
 // an async game loads a match, submits a move against a known version, and
 // hears about opponents' moves through GAME_STATE_UPDATE events.
@@ -14,8 +14,8 @@ import {
   Opcode,
   SDK_VERSION,
   SDKErrorCode,
-} from "@console/sdk-shared";
-import { ConsoleSDKError } from "@console/sdk";
+} from "@parthgoyal123/console-sdk-shared";
+import { ConsoleSDKError } from "@parthgoyal123/console-sdk";
 
 const DEFAULT_TIMEOUT_MS = 10000;
 
