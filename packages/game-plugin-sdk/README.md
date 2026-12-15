@@ -7,15 +7,13 @@ release publisher.
 
 ## Install
 
-When the package is published, install the version selected by the platform:
+Install the SemVer release matching your game manifest's `sdkVersion` range:
 
 ```sh
 npm install game-plugin-sdk
 ```
 
-The repository currently develops this package as a workspace package. A published
-package version and registry release are not available yet; do not rely on an npm
-install until the platform publishes one.
+Browser clients install `@parthgoyal123/console-sdk` (or `@parthgoyal123/console-sdk-async` for async turn-based games). Inside the monorepo, packages are developed together via pnpm workspaces.
 
 ## Imports
 
