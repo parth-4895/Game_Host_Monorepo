@@ -21,6 +21,10 @@ name stays unchanged. Internal-only workspace packages such as
 | `@parthgoyal123/console-sdk` | Browser room/session/action SDK | `1.0.0` |
 | `@parthgoyal123/console-sdk-async` | Async browser SDK | `1.0.0` |
 
+The registry's published `game-plugin-sdk` remains `1.0.0`. The workspace source
+is prepared as `1.0.1` with the shared Zod 4 dependency; this new package version
+has not been published. Existing `1.0.0` package contents remain immutable.
+
 All four packages declare public registry access, repository metadata and an
 explicit file list. Their versions follow SemVer: patch releases preserve the
 contract, minor releases add backward-compatible exports or hooks, and major

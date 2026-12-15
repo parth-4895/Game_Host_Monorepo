@@ -1,6 +1,6 @@
 {
   "name": "game-plugin-sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Game Portal server-plugin contract, manifest validation and standard plugin errors",
   "license": "ISC",
   "repository": {
@@ -27,7 +27,7 @@
     "./errors": "./PluginErrors.js"
   },
   "dependencies": {
-    "zod": "^3.23.0",
+    "zod": "^4.4.3",
     "semver": "^7.8.5"
   }
 }

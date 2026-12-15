@@ -11,9 +11,7 @@
   "files": [
     "index.js",
     "ConsoleSDK.js",
-    "consoleSDKError.js",
-    "ActionBuffer.js",
-    "SessionSurvivalManager.js"
+    "consoleSDKError.js"
   ],
   "publishConfig": {
     "access": "public"

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,10 +7,15 @@ import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 
 const exec = promisify(execFile);
-const pnpm = process.platform === 'win32'
-  ? [process.execPath, path.join(process.env.APPDATA, 'npm/node_modules/pnpm/bin/pnpm.mjs')]
-  : ['pnpm'];
-const pnpmExec = (args, options) => exec(pnpm[0], [...pnpm.slice(1), ...args], options);
+const winGlobalPnpm = process.platform === 'win32' && process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'npm/node_modules/pnpm/bin/pnpm.mjs')
+  : null;
+const pnpmExec = (args, options) => {
+  if (winGlobalPnpm && existsSync(winGlobalPnpm)) {
+    return exec(process.execPath, [winGlobalPnpm, ...args], options);
+  }
+  return exec('pnpm', args, { shell: process.platform === 'win32', ...options });
+};
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'game-plugin-sdk-pack-'));
 try {
@@ -51,7 +57,10 @@ try {
   await fs.mkdir(path.join(consumer, 'server'), { recursive: true });
   await fs.writeFile(path.join(consumer, 'package.json'), JSON.stringify({
     name: 'sdk-package-smoke-game', private: true, type: 'module',
-    dependencies: Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, `file:${tarball}`])),
+    dependencies: {
+      ...Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, `file:${tarball}`])),
+      zod: '^4.4.3',
+    },
   }, null, 2));
   const overrides = Object.entries(tarballs).map(([name, tarball]) => `  ${JSON.stringify(name)}: ${JSON.stringify(`file:${tarball}`)}`).join('\n');
   await fs.writeFile(path.join(consumer, 'pnpm-workspace.yaml'), `packages:\n  - .\noverrides:\n${overrides}\n`);
