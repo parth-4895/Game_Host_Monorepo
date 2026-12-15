@@ -208,6 +208,27 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
     return res.status(200).json({ current: 100, max: 100, nextRechargeAt: null, rechargeRatePerMinute: 1 });
   });
 
+  // GET /api/users/:userId → public profile for another fake dev user (used by GameSession.#loadProfiles)
+  app.get("/api/users/:userId", auth, (req, res) => {
+    const user = FAKE_USERS.find((u) => u.id === req.params.userId);
+    if (!user) {
+      return res.status(404).json({ code: "USER_NOT_FOUND", message: "Unknown dev user" });
+    }
+    return res.status(200).json({
+      id: user.id,
+      userId: user.id,
+      name: user.name,
+      username: user.name,
+      displayName: user.name,
+      isGuest: true,
+      level: 0,
+      avatarUrl: null,
+      equippedCosmetics: {},
+      gameData: {},
+      createdAt: new Date(0).toISOString(),
+    });
+  });
+
   // POST /api/rooms  { gameId, settings? }
   //   → { requestId, roomId, gameId, gameVersion, maxPlayer, minPlayer, machineId, wsUrl, wsAuthUrl }
   app.post("/api/rooms", auth, async (req, res) => {

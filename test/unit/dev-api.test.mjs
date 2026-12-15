@@ -236,6 +236,17 @@ test("GET /api/users/getEnergy returns energy stub", async () => {
   assert.ok("nextRechargeAt" in data);
 });
 
+test("GET /api/users/:userId returns public profile for another fake dev user and 404 for unknown IDs", async () => {
+  const session = await loginAlice();
+  const bob = await api("GET", "/api/users/00000000-0000-4000-8000-000000000002", { session });
+  assert.equal(bob.status, 200);
+  assert.equal(bob.data.userId, "00000000-0000-4000-8000-000000000002");
+  assert.equal(bob.data.displayName, "Bob");
+  const missing = await api("GET", "/api/users/99999999-9999-4999-8999-999999999999", { session });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.data.code, "USER_NOT_FOUND");
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. POST /api/rooms — golden shape
 // ─────────────────────────────────────────────────────────────────────────────

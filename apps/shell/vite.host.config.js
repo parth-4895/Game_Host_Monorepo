@@ -10,7 +10,6 @@
 //   env: API_URL (http://localhost:3000), SUPABASE_URL + SERVICE_ROLE_KEY (dev login),
 //        STUN_URLS, TURN_URLS, TURN_SECRET | TURN_USERNAME + TURN_PASSWORD, TURN_TTL_SEC, FORCE_TURN,
 //        VITE_FLAPPY_URL (where the Flappy Duel client runs, default http://localhost:4201/)
-/* global process, Buffer */
 import crypto from "crypto";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";

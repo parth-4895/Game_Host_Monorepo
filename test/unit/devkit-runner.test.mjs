@@ -102,3 +102,27 @@ test('dev runner reports occupied port and leaves it alone',async t=>{
   await assert.rejects(startDevKit({gameDir:dir,port:24540}),{code:'E9103'});
   assert.ok(server.listening);
 });
+
+test('dev runner rejects sync_tick with E9104 and replays last build error on SSE reconnect',async t=>{
+  const tickDir=await fs.mkdtemp(path.resolve('test/.devkit-tick-'));
+  t.after(()=>fs.rm(tickDir,{recursive:true,force:true}));
+  const {turnConfig,...base}=baseManifest;
+  await fs.writeFile(path.join(tickDir,'manifest.json'),JSON.stringify({...base,executionModel:'sync_tick',tickConfig:{tickRateHz:20,tickBudgetMs:10,cpuCost:1}}));
+  await assert.rejects(startDevKit({gameDir:tickDir,port:24560,watchFiles:false}),{code:'E9104'});
+
+  const {dir}=await fixture(t,'sync_state');
+  const kit=await startDevKit({gameDir:dir,port:24560,watchFiles:false});t.after(()=>kit.stop());
+  assert.equal(kit.config.slots[0].id,'00000000-0000-4000-8000-000000000001');
+  const entry=path.join(dir,'server/index.js'),original=await fs.readFile(entry,'utf8');
+  await fs.writeFile(entry,'broken syntax ???');
+  assert.equal(await kit.reload(),false);
+  const controller=new AbortController();
+  const res=await fetch(`${kit.url}/__dev/events`,{signal:controller.signal});
+  const reader=res.body.getReader();
+  const chunk=new TextDecoder().decode((await reader.read()).value);
+  controller.abort();
+  assert.match(chunk,/event: build-error/);
+  assert.match(chunk,/E9102/);
+  await fs.writeFile(entry,original);
+  assert.equal(await kit.reload(),true);
+});
