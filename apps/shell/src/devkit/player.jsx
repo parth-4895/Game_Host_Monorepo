@@ -39,7 +39,10 @@ function Player() {
   if(failure)return <p role="alert">{failure}</p>;
   if(!state)return <p>Starting player…</p>;
   return <main className="dev-player">
-    <div className="player-label">{state.slot.name} · Player {state.slot.slot}</div>
+    <div className="player-label" title={state.user.id}>
+      {state.slot.name} · Player {state.slot.slot}
+      {state.config.executionModel==='async'&&<span> · ID: <code>{state.user.id}</code></span>}
+    </div>
     <div className="network-tools">
       <label>One-way delay <select value={latency} onChange={event=>{const value=Number(event.target.value);networkTools.setLatency(value);setLatency(value);}}>
         {[0,100,300,1000].map(ms=><option key={ms} value={ms}>{ms} ms</option>)}

@@ -128,8 +128,12 @@ async function run(options) {
           } catch (err) { restoredGame.dispose(); throw err; }
         } else {
           match = { ...match, ...result.fields };
-          finalWin = winResult(game.plugin.checkWinCondition(match.state), ids);
-          for (const id of ids) json(game.plugin.getPlayerView(match.state, id), 'async player view');
+          const freshGame = await loader.get(manifest.gameId);
+          try {
+            finalWin = winResult(freshGame.plugin.checkWinCondition(match.state), ids);
+            for (const id of ids) json(freshGame.plugin.getPlayerView(match.state, id), 'async player view');
+            game.dispose(); game = freshGame;
+          } catch (err) { freshGame.dispose(); throw err; }
         }
         ended = finalWin.ended;
         json(room?.state ?? match.state, 'game state');

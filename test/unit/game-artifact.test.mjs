@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { buildGame } from "../../packages/dev-kit/src/game/buildGame.js";
 import { validateArtifact } from "../../packages/dev-kit/src/game/validateArtifact.js";
 import { archiveArtifact } from "../../packages/dev-kit/src/game/archive.js";
@@ -76,4 +77,27 @@ test("the real chess bundle plays through room contexts and restores from a snap
     result=room.applyAction(who,{sequence:++seq,actionId:String(seq),payload:{from,to}});
   assert.equal(result.win.ended,true);assert.equal(result.win.result.winnerId,"b");
   assert.equal(untouched.state.history.length,0);
+});
+
+test("CLI --help succeeds, bundle cleans up on bad tag, and buildGame supports vite.config.mjs",async t=>{
+  const help=spawnSync(process.execPath,["packages/dev-kit/src/cli.js","--help"],{encoding:"utf8",windowsHide:true});
+  assert.equal(help.status,0,help.stderr);
+  assert.match(help.stdout,/console-game dev/);
+
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),"artifact-mjs-"));t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+  const source=path.join(temp,"source"),outBad=path.join(temp,"bad-out"),outGood=path.join(temp,"good-out");
+  await fs.mkdir(path.join(source,"client"),{recursive:true});
+  const {turnConfig,...base}=chess;
+  const manifest={...base,executionModel:"singleplayer",playerConfig:{minPlayers:1,maxPlayers:1},leaderboardTypes:["score"]};
+  await fs.writeFile(path.join(source,"manifest.json"),JSON.stringify(manifest));
+  await fs.writeFile(path.join(source,"client/index.html"),"<html><body>MJS</body></html>");
+  await fs.writeFile(path.join(source,"vite.config.mjs"),"export default {};");
+
+  const bad=spawnSync(process.execPath,["packages/dev-kit/src/cli.js","bundle",source,"--out",outBad,"--tag","v9.9.9"],{encoding:"utf8",windowsHide:true});
+  assert.notEqual(bad.status,0);
+  await assert.rejects(fs.lstat(outBad),{code:"ENOENT"});
+
+  const good=spawnSync(process.execPath,["packages/dev-kit/src/cli.js","bundle",source,"--out",outGood,"--tag","v1.0.0"],{encoding:"utf8",windowsHide:true});
+  assert.equal(good.status,0,good.stderr);
+  assert.equal(JSON.parse(good.stdout).manifest.version,"1.0.0");
 });
