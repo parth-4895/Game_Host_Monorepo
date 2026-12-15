@@ -59,18 +59,18 @@ never reuse a version with changed contents. Run the clean tarball workflow befo
 the first publication and after every package change. Do not add registry
 credentials to the build or submission workflows.
 
-After the compatible `1.0.0` packages are available, migrate the sample game
-`parth-4895/TestGame` from its current `workspace:*` dependencies and old import
-specifier to ordinary SemVer dependencies and `@parthgoyal123/console-sdk` imports.
-Keep `game-plugin-sdk` unscoped. Generate and commit the lockfile from a clean
-external checkout, then install, build and run its tests without the platform
-workspace. Then run the SHA-pinned platform build workflow against a new immutable
-game tag and submit its generated ZIP/hash through the normal submission PR check.
-Published SDKs remove the workspace dependency bridge; the reusable platform
-workflow remains the bundle builder until the build CLI is available to external
-repositories independently. Recheck both the independent install and full
-submission flow before changing that workflow. Until publication, keep TestGame's
-current dependencies and imports unchanged so its pinned bridge remains usable.
+The external sample-game migration is complete. `parth-4895/TestGame` now uses
+published SemVer dependencies (`game-plugin-sdk@^1.0.0` and
+`@parthgoyal123/console-sdk@^1.0.0`), imports the published console SDK, and has
+no `workspace:*` dependencies. Its frozen install, plugin tests and browser build
+passed from a clean checkout and in standalone GitHub Actions.
+
+The SHA-pinned platform workflow built TestGame v1.0.2 and passed its runtime
+contract and bounded gameplay checks. The resulting release bundle was submitted
+through the normal submission PR, and the static platform validator passed for
+`community/mini-connect-4@1.0.2`. The reusable platform workflow remains the
+external bundle builder until the build CLI can be consumed independently. Keep
+the SDK publish and external sample-game checks in CI for future SDK changes.
 
 ## Manifest format 1
 
