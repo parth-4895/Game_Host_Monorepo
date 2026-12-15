@@ -11,7 +11,8 @@ export function validateGithubSubmission(submission, registration, actorId) {
     throw new Error("Invalid GitHub submission metadata");
   if (submission.gameId !== registration.gameId || submission.publicName !== registration.publicName)
     throw new Error("Submission does not match the registered game identity");
-  if (!registration.allowedSubmitterIds?.includes(String(actorId))) throw new Error("GitHub actor is not authorized for this registration");
+  if (!Array.isArray(registration.allowedSubmitterIds) || !/^\d+$/.test(String(actorId ?? "")) || !registration.allowedSubmitterIds.includes(String(actorId)))
+    throw new Error("GitHub actor is not authorized for this registration");
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(registration.repository)) throw new Error("Invalid registered repository");
   if (!/^[a-f0-9]{64}$/.test(submission.sha256)) throw new Error("Expected a lowercase SHA-256 digest");
   const url = new URL(submission.releaseUrl);

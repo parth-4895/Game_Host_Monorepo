@@ -7,15 +7,19 @@ on:
       - "packages/console-sdk/**"
       - "packages/console-sdk-async/**"
       - "tools/check-sdk-package.mjs"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/validate-sdk-packages.yml"
   push:
-    branches: [main, "codex/**"]
+    branches: [main]
     paths:
       - "packages/game-plugin-sdk/**"
       - "packages/shared/**"
       - "packages/console-sdk/**"
       - "packages/console-sdk-async/**"
       - "tools/check-sdk-package.mjs"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/validate-sdk-packages.yml"
   workflow_dispatch:
 
