@@ -3,11 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       game-directory:
-        description: Game source directory in this repository
+        description: Game source directory in the calling repository
         required: true
         default: games/chess-classic
       release-tag:
         description: Existing source tag matching v plus manifest.version
+        required: true
+      platform-ref:
+        description: Full 40-character commit SHA for the platform build tools
         required: true
       simulation-scenario:
         description: Optional repository path to an action scenario (required without getLegalActions)
@@ -25,6 +28,9 @@ on:
         type: string
         required: false
         default: ''
+      platform-ref:
+        type: string
+        required: true
 
 # Author-side build only. Never run this on pull_request_target or pass platform secrets.
 permissions:
@@ -34,31 +40,86 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: Validate immutable platform ref
+        env:
+          PLATFORM_REF: ${{ inputs.platform-ref }}
+        run: |
+          if ! [[ "$PLATFORM_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "platform-ref must be a full lowercase commit SHA" >&2
+            exit 1
+          fi
+      - name: Check out platform build tools
+        uses: actions/checkout@v4
+        with:
+          repository: parth-4895/Game_Host_Monorepo
+          ref: ${{ inputs.platform-ref }}
+          path: platform
+          persist-credentials: false
+      - name: Check out game release tag
+        uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release-tag }}
+          path: game
           persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 11.6.0
+          package_json_file: platform/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Verify the packed SDK from a clean consumer game
-        run: node tools/check-sdk-package.mjs
-      - name: Build and validate using the local CLI
+      - name: Install platform CLI dependencies
+        working-directory: platform
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install game dependencies
+        env:
+          GAME_DIRECTORY: ${{ inputs.game-directory }}
+        run: |
+          GAME_ROOT="$(realpath -m "$GITHUB_WORKSPACE/game")"
+          TARGET="$(realpath -m "$GAME_ROOT/$GAME_DIRECTORY")"
+          case "$TARGET" in
+            "$GAME_ROOT"|"$GAME_ROOT/"*) ;;
+            *) echo "game-directory escapes checkout" >&2; exit 1 ;;
+          esac
+          if [ -f "$TARGET/pnpm-lock.yaml" ]; then
+            pnpm --dir "$TARGET" install --frozen-lockfile --ignore-scripts
+          elif [ -f "$TARGET/package-lock.json" ]; then
+            npm --prefix "$TARGET" ci --ignore-scripts
+          elif [ -f "$GAME_ROOT/pnpm-lock.yaml" ]; then
+            pnpm --dir "$GAME_ROOT" install --frozen-lockfile --ignore-scripts
+          elif [ -f "$GAME_ROOT/package-lock.json" ]; then
+            npm --prefix "$GAME_ROOT" ci --ignore-scripts
+          fi
+      - name: Build and validate using the platform CLI
+        working-directory: platform
         env:
           GAME_DIRECTORY: ${{ inputs.game-directory }}
           RELEASE_TAG: ${{ inputs.release-tag }}
-        run: node packages/dev-kit/src/cli.js bundle "$GAME_DIRECTORY" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
+        run: |
+          GAME_ROOT="$(realpath -m "$GITHUB_WORKSPACE/game")"
+          TARGET="$(realpath -m "$GAME_ROOT/$GAME_DIRECTORY")"
+          case "$TARGET" in
+            "$GAME_ROOT"|"$GAME_ROOT/"*) ;;
+            *) echo "game-directory escapes checkout" >&2; exit 1 ;;
+          esac
+          node packages/dev-kit/src/cli.js bundle "$TARGET" --out "$RUNNER_TEMP/game-bundle" --tag "$RELEASE_TAG"
       # Author-owned CI only: executes local game code. Never add this to the
       # platform's PR ingestion gate, which must remain static and secret-free.
       - name: Check the runtime contract and bounded gameplay
+        working-directory: platform
         env:
-          GAME_SIMULATION_SCENARIO: ${{ inputs.simulation-scenario }}
-        run: node tools/check-author-game.mjs "$RUNNER_TEMP/game-bundle" > "$RUNNER_TEMP/game-checks.json"
+          SIMULATION_SCENARIO: ${{ inputs.simulation-scenario }}
+        run: |
+          if [ -n "$SIMULATION_SCENARIO" ]; then
+            GAME_ROOT="$(realpath -m "$GITHUB_WORKSPACE/game")"
+            SCENARIO_PATH="$(realpath -m "$GAME_ROOT/$SIMULATION_SCENARIO")"
+            case "$SCENARIO_PATH" in
+              "$GAME_ROOT/"*) ;;
+              *) echo "simulation-scenario escapes checkout" >&2; exit 1 ;;
+            esac
+            export GAME_SIMULATION_SCENARIO="$SCENARIO_PATH"
+          fi
+          node tools/check-author-game.mjs "$RUNNER_TEMP/game-bundle" > "$RUNNER_TEMP/game-checks.json"
       - uses: actions/upload-artifact@v4
         with:
           name: game-bundle

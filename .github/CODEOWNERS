@@ -1,0 +1,5 @@
+# Require platform maintainer review for workflow, registry, and PR-gate changes.
+/.github/ @parth-4895
+/registry/ @parth-4895
+/packages/dev-kit/src/github/ @parth-4895
+/packages/dev-kit/src/game/verifyGithubSubmission.js @parth-4895
