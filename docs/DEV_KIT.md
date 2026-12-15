@@ -55,7 +55,10 @@ Executing checks run local trusted code in a child process with a 30-second defa
 
 Each player pane also has a one-way application-message delay selector (0/100/300/1000 ms). It delays local API requests/responses and WebSocket messages while preserving socket-message order. Sync-state panes have **Drop connection**, which closes the local socket with a non-final code and exercises the existing reconnect/resume path. These controls are local to that player; they are not TCP packet-loss or network emulation. Pending socket deliveries are cancelled on disconnect. The Phase 1 browser acceptance now verifies reconnect, 300 ms delay, refresh and both rebuild outcomes.
 
-### Deferred acceptance
+### Completed acceptance
+
+The local dev-kit acceptance checks below have passed. They cover `sync_state`,
+`async` and `singleplayer`; third-party `sync_tick` remains deferred.
 
 `pnpm test` builds the kit UI, runs unit tests (including the runner smoke test) and both transport suites. The runner test exercises two actual WebSockets, authoritative chess moves, refreshed-player snapshots, rejected rebuild retention, successful reload and port reuse after shutdown. It also exercises async moves and singleplayer score submission without external services.
 
