@@ -1,5 +1,14 @@
+import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+
+function resolveWorkerPath() {
+  for (const rel of ['./simulationWorker.js', '../simulationWorker.js']) {
+    const p = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync(p)) return p;
+  }
+  return fileURLToPath(new URL('./simulationWorker.js', import.meta.url));
+}
 import { validateArtifact } from './validateArtifact.js';
 
 // Author-side execution of LOCAL TRUSTED code. A child process provides a deadline
@@ -29,7 +38,7 @@ export async function simulateGame({ directory, games = 3, maxMoves = 100, seed 
   }
   const input = JSON.stringify({ directory, games, maxMoves, seed, players: count, scenario, validationOnly });
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--max-old-space-size=128', fileURLToPath(new URL('./simulationWorker.js', import.meta.url))], {
+    const child = spawn(process.execPath, ['--max-old-space-size=128', resolveWorkerPath()], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
       // No production credentials/configuration are inherited by local plugin tests.
       env: Object.fromEntries(Object.entries({

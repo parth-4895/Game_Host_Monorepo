@@ -13,10 +13,13 @@ import { attachDbAdapterToPublisher, buildDbBackedRepos, loadDbAdapter } from '.
 import { resolveBindAndPublicHost, resolvePort } from './network/ports.js';
 import { startLayer } from './layers/startLayer.js';
 
-const pkgPanesDir = fileURLToPath(new URL('../ui/panes/', import.meta.url));
-const monoPanesDir = fileURLToPath(new URL('../../../apps/shell/dist-devkit/', import.meta.url));
-const resolveUiDir = () => (existsSync(path.join(pkgPanesDir, 'devkit.html')) ? pkgPanesDir : monoPanesDir);
-const uiDir = resolveUiDir();
+const resolveUiDir = () => {
+  for (const rel of ['../ui/panes/', '../../ui/panes/', '../../../apps/shell/dist-devkit/']) {
+    const dir = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync(path.join(dir, 'devkit.html'))) return dir;
+  }
+  return fileURLToPath(new URL('../ui/panes/', import.meta.url));
+};
 let running=false;
 const listen=(server,port,host='127.0.0.1')=>new Promise((resolve,reject)=>{
   server.once('error',reject);server.listen(port,host,()=>{server.removeListener('error',reject);resolve();});
@@ -129,11 +132,13 @@ export async function startDevKit({
       : null;
     if (clientPort) avoid.add(clientPort);
 
-    logging=await import('../../observability/index.js');logging.initLogging({service:'dev-kit',watch:false});
-    const [{CatalogUtils},{GameLoader},{PluginValidator},{createLocalGameServices},{createDevApiApp},{FAKE_USERS}]=await Promise.all([
-      import('../../../apps/game-server/src/gameCatalogScripts/catalogUtils.js'),
-      import('../../../apps/game-server/src/plugins/GameLoader.js'),import('../../../apps/game-server/src/plugins/PluginValidator.js'),
-      import('./devApi/createLocalGameServices.js'),import('./devApi/createDevApiApp.js'),import('./devApi/fakeUsers.js')]);
+    const runtimeDeps = await import('./panesRuntime.js');
+    logging = { initLogging: runtimeDeps.initLogging };
+    runtimeDeps.initLogging({service:'dev-kit',watch:false});
+    const {
+      CatalogUtils, GameLoader, PluginValidator, createLocalGameServices, createDevApiApp, FAKE_USERS,
+      createGameServer, createWorker, createMemoryBus, MemoryRoomStore, MemoryWsTickets, MemoryReconnectTokens, MemoryGameStateRepo,
+    } = runtimeDeps;
     const delayController = createDelayController({ delayMs });
     const loadedAdapter = typeof dbAdapter === 'string' ? await loadDbAdapter(dbAdapter) : dbAdapter;
     const dbRepos = loadedAdapter ? buildDbBackedRepos(loadedAdapter) : {};
@@ -169,10 +174,6 @@ export async function startDevKit({
       const halt=async()=>{detachDb();try{await gameServer?.stop();}finally{await worker?.stop();}};
       try{
         if(manifest.executionModel==='sync_state'){
-          const [{createGameServer},{createWorker},{createMemoryBus},{MemoryRoomStore},{MemoryWsTickets},{MemoryReconnectTokens},{MemoryGameStateRepo}]=await Promise.all([
-            import('../../../apps/game-server/src/createGameServer.js'),import('../../../apps/game-server/src/workers/createWorker.js'),
-            import('../../../apps/game-server/src/bus/MemoryBus.js'),import('../../data/memory/MemoryRoomStore.js'),import('../../data/memory/MemoryWsTickets.js'),
-            import('../../data/memory/MemoryReconnectTokens.js'),import('../../data/memory/MemoryGameStateRepo.js')]);
           const bus=createMemoryBus({machineId:'devkit',workerId:'worker-0'});
           gameServer=createGameServer(
             {port:wsPort,host:bindHost,machineId:'devkit',publicWsUrl:`ws://${advertisedHost}:${wsPort}`,wsAuthSecret,transportMode:'websocket',watchTransportConfig:false},

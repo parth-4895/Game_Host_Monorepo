@@ -1,46 +1,53 @@
 {
   "name": "@game-portal/dev-kit",
   "version": "1.0.0",
-  "description": "Standalone local developer kit, bundler, validator and simulator for Game Portal games",
+  "description": "Standalone offline and distributed local developer kit and console-game CLI",
   "license": "ISC",
-  "publishConfig": {
-    "access": "public"
-  },
   "type": "module",
-  "main": "./src/index.js",
-  "exports": {
-    ".": "./src/index.js",
-    "./client": "./src/client/GameServerClient.js",
-    "./layers": "./src/layers/startLayer.js",
-    "./wsJwt": "./src/auth/wsJwt.js",
-    "./createDevApiApp": "./src/devApi/createDevApiApp.js",
-    "./startDevKit": "./src/startDevKit.js"
-  },
+  "private": false,
+  "main": "./dist/index.js",
   "bin": {
-    "console-game": "src/cli.js"
+    "console-game": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/GameServerClient.js",
+    "./layers": "./dist/startLayer.js",
+    "./wsJwt": "./dist/wsJwt.js",
+    "./createDevApiApp": "./dist/createDevApiApp.js",
+    "./startDevKit": "./dist/startDevKit.js"
   },
   "files": [
-    "src/cli.js",
-    "src/index.js",
-    "src/startDevKit.js",
-    "src/devApi/",
-    "src/game/",
-    "src/runtime/",
-    "dist-ui/",
+    "dist",
+    "ui",
+    "vendor",
     "README.md"
   ],
   "scripts": {
-    "build:ui": "node ../../apps/shell/node_modules/vite/bin/vite.js build --config ../../apps/shell/vite.devkit.config.js --outDir ../../packages/dev-kit/dist-ui"
+    "build": "node scripts/buildPackage.mjs",
+    "prepack": "node scripts/buildPackage.mjs"
   },
   "dependencies": {
-    "@game-portal/data": "workspace:*",
-    "@game-portal/errors": "workspace:*",
-    "@game-portal/observability": "workspace:*",
+    "dotenv": "^17.4.2",
     "esbuild": "^0.28.2",
     "express": "^4.21.2",
-    "game-plugin-sdk": "workspace:*",
+    "ioredis": "^6.0.0",
+    "pino": "^10.3.1",
+    "pino-pretty": "^13.1.3",
+    "semver": "^7.8.5",
     "vite": "^8.0.12",
     "ws": "^8.21.0",
     "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@game-portal/config": "workspace:*",
+    "@game-portal/data": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
+    "@parthgoyal123/console-sdk-shared": "workspace:*",
+    "game-plugin-sdk": "workspace:*"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

@@ -230,10 +230,10 @@ importers:
         version: link:../../packages/data
       bullmq:
         specifier: ^6.3.9
-        version: 6.3.9(ioredis@6.0.0(supports-color@5.5.0))(pg@8.22.0)
+        version: 6.3.9(ioredis@6.0.0)(pg@8.22.0)
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
       pg:
         specifier: ^8.22.0
         version: 8.22.0
@@ -248,7 +248,7 @@ importers:
         version: link:../../packages/data
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
       pg:
         specifier: ^8.22.0
         version: 8.22.0
@@ -281,7 +281,7 @@ importers:
         version: 5.2.1(supports-color@5.5.0)
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
       nodemon:
         specifier: ^3.1.14
         version: 3.1.14
@@ -324,7 +324,7 @@ importers:
         version: link:../../packages/data
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
 
   apps/flappy-duel:
     dependencies:
@@ -401,7 +401,7 @@ importers:
         version: link:../../packages/data
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
       pg:
         specifier: ^8.22.0
         version: 8.22.0
@@ -643,22 +643,34 @@ importers:
         version: link:../game-plugin-sdk
       ioredis:
         specifier: ^6.0.0
-        version: 6.0.0(supports-color@5.5.0)
+        version: 6.0.0
       pg:
         specifier: ^8.11.0
         version: 8.22.0
 
   packages/dev-kit:
     dependencies:
+      dotenv:
+        specifier: ^17.4.2
+        version: 17.4.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
       express:
         specifier: ^4.21.2
         version: 4.22.3
-      game-plugin-sdk:
-        specifier: ^1.0.0
-        version: 1.0.0
+      ioredis:
+        specifier: ^6.0.0
+        version: 6.0.0
+      pino:
+        specifier: ^10.3.1
+        version: 10.3.1
+      pino-pretty:
+        specifier: ^13.1.3
+        version: 13.1.3
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.5
       vite:
         specifier: ^8.0.12
         version: 8.0.16(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)
@@ -668,6 +680,25 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.6.7
+    devDependencies:
+      '@game-portal/config':
+        specifier: workspace:*
+        version: link:../config
+      '@game-portal/data':
+        specifier: workspace:*
+        version: link:../data
+      '@game-portal/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@game-portal/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@parthgoyal123/console-sdk-shared':
+        specifier: workspace:*
+        version: link:../shared
+      game-plugin-sdk:
+        specifier: workspace:*
+        version: link:../game-plugin-sdk
 
   packages/errors: {}
 
@@ -677,8 +708,8 @@ importers:
         specifier: ^7.8.5
         version: 7.8.5
       zod:
-        specifier: ^4.4.3
-        version: 4.6.7
+        specifier: ^3.23.0
+        version: 3.25.76
 
   packages/observability:
     dependencies:
@@ -1964,9 +1995,6 @@ packages:
 
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
-
-  game-plugin-sdk@1.0.0:
-    resolution: {integrity: sha512-hkeyfd9ch110i5ugAWurwSTuRCJ/sYDH+cGXifUZE63ZEeBo+jOkdurYxUd6JtaWWBpt1kuqRCdrn/gyqxhVFQ==}
 
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
@@ -3800,7 +3828,7 @@ snapshots:
       base64-js: 1.5.1
       ieee754: 1.2.1
 
-  bullmq@6.3.9(ioredis@6.0.0(supports-color@5.5.0))(pg@8.22.0):
+  bullmq@6.3.9(ioredis@6.0.0)(pg@8.22.0):
     dependencies:
       cron-parser: 5.10.1
       msgpackr: 2.1.0
@@ -3808,7 +3836,7 @@ snapshots:
       semver: 7.8.5
       tslib: 2.8.1
     optionalDependencies:
-      ioredis: 6.0.0(supports-color@5.5.0)
+      ioredis: 6.0.0
       pg: 8.22.0
 
   bytes@3.1.2: {}
@@ -4279,11 +4307,6 @@ snapshots:
 
   function-bind@1.1.2: {}
 
-  game-plugin-sdk@1.0.0:
-    dependencies:
-      semver: 7.8.5
-      zod: 3.25.76
-
   gensync@1.0.0-beta.2: {}
 
   get-intrinsic@1.3.0:
@@ -4377,7 +4400,7 @@ snapshots:
 
   ini@1.3.8: {}
 
-  ioredis@6.0.0(supports-color@5.5.0):
+  ioredis@6.0.0:
     dependencies:
       '@ioredis/commands': 2.0.0
       cluster-key-slot: 1.1.1

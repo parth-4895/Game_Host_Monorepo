@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 
-const DEFAULT_UI_DIR = fileURLToPath(new URL("../../ui", import.meta.url));
+const resolveDefaultUiDir = () => {
+  for (const rel of ["../ui", "../../ui"]) {
+    const dir = fileURLToPath(new URL(rel, import.meta.url));
+    if (fs.existsSync(path.join(dir, "dashboard.html"))) return dir;
+  }
+  return fileURLToPath(new URL("../../ui", import.meta.url));
+};
+const DEFAULT_UI_DIR = resolveDefaultUiDir();
 
 /**
  * Create static + SSE + settings middleware for the zero-load plain HTML/CSS/JS Settings Dashboard.

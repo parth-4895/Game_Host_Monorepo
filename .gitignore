@@ -75,3 +75,6 @@ apps/game-server/src/generated/
 .artifacts/
 apps/shell/dist-devkit/
 packages/dev-kit/dist-ui/
+packages/dev-kit/vendor/
+packages/dev-kit/ui/panes/
+packages/dev-kit/*.tgz

@@ -4,10 +4,13 @@ import { MemoryRoomStore } from "@game-portal/data/memory/MemoryRoomStore.js";
 import { MemoryWsTickets } from "@game-portal/data/memory/MemoryWsTickets.js";
 import { MemoryReconnectTokens } from "@game-portal/data/memory/MemoryReconnectTokens.js";
 import { createGameServer } from "../../../../apps/game-server/src/createGameServer.js";
+import { createMemoryBus } from "../../../../apps/game-server/src/bus/MemoryBus.js";
 import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 import { createCatalogFromManifest, readManifestInput } from "./manifestCatalog.js";
 import { createInternalBridgeHandler } from "./internalBridge.js";
 import { createDelayController } from "../middleware/delayControl.js";
+import { MemoryCommandStream } from "../stores/MemoryCommandStream.js";
+import { ObservableStreamPublisher } from "../stores/ObservableStreamPublisher.js";
 
 /**
  * Start an independent Game-Server Main layer (WebSocket gateway + RoomManager + Reconnection + Bus).
@@ -64,15 +67,22 @@ export async function startGameServerLayer({
   const resolvedRoomStore = store === "memory" ? (roomStore ?? new MemoryRoomStore()) : undefined;
   const resolvedWsTickets = store === "memory" ? (wsTickets ?? new MemoryWsTickets()) : undefined;
   const resolvedReconnectTokens = store === "memory" ? (reconnectTokens ?? new MemoryReconnectTokens()) : undefined;
+  const resolvedPublisher = store === "memory" ? (publisher ?? new ObservableStreamPublisher()) : publisher;
+  const resolvedBusPair = store === "memory"
+    ? (bus ? { main: bus, worker: null } : createMemoryBus({ machineId: resolvedMachineId, workerId: "worker-0" }))
+    : null;
+  const resolvedCommandStream = store === "memory"
+    ? (commandStream ?? (enableBridge ? new MemoryCommandStream({ roomStore: resolvedRoomStore }) : null))
+    : commandStream;
 
-  if (store === "memory" && commandStream && resolvedRoomStore) {
-    commandStream.setRoomStore?.(resolvedRoomStore);
+  if (store === "memory" && resolvedCommandStream && resolvedRoomStore) {
+    resolvedCommandStream.setRoomStore?.(resolvedRoomStore);
   }
 
-  const onHttpRequest = enableBridge && commandStream
+  const onHttpRequest = enableBridge && resolvedCommandStream
     ? createInternalBridgeHandler({
         getGameServer: () => gameServer,
-        commandStream,
+        commandStream: resolvedCommandStream,
         wsAuthSecret,
         bridgeToken,
       })
@@ -87,11 +97,11 @@ export async function startGameServerLayer({
         ...(onHttpRequest ? { onHttpRequest } : {}),
       }
     : {
-        bus,
+        bus: resolvedBusPair.main,
         roomStore: resolvedRoomStore,
         wsTickets: resolvedWsTickets,
         reconnectTokens: resolvedReconnectTokens,
-        publisher,
+        publisher: resolvedPublisher,
         catalogUtils: resolvedCatalog,
         wrapSocket: (ws) => delay.wrapSocket(ws),
         ...(onHttpRequest ? { onHttpRequest } : {}),
@@ -112,8 +122,8 @@ export async function startGameServerLayer({
   );
 
   await gameServer.start();
-  if (store === "memory" && commandStream) {
-    commandStream.registerMachine(resolvedMachineId, gameServer.commands);
+  if (store === "memory" && resolvedCommandStream) {
+    resolvedCommandStream.registerMachine(resolvedMachineId, gameServer.commands);
   }
 
   return {
@@ -126,6 +136,9 @@ export async function startGameServerLayer({
     bridgeUrl: enableBridge ? `http://${advertisedHost}:${gameServer.port}` : null,
     delayController: delay,
     gameServer,
+    workerBus: resolvedBusPair?.worker ?? null,
+    publisher: resolvedPublisher ?? null,
+    commandStream: resolvedCommandStream ?? null,
     stop: () => gameServer.stop(),
   };
 }

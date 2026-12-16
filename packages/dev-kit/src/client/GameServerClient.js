@@ -223,7 +223,7 @@ export function createGameServerClient({
     },
 
     async onEvent(stream, handler, { group = `devkit-client-${crypto.randomUUID().slice(0, 8)}`, startId = "$" } = {}) {
-      if (resolvedMode === "memory") {
+      if (resolvedMode === "memory" || resolvedPublisher) {
         if (typeof resolvedPublisher?.subscribe !== "function") {
           throw new Error("Memory event subscription requires ObservableStreamPublisher");
         }
