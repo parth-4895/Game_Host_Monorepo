@@ -1,0 +1,89 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --border: #334155;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --win: #22c55e;
+  --err: #f87171;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 16px;
+}
+.ttt-app { width: 100%; max-width: 420px; display: grid; gap: 14px; }
+.ttt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ttt-head h1 { margin: 0; font-size: 1.15rem; }
+.muted { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
+.pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.actions { display: grid; gap: 10px; }
+.join-form { display: flex; gap: 8px; }
+input {
+  flex: 1;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+}
+button {
+  cursor: pointer;
+  background: #334155;
+  color: var(--text);
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-weight: 600;
+}
+button.primary { background: #0284c7; border-color: #38bdf8; }
+button.ghost { background: transparent; }
+button:disabled { opacity: 0.45; cursor: default; }
+.room-bar, .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.status { margin: 0; font-weight: 600; font-size: 0.95rem; min-height: 1.4em; }
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-width: 270px;
+}
+.cell {
+  aspect-ratio: 1;
+  font-size: 1.9rem;
+  font-weight: 800;
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+.cell.win { border-color: var(--win); color: var(--win); }
+.cell.mark-X { color: #38bdf8; }
+.cell.mark-O { color: #fb923c; }
+.err { color: var(--err); font-size: 0.85rem; margin: 0; min-height: 1.2em; }

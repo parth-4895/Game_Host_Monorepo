@@ -1,0 +1,29 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: devkit-ttt-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: devkit-ttt-postgres
+    environment:
+      POSTGRES_USER: gamehost
+      POSTGRES_PASSWORD: gamehost_dev_password
+      POSTGRES_DB: gamehost_ttt
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/postgres-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gamehost -d gamehost_ttt"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

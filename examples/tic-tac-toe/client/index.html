@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tic Tac Toe</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <main class="ttt-app">
+    <header class="ttt-head">
+      <div>
+        <h1>Tic-Tac-Toe</h1>
+        <p class="muted" id="transportHint">Waiting for Dev-Kit host…</p>
+      </div>
+      <span class="pill" id="markBadge">—</span>
+    </header>
+
+    <section id="screen-boot" class="card">
+      <h2 id="bootTitle">Connecting…</h2>
+      <p id="bootText" class="muted">Waiting for the host shell handshake.</p>
+    </section>
+
+    <section id="screen-lobby" class="card" hidden>
+      <div class="row">
+        <span class="muted">Player: <strong id="meName">—</strong></span>
+      </div>
+      <div class="actions">
+        <button id="createRoom" class="primary" type="button">Create room</button>
+        <form id="joinForm" class="join-form">
+          <input name="code" placeholder="ROOM CODE" maxlength="8" autocomplete="off" required />
+          <button type="submit">Join</button>
+        </form>
+      </div>
+      <p id="lobbyError" class="err"></p>
+    </section>
+
+    <section id="screen-game" class="card" hidden>
+      <div class="room-bar">
+        <span>Room <strong id="roomCode">—</strong></span>
+        <span id="playersText" class="muted">1/2 players</span>
+        <button id="startMatch" class="primary" type="button" hidden>Start match</button>
+      </div>
+
+      <p id="statusText" class="status">Waiting for match start…</p>
+
+      <div id="board" class="board" role="grid" aria-label="Tic Tac Toe Board">
+        <button type="button" class="cell" data-cell="0"></button>
+        <button type="button" class="cell" data-cell="1"></button>
+        <button type="button" class="cell" data-cell="2"></button>
+        <button type="button" class="cell" data-cell="3"></button>
+        <button type="button" class="cell" data-cell="4"></button>
+        <button type="button" class="cell" data-cell="5"></button>
+        <button type="button" class="cell" data-cell="6"></button>
+        <button type="button" class="cell" data-cell="7"></button>
+        <button type="button" class="cell" data-cell="8"></button>
+      </div>
+
+      <div class="row between">
+        <button id="resignBtn" type="button" hidden>Resign</button>
+        <button id="leaveBtn" class="ghost" type="button">Leave room</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
