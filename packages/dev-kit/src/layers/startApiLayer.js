@@ -3,6 +3,8 @@ import { AppError, Errors } from "@game-portal/errors";
 import { createGameServerClient } from "../client/GameServerClient.js";
 import { createDevApiApp } from "../devApi/createDevApiApp.js";
 import { createLocalGameServices } from "../devApi/createLocalGameServices.js";
+import { createDelayController } from "../middleware/delayControl.js";
+import { attachDbAdapterToPublisher, buildDbBackedRepos, loadDbAdapter } from "../stores/dbAdapter.js";
 import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 import { createCatalogFromManifest, readManifestInput } from "./manifestCatalog.js";
 
@@ -19,6 +21,9 @@ export async function startApiLayer({
   bridgeUrl = null,
   bridgeToken = null,
   wsAuthSecret = null,
+  delayMs = 0,
+  delayController = null,
+  dbAdapter = null,
   commandStream = null,
   roomStore = null,
   wsTickets = null,
@@ -32,6 +37,7 @@ export async function startApiLayer({
   extraOrigins = [],
   allowOrigin = null,
   extraConfig = {},
+  preHandler = null,
 } = {}) {
   process.env.CONFIG_ENV_FILE ??= "none";
   if (!["memory", "redis", "http"].includes(store)) {
@@ -53,12 +59,15 @@ export async function startApiLayer({
     resolvedCatalog = createCatalogFromManifest(manifest);
   }
 
+  const loadedAdapter = typeof dbAdapter === "string" ? await loadDbAdapter(dbAdapter) : dbAdapter;
+  const dbRepos = loadedAdapter ? buildDbBackedRepos(loadedAdapter) : {};
+
   const clientMode = store === "redis" ? "redis" : store === "http" ? "http" : "memory";
   const gameServerClient = createGameServerClient({
     mode: clientMode,
     wsAuthSecret,
     commandStream,
-    roomStore,
+    roomStore: dbRepos.roomStore ?? roomStore,
     wsTickets,
     streamPublisher: publisher,
     bridgeUrl,
@@ -66,6 +75,16 @@ export async function startApiLayer({
     redisUrl,
   });
   await gameServerClient.start();
+
+  const detachDbEvents = loadedAdapter?.onEvent
+    ? attachDbAdapterToPublisher(gameServerClient.publisher ?? publisher, loadedAdapter)
+    : () => {};
+  const detachRedisEvents = [];
+  if (loadedAdapter?.onEvent && clientMode === "redis") {
+    for (const stream of ["game.finished", "match.completed", "score.submitted", "session.events"]) {
+      detachRedisEvents.push(await gameServerClient.onEvent(stream, (ev, id) => loadedAdapter.onEvent(stream, ev, { id })));
+    }
+  }
 
   const gameCommands = {
     send: async (cmd) => {
@@ -86,7 +105,19 @@ export async function startApiLayer({
     gamesDir: null,
     publisher: gameServerClient.publisher ?? publisher,
     gameCommands,
+    asyncGameRepo: dbRepos.asyncGameRepo,
+    scoreSubmissionRepo: dbRepos.scoreSubmissionRepo,
+    leaderboardRepo: dbRepos.leaderboardRepo,
   });
+
+  const delay = delayController ?? createDelayController({ delayMs });
+  const combinedMiddleware = (req, res, next) => {
+    delay.httpMiddleware()(req, res, (err) => {
+      if (err) return next(err);
+      if (typeof requestMiddleware === "function") return requestMiddleware(req, res, next);
+      next();
+    });
+  };
 
   const { bindHost, advertisedHost } = resolveBindAndPublicHost({ bind, lan });
   const resolvedPort = await resolvePort(port, { host: bindHost, auto: autoPort, avoid: avoidPorts });
@@ -99,15 +130,19 @@ export async function startApiLayer({
     paneCount: 8,
     extraOrigins,
     allowOrigin,
-    requestMiddleware,
+    requestMiddleware: combinedMiddleware,
     extraConfig: {
       ...(manifest ? { gameId: manifest.gameId, displayName: manifest.displayName, version: manifest.version, executionModel: manifest.executionModel } : {}),
       store,
+      ...(loadedAdapter?.path ? { dbAdapter: loadedAdapter.path } : {}),
       ...extraConfig,
     },
   });
 
-  const server = http.createServer(app);
+  const server = http.createServer((req, res) => {
+    if (typeof preHandler === "function" && preHandler(req, res) === true) return;
+    return app(req, res);
+  });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(resolvedPort, bindHost, () => {
@@ -122,11 +157,15 @@ export async function startApiLayer({
     host: bindHost,
     port: resolvedPort,
     apiUrl: `http://${advertisedHost}:${resolvedPort}`,
+    delayController: delay,
+    dbAdapter: loadedAdapter,
     app,
     server,
     gameServerClient,
     localServices,
     async stop() {
+      detachDbEvents();
+      for (const fn of detachRedisEvents) await fn?.().catch(() => {});
       await new Promise((resolve) => {
         server.close(resolve);
         server.closeAllConnections?.();

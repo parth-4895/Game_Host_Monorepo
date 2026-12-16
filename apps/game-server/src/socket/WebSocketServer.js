@@ -11,6 +11,7 @@ export class WssServer {
     this.wss = new WebSocketServer({ noServer: true });
     this.upgradeHandler = new UpgradeHandler(this.wss, redisWsTokenVerifer, reconnectTokenRepo, options);
     this.connectionManager = connectionManager;
+    this.wrapSocket = options.wrapSocket ?? null;
 
     this.initialize();
   }
@@ -24,9 +25,10 @@ export class WssServer {
     });
 
     this.wss.on("connection", (ws) => {
-      this.connectionManager.handleConnection(ws).catch((err) => {
-        log.fail(err, "connection handling failed", { userId: ws.userId, roomId: ws.roomId });
-        ws.terminate();
+      const target = this.wrapSocket ? this.wrapSocket(ws) : ws;
+      this.connectionManager.handleConnection(target).catch((err) => {
+        log.fail(err, "connection handling failed", { userId: target.userId, roomId: target.roomId });
+        target.terminate();
       });
     });
   }

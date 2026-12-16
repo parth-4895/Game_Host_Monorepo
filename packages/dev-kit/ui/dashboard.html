@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Game Host Dev-Kit Settings</title>
+  <link rel="stylesheet" href="/dashboard.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <h1 id="gameTitle">Console Game Dev-Kit</h1>
+        <p id="gameMeta" class="muted">Loading configuration…</p>
+      </div>
+      <span id="statusPill" class="pill">connecting</span>
+    </header>
+
+    <pre id="errorBanner" class="alert" role="alert" hidden></pre>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Endpoints &amp; Topology</h2>
+        <dl class="kv" id="endpointsList"></dl>
+        <div id="panesWrap" class="panes-links" hidden></div>
+      </article>
+
+      <article class="card">
+        <h2>Runtime Settings</h2>
+        <form id="settingsForm" class="form">
+          <label class="field">
+            <span>Global Static Delay (ms)</span>
+            <input id="delayInput" type="number" min="0" max="30000" step="10" value="0" />
+          </label>
+          <div class="presets" id="delayPresets">
+            <button type="button" data-ms="0">0 ms</button>
+            <button type="button" data-ms="50">50 ms</button>
+            <button type="button" data-ms="100">100 ms</button>
+            <button type="button" data-ms="300">300 ms</button>
+            <button type="button" data-ms="1000">1000 ms</button>
+          </div>
+          <div class="row">
+            <button type="submit" class="primary">Apply Delay</button>
+            <span id="saveMsg" class="muted" role="status"></span>
+          </div>
+        </form>
+        <p class="hint">
+          Applied strictly at the HTTP/WS edge in FIFO order (`0 ms` adds zero overhead).
+        </p>
+      </article>
+
+      <article class="card">
+        <h2>Transport &amp; Auth Contract</h2>
+        <dl class="kv" id="runtimeInfo"></dl>
+      </article>
+
+      <article class="card">
+        <h2>On-Demand Health</h2>
+        <p class="hint">No background polling runs; health is fetched only when clicked.</p>
+        <div class="row">
+          <button type="button" id="healthBtn">Check Health</button>
+        </div>
+        <pre id="healthOut" class="code" hidden></pre>
+      </article>
+    </section>
+  </main>
+  <script src="/dashboard.js" defer></script>
+</body>
+</html>

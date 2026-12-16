@@ -7,6 +7,7 @@ import { createGameServer } from "../../../../apps/game-server/src/createGameSer
 import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 import { createCatalogFromManifest, readManifestInput } from "./manifestCatalog.js";
 import { createInternalBridgeHandler } from "./internalBridge.js";
+import { createDelayController } from "../middleware/delayControl.js";
 
 /**
  * Start an independent Game-Server Main layer (WebSocket gateway + RoomManager + Reconnection + Bus).
@@ -26,6 +27,8 @@ export async function startGameServerLayer({
   publicWsUrl = null,
   machineId = null,
   wsAuthSecret = null,
+  delayMs = 0,
+  delayController = null,
   bus = null,
   roomStore = null,
   wsTickets = null,
@@ -75,9 +78,11 @@ export async function startGameServerLayer({
       })
     : undefined;
 
+  const delay = delayController ?? createDelayController({ delayMs });
   const deps = store === "redis"
     ? {
         catalogUtils: resolvedCatalog,
+        wrapSocket: (ws) => delay.wrapSocket(ws),
         ...(publisher ? { publisher } : {}),
         ...(onHttpRequest ? { onHttpRequest } : {}),
       }
@@ -88,6 +93,7 @@ export async function startGameServerLayer({
         reconnectTokens: resolvedReconnectTokens,
         publisher,
         catalogUtils: resolvedCatalog,
+        wrapSocket: (ws) => delay.wrapSocket(ws),
         ...(onHttpRequest ? { onHttpRequest } : {}),
       };
 
@@ -118,6 +124,7 @@ export async function startGameServerLayer({
     port: gameServer.port,
     wsUrl: gameServer.wsUrl,
     bridgeUrl: enableBridge ? `http://${advertisedHost}:${gameServer.port}` : null,
+    delayController: delay,
     gameServer,
     stop: () => gameServer.stop(),
   };

@@ -56,7 +56,7 @@ export function createGameServer(config = {}, deps = {}) {
     serverDeps.wsTokenVerifier,
     serverDeps.connectionManager,
     serverDeps.reconnectTokenRepo,
-    { wsAuthSecret: serverDeps.wsAuthSecret },
+    { wsAuthSecret: serverDeps.wsAuthSecret, wrapSocket: deps.wrapSocket ?? null },
   );
 
   async function start() {
