@@ -143,7 +143,8 @@ export function bootstrap(config, deps = {}) {
       })
     : null;
 
-  const wsTokenVerifier = deps.wsTickets ?? new RedisWsTokenVerifierRepo(redis);
+  const wsAuthSecret = config.wsAuthSecret ?? config.WS_AUTH_SECRET ?? null;
+  const wsTokenVerifier = deps.wsTickets ?? (hasRedis ? new RedisWsTokenVerifierRepo(redis) : null);
 
   async function start() {
     resultReceiver.register();
@@ -188,5 +189,6 @@ export function bootstrap(config, deps = {}) {
     wsTokenVerifier,
     roomCommandHandler,
     commandExecutor,
+    wsAuthSecret,
   };
 }

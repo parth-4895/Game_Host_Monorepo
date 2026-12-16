@@ -2,6 +2,10 @@
 export { createDevApiApp } from "./devApi/createDevApiApp.js";
 export { FAKE_USERS, findFakeUser } from "./devApi/fakeUsers.js";
 export { createLocalGameServices } from "./devApi/createLocalGameServices.js";
+export { createGameServerClient } from "./client/GameServerClient.js";
+export { signWsJoinToken, verifyWsJoinToken } from "./auth/wsJwt.js";
+export { MemoryCommandStream } from "./stores/MemoryCommandStream.js";
+export { ObservableStreamPublisher } from "./stores/ObservableStreamPublisher.js";
 export { startDevKit } from "./startDevKit.js";
 export { buildGame } from "./game/buildGame.js";
 export { validateArtifact } from "./game/validateArtifact.js";

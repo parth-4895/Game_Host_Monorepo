@@ -6,10 +6,10 @@ const log = getLogger("connection");
 
 // makes and initialises the ws server, every ws related object is linked here
 export class WssServer {
-  constructor(httpServer, redisWsTokenVerifer, connectionManager, reconnectTokenRepo) {
+  constructor(httpServer, redisWsTokenVerifer, connectionManager, reconnectTokenRepo, options = {}) {
     this.httpServer = httpServer;
     this.wss = new WebSocketServer({ noServer: true });
-    this.upgradeHandler = new UpgradeHandler(this.wss, redisWsTokenVerifer, reconnectTokenRepo);
+    this.upgradeHandler = new UpgradeHandler(this.wss, redisWsTokenVerifer, reconnectTokenRepo, options);
     this.connectionManager = connectionManager;
 
     this.initialize();

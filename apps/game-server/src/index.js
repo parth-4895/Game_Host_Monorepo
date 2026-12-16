@@ -19,6 +19,7 @@ const server = createGameServer({
   releaseClient,
   machineId: MACHINE_ID,
   publicWsUrl: PUBLIC_WS_URL,
+  wsAuthSecret: process.env.WS_AUTH_SECRET,
   REDIS_URL: env.REDIS_URL,
   BUS_REDIS_URL: env.BUS_REDIS_URL ?? env.REDIS_URL,
 });

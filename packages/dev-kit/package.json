@@ -1,5 +1,5 @@
 {
-  "name": "@parthgoyal123/dev-kit",
+  "name": "@game-portal/dev-kit",
   "version": "1.0.0",
   "description": "Standalone local developer kit, bundler, validator and simulator for Game Portal games",
   "license": "ISC",
@@ -10,6 +10,8 @@
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
+    "./client": "./src/client/GameServerClient.js",
+    "./wsJwt": "./src/auth/wsJwt.js",
     "./createDevApiApp": "./src/devApi/createDevApiApp.js",
     "./startDevKit": "./src/startDevKit.js"
   },
@@ -30,9 +32,12 @@
     "build:ui": "node ../../apps/shell/node_modules/vite/bin/vite.js build --config ../../apps/shell/vite.devkit.config.js --outDir ../../packages/dev-kit/dist-ui"
   },
   "dependencies": {
+    "@game-portal/data": "workspace:*",
+    "@game-portal/errors": "workspace:*",
+    "@game-portal/observability": "workspace:*",
     "esbuild": "^0.28.2",
     "express": "^4.21.2",
-    "game-plugin-sdk": "^1.0.0",
+    "game-plugin-sdk": "workspace:*",
     "vite": "^8.0.12",
     "ws": "^8.21.0",
     "zod": "^4.4.3"
