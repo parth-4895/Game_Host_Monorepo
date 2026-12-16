@@ -1,4 +1,4 @@
-export { initLogging } from "@game-portal/observability";
+export { initLogging, stopLogging } from "@game-portal/observability";
 export { CatalogUtils } from "../../../apps/game-server/src/gameCatalogScripts/catalogUtils.js";
 export { GameLoader } from "../../../apps/game-server/src/plugins/GameLoader.js";
 export { PluginValidator } from "../../../apps/game-server/src/plugins/PluginValidator.js";

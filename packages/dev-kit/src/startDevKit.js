@@ -103,14 +103,17 @@ export async function startDevKit({
     if(stopping)return;stopping=true;clearTimeout(timer);
     for(const watcher of watchers)watcher.close();
     if(reloadPromise)await reloadPromise.catch(()=>{});
-    dashboard?.closeStreams();
-    for(const res of streams)res.end();streams.clear();
-    await Promise.all(servers.map(close));
-    await current?.stop();logging?.stopLogging();
-    // Exact directory returned by mkdtemp, never a source/output path supplied by the caller.
-    await fs.rm(tempRoot,{recursive:true,force:true});
-    for(const [key,value]of saved){if(value===undefined)delete process.env[key];else process.env[key]=value;}
-    running=false;
+    try {
+      dashboard?.closeStreams();
+      for(const res of streams)res.end();streams.clear();
+      await Promise.all(servers.map(close));
+      await current?.stop();logging?.stopLogging?.();
+      // Exact directory returned by mkdtemp, never a source/output path supplied by the caller.
+      await fs.rm(tempRoot,{recursive:true,force:true});
+      for(const [key,value]of saved){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    } finally {
+      running=false;
+    }
   }
   try {
     const { bindHost, advertisedHost } = resolveBindAndPublicHost({ bind, lan });
@@ -133,7 +136,7 @@ export async function startDevKit({
     if (clientPort) avoid.add(clientPort);
 
     const runtimeDeps = await import('./panesRuntime.js');
-    logging = { initLogging: runtimeDeps.initLogging };
+    logging = { initLogging: runtimeDeps.initLogging, stopLogging: runtimeDeps.stopLogging };
     runtimeDeps.initLogging({service:'dev-kit',watch:false});
     const {
       CatalogUtils, GameLoader, PluginValidator, createLocalGameServices, createDevApiApp, FAKE_USERS,
