@@ -44,6 +44,9 @@ export function createGameServer(config = {}, deps = {}) {
       );
       return;
     }
+    if (typeof deps.onHttpRequest === "function" && deps.onHttpRequest(req, res) === true) {
+      return;
+    }
     res.writeHead(404);
     res.end();
   });
@@ -63,12 +66,19 @@ export function createGameServer(config = {}, deps = {}) {
       httpServer.listen(port, host, () => {
         const addr = httpServer.address();
         actualPort = typeof addr === "object" && addr ? addr.port : port;
-        const resolvedWsUrl = `ws://${host === "0.0.0.0" ? "localhost" : host}:${actualPort}`;
-        if (serverDeps.roomManager && (port === 0 || !config.publicWsUrl)) {
+        let resolvedWsUrl = `ws://${host === "0.0.0.0" ? "localhost" : host}:${actualPort}`;
+        if (config.publicWsUrl) {
+          const parsed = new URL(config.publicWsUrl);
+          if (port === 0 || parsed.port === "0" || !parsed.port) {
+            parsed.port = String(actualPort);
+          }
+          resolvedWsUrl = parsed.toString().replace(/\/$/, "");
+        }
+        if (serverDeps.roomManager) {
           serverDeps.roomManager.wsUrl = resolvedWsUrl;
         }
         log.info({ port: actualPort, host, machineId, publicWsUrl: resolvedWsUrl }, "ws server listening");
-        resolve({ port: actualPort });
+        resolve({ port: actualPort, wsUrl: resolvedWsUrl });
       });
     });
   }
@@ -95,6 +105,9 @@ export function createGameServer(config = {}, deps = {}) {
     stop,
     get port() {
       return actualPort ?? port;
+    },
+    get wsUrl() {
+      return serverDeps.roomManager?.wsUrl ?? publicWsUrl;
     },
     health,
     commands: serverDeps.commandExecutor,

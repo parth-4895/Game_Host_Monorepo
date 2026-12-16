@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.js",
     "./client": "./src/client/GameServerClient.js",
+    "./layers": "./src/layers/startLayer.js",
     "./wsJwt": "./src/auth/wsJwt.js",
     "./createDevApiApp": "./src/devApi/createDevApiApp.js",
     "./startDevKit": "./src/startDevKit.js"

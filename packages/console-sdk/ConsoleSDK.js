@@ -194,7 +194,9 @@ export class ConsoleSDK {
       }
     }
 
-    const nonce = crypto.randomUUID();
+    const nonce = typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : [...crypto.getRandomValues(new Uint8Array(16))].map((b, i) => (i === 6 ? (b & 0x0f) | 0x40 : i === 8 ? (b & 0x3f) | 0x80 : b).toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
     // Fixed undefined timeout variable
     const timeoutMs = CommandTimeout[cmd] ?? 8000; 
 

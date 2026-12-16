@@ -18,29 +18,35 @@
 
 import crypto from "node:crypto";
 import express from "express";
-import { DevKitError, ErrorDefs, isStructuredError, statusOf } from "../runtime/errors.js";
-import { validateRoomJoin } from "../runtime/localSyncServer.js";
-import { createLocalAsyncGamesRouter, createLocalSingleplayerRouter } from "../runtime/localAsyncAndSingleplayer.js";
+import { AppError, Errors, isAppError, statusOf } from "@game-portal/errors";
+import { validateRoomJoin } from "@game-portal/data/rooms/validateRoomJoin.js";
+import { signWsJoinToken } from "../auth/wsJwt.js";
 import { FAKE_USERS, findFakeUser } from "./fakeUsers.js";
+import { createSingleplayerRouter } from "../../../../apps/api/src/routes/singleplayer.js";
+import { createAsyncGamesRouter } from "../../../../apps/api/src/routes/async-games.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 function errorResponse(res, error) {
-  if (isStructuredError(error)) {
-    return res.status(error.status).json(typeof error.toClient === "function" ? error.toClient() : { code: error.code });
+  if (isAppError(error)) {
+    return res.status(error.status).json(error.toClient());
   }
-  const internal = new DevKitError(ErrorDefs.INTERNAL_ERROR, { original: error?.message }, error);
+  const internal = new AppError(Errors.INTERNAL_ERROR, { original: error?.message }, error);
   return res.status(500).json(internal.toClient());
 }
 
 function unsupported(res) {
-  return res.status(ErrorDefs.DEVKIT_UNSUPPORTED.status).json({ code: ErrorDefs.DEVKIT_UNSUPPORTED.code });
+  return res.status(Errors.DEVKIT_UNSUPPORTED.status).json({ code: Errors.DEVKIT_UNSUPPORTED.code });
 }
 
-/** Issue a ws ticket via the memory ticket store (same helper as production). */
-async function issueWsTicket(wsTicketStore, userId, roomId, wsUrl) {
+/** Issue a ws join URL via JWT (when wsAuthSecret is set) or memory ticket store. */
+async function issueWsJoinUrl({ wsTicketStore, wsAuthSecret, userId, roomId, wsUrl }) {
+  if (wsAuthSecret) {
+    const token = signWsJoinToken({ secret: wsAuthSecret, userId, roomId });
+    return `${wsUrl}/ws?token=${token}`;
+  }
   const token = crypto.randomBytes(32).toString("hex");
   await wsTicketStore.saveToken(userId, roomId, token);
   return `${wsUrl}/ws?token=${token}`;
@@ -84,14 +90,15 @@ function buildAllowedOrigins(basePort, count) {
   return origins;
 }
 
-function corsHeaders(allowedOrigins, req, res) {
+function corsHeaders(allowedOrigins, allowOrigin, req, res) {
   const origin = req.headers.origin;
-  if (origin && allowedOrigins.has(origin)) {
+  const ok = origin && (allowedOrigins.has(origin) || (typeof allowOrigin === "function" && allowOrigin(origin)));
+  if (ok) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "content-type,x-session,x-user");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "content-type,x-session,x-user,idempotency-key");
   }
 }
 
@@ -127,9 +134,21 @@ function authMiddleware(sessionStore) {
  * @param {number} [opts.paneCount=8]    – number of pane ports (allowed CORS origins)
  * @param {object} [opts.extraConfig={}] – merged into /__dev/config.json
  */
-export function createDevApiApp({ gameServer, localServices = null, basePort = 5000, paneCount = 8, extraConfig = {} }) {
+export function createDevApiApp({
+  gameServer = null,
+  gameServerClient = null,
+  wsAuthSecret = null,
+  localServices = null,
+  basePort = 5000,
+  paneCount = 8,
+  extraOrigins = [],
+  allowOrigin = null,
+  extraConfig = {},
+  requestMiddleware = null,
+} = {}) {
   const sessionStore = createSessionStore();
   const allowedOrigins = buildAllowedOrigins(basePort, paneCount);
+  for (const origin of extraOrigins) allowedOrigins.add(origin);
 
   const app = express();
   app.use(express.json());
@@ -137,10 +156,14 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
 
   // CORS for all routes
   app.use((req, res, next) => {
-    corsHeaders(allowedOrigins, req, res);
+    corsHeaders(allowedOrigins, allowOrigin, req, res);
     if (req.method === "OPTIONS") return res.status(204).end();
     next();
   });
+
+  if (typeof requestMiddleware === "function") {
+    app.use(requestMiddleware);
+  }
 
   // ── /host/* ──────────────────────────────────────────────────────────────
 
@@ -181,11 +204,12 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   // ── /api/* (protected by x-session) ──────────────────────────────────────
 
   const auth = authMiddleware(sessionStore);
-  if (!gameServer) app.use("/api/rooms", auth, (_req, res) => unsupported(res));
+  const hasRoomBackend = Boolean(gameServer || gameServerClient);
+  if (!hasRoomBackend) app.use("/api/rooms", auth, (_req, res) => unsupported(res));
 
   if (localServices) {
-    app.use("/api/singleplayer", createLocalSingleplayerRouter({ sessionManager: localServices.sessionManager, authMiddleware: auth }));
-    app.use("/api/async-games", createLocalAsyncGamesRouter({ asyncGameService: localServices.asyncGameService, authMiddleware: auth }));
+    app.use("/api/singleplayer", createSingleplayerRouter({ sessionManager: localServices.sessionManager, authMiddleware: auth }));
+    app.use("/api/async-games", createAsyncGamesRouter({ asyncGameService: localServices.asyncGameService, redis: localServices.redis, authMiddleware: auth }));
   }
 
   // GET /api/users/getUser → minimal profile stub
@@ -234,7 +258,17 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
       const { userId } = req.user;
       const { gameId, settings } = req.body ?? {};
       if (typeof gameId !== "string" || !gameId) {
-        throw new DevKitError(ErrorDefs.COMMAND_BAD_REQUEST, { field: "gameId" });
+        throw new AppError(Errors.COMMAND_BAD_REQUEST, { field: "gameId" });
+      }
+
+      if (gameServerClient) {
+        const room = await gameServerClient.createRoom({
+          gameId,
+          userId,
+          settings,
+          requestId: req.get("Idempotency-Key"),
+        });
+        return res.status(201).json(room);
       }
 
       const result = await gameServer.commands.execute({
@@ -245,7 +279,13 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
 
       if (result.ok) {
         const { roomId, wsUrl } = result.data;
-        const wsAuthUrl = await issueWsTicket(gameServer.wsTickets, userId, roomId, wsUrl);
+        const wsAuthUrl = await issueWsJoinUrl({
+          wsTicketStore: gameServer.wsTickets,
+          wsAuthSecret,
+          userId,
+          roomId,
+          wsUrl,
+        });
         // Golden shape (confirmed from RoomCommandHandler.#createRoom):
         // { roomId, gameId, gameVersion, maxPlayer, minPlayer, machineId, wsUrl, wsAuthUrl }
         return res.status(201).json({ ...result.data, wsAuthUrl });
@@ -265,11 +305,21 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   app.post("/api/rooms/:roomId/ticket", auth, async (req, res) => {
     try {
       const { userId } = req.user;
+      if (gameServerClient) {
+        const join = await gameServerClient.mintJoinUrl({ roomId: req.params.roomId, userId });
+        return res.status(200).json({ roomId: join.roomId, wsAuthUrl: join.wsAuthUrl });
+      }
       // Throws ROOM_NOT_FOUND if room doesn't exist (mirrors production)
       const room = await gameServer.roomStore.getRoom(req.params.roomId);
       // Shared validation — throws E2004 / E2002 / E2003 as appropriate
       validateRoomJoin(room, userId);
-      const wsAuthUrl = await issueWsTicket(gameServer.wsTickets, userId, room.roomId, room.wsUrl);
+      const wsAuthUrl = await issueWsJoinUrl({
+        wsTicketStore: gameServer.wsTickets,
+        wsAuthSecret,
+        userId,
+        roomId: room.roomId,
+        wsUrl: room.wsUrl,
+      });
       // Golden shape (confirmed from production rooms.js L100):
       // { roomId, wsAuthUrl }
       return res.status(200).json({ roomId: room.roomId, wsAuthUrl });
@@ -282,6 +332,10 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   //   → { requestId, roomId, left: true }  (confirmed from RoomCommandHandler.#leaveRoom)
   app.post("/api/rooms/:roomId/leave", auth, async (req, res) => {
     try {
+      if (gameServerClient) {
+        const data = await gameServerClient.leaveRoom({ roomId: req.params.roomId, userId: req.user.userId });
+        return res.status(200).json(data);
+      }
       const result = await gameServer.commands.execute({
         command: "LEAVE_ROOM",
         userId: req.user.userId,
@@ -304,6 +358,15 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   app.post("/api/rooms/:roomId/kick", auth, async (req, res) => {
     try {
       const { targetUserId, reason } = req.body ?? {};
+      if (gameServerClient) {
+        const data = await gameServerClient.kickPlayer({
+          roomId: req.params.roomId,
+          userId: req.user.userId,
+          targetUserId,
+          reason,
+        });
+        return res.status(200).json(data);
+      }
       const result = await gameServer.commands.execute({
         command: "KICK_PLAYER",
         userId: req.user.userId,
@@ -323,14 +386,23 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   });
 
   // GET /api/commands/:requestId
-  //   → 404 E5006  (COMMAND_REQUEST_NOT_FOUND)
-  //   The shell's poll loop checks status !== 202 and breaks; a 4xx throws ShellError
-  //   so no infinite retry is possible.  The dev API never defers (no redis stream),
-  //   so this route is a safety net for poll calls that arrive after a server restart.
-  app.get("/api/commands/:requestId", auth, (_req, res) => {
-    return res
-      .status(ErrorDefs.COMMAND_REQUEST_NOT_FOUND.status)
-      .json({ code: ErrorDefs.COMMAND_REQUEST_NOT_FOUND.code });
+  //   → 404 E5006  (COMMAND_REQUEST_NOT_FOUND) when missing, or deferred result if gameServerClient tracks it.
+  app.get("/api/commands/:requestId", auth, async (req, res) => {
+    try {
+      if (gameServerClient) {
+        const result = await gameServerClient.getCommandResult(req.params.requestId, req.user.userId);
+        if (result) {
+          if (result.status === "pending") return res.status(202).json(result);
+          if (!result.ok) return res.status(statusOf(result.error?.code ?? "E9001")).json({ code: result.error?.code ?? "E9001" });
+          return res.status(200).json({ requestId: result.requestId, ...result.data });
+        }
+      }
+      return res
+        .status(Errors.COMMAND_REQUEST_NOT_FOUND.status)
+        .json({ code: Errors.COMMAND_REQUEST_NOT_FOUND.code });
+    } catch (error) {
+      return errorResponse(res, error);
+    }
   });
 
   // ── /__dev/* ──────────────────────────────────────────────────────────────
