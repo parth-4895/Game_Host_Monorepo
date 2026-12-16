@@ -180,3 +180,85 @@ test("startLayer(all) runs async game model end-to-end cleanly", async (t) => {
     { code: "E9106" },
   );
 });
+
+test("dev-kit fixes: custom workerId routing, standalone memory worker, E9104/E6009 manifest errors, bundle without vite.config.js, and actionable adapter error", async (t) => {
+  // 1. Standalone startLayer('worker', { store: 'memory' }) boots cleanly without E4001
+  const soloWorker = await startLayer("worker", {
+    gameDir: path.resolve("games/chess-classic"),
+    store: "memory",
+    workerId: "worker-solo",
+  });
+  await soloWorker.stop();
+
+  // 2. Custom workerId routes START_MATCH via WorkerHealthMonitor instead of failing E3001 on hardcoded worker-0
+  const customWorkerRuntime = await startLayer("all", {
+    gameDir: path.resolve("games/chess-classic"),
+    store: "memory",
+    topology: "single",
+    workerId: "custom-worker-7",
+    port: "auto",
+  });
+  t.after(() => customWorkerRuntime.stop());
+  const a = (await jsonReq(customWorkerRuntime.apiUrl, "/host/session/dev-login", null, { name: "Alice" })).data.session;
+  const b = (await jsonReq(customWorkerRuntime.apiUrl, "/host/session/dev-login", null, { name: "Bob" })).data.session;
+  const room = (await jsonReq(customWorkerRuntime.apiUrl, "/api/rooms", a, { gameId: customWorkerRuntime.worker.manifest.gameId })).data;
+  const ticketB = (await jsonReq(customWorkerRuntime.apiUrl, `/api/rooms/${room.roomId}/ticket`, b, {})).data;
+  const wsA = new WebSocket(room.wsAuthUrl);
+  const wsB = new WebSocket(ticketB.wsAuthUrl);
+  const msgsA = [], msgsB = [];
+  wsA.on("message", (raw) => msgsA.push(JSON.parse(raw)));
+  wsB.on("message", (raw) => msgsB.push(JSON.parse(raw)));
+  t.after(() => { wsA.terminate(); wsB.terminate(); });
+  await until(() => msgsA.some((m) => m.type === "HANDSHAKE_COMPLETE") && msgsB.some((m) => m.type === "HANDSHAKE_COMPLETE"));
+  wsA.send(JSON.stringify({ type: "START_MATCH", sequence: 0, timestamp: Date.now(), data: {} }));
+  await until(() => msgsB.some((m) => m.type === "MATCH_JOINED"));
+
+  // 3. Structured E9104 / E6009 manifest errors & bundle without vite.config.js & actionable adapter error
+  const tmpDir = await fs.mkdtemp(path.resolve("test/.devkit-fixes-"));
+  t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+  const tickDir = path.join(tmpDir, "tick-game");
+  await fs.mkdir(path.join(tickDir, "dist"), { recursive: true });
+  await fs.writeFile(path.join(tickDir, "dist/index.html"), "<html></html>");
+  await fs.writeFile(path.join(tickDir, "manifest.json"), JSON.stringify({
+    manifestVersion: 1,
+    gameId: "b9c1f2e0-7c4d-4b2f-9d18-202612160099",
+    publicName: "examples/tick-unsupported",
+    displayName: "Tick Probe",
+    version: "1.0.0",
+    sdkVersion: "^1.0.0",
+    executionModel: "sync_tick",
+    playerConfig: { minPlayers: 2, maxPlayers: 2 },
+    leaderboardTypes: ["wins"],
+    tickConfig: { tickRateHz: 20, tickBudgetMs: 25, cpuCost: 1 },
+  }));
+  await assert.rejects(startLayer("all", { gameDir: tickDir, port: "auto" }), { code: "E9104" });
+
+  const badManifestDir = path.join(tmpDir, "bad-manifest");
+  await fs.mkdir(badManifestDir, { recursive: true });
+  await fs.writeFile(path.join(badManifestDir, "manifest.json"), JSON.stringify({ displayName: "Broken" }));
+  await assert.rejects(startLayer("api", { manifestPath: path.join(badManifestDir, "manifest.json"), port: "auto" }), { code: "E6009" });
+
+  const noViteDir = path.join(tmpDir, "no-vite-game");
+  const chessManifest = JSON.parse(await fs.readFile(path.resolve("games/chess-classic/manifest.json"), "utf8"));
+  await fs.mkdir(path.join(noViteDir, "client"), { recursive: true });
+  await fs.writeFile(path.join(noViteDir, "client/index.html"), "<html><body>No vite config</body></html>");
+  await fs.writeFile(path.join(noViteDir, "manifest.json"), JSON.stringify({
+    ...chessManifest,
+    executionModel: "singleplayer",
+    playerConfig: { minPlayers: 1, maxPlayers: 1 },
+    leaderboardTypes: ["score"],
+    turnConfig: undefined,
+  }));
+  const { buildGame } = await import("../../packages/dev-kit/src/game/buildGame.js");
+  const bundleOut = path.join(tmpDir, "no-vite-bundle");
+  const built = await buildGame({ gameDir: noViteDir, outDir: bundleOut });
+  assert.equal(built.manifest.executionModel, "singleplayer");
+
+  const badAdapter = path.join(tmpDir, "missing-pkg-adapter.mjs");
+  await fs.writeFile(badAdapter, 'import missingPkg from "nonexistent-db-driver-pkg-xyz"; export default { async onEvent() {} };');
+  await assert.rejects(
+    startLayer("all", { gameDir: path.resolve("games/chess-classic"), dbAdapter: badAdapter, port: "auto" }),
+    (err) => err?.code === "E9106" && /db-adapter/i.test(err?.details?.reason ?? ""),
+  );
+});

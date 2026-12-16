@@ -28,7 +28,8 @@ async function fixture(t,model='sync_state'){
   return {dir,manifest};
 }
 async function call(base,route,session,body){
-  const r=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',...(session?{'x-session':session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  // Avoid undici HTTP keep-alive socket reuse across immediate stop() -> startDevKit() restarts on the same test port.
+  const r=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{connection:'close','content-type':'application/json',...(session?{'x-session':session}:{})},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;
 }
 async function connect(url,t){

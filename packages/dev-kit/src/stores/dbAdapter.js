@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { AppError, Errors } from "@game-portal/errors";
 import { MemoryAsyncGameStateRepo } from "@game-portal/data/memory/MemoryAsyncGameStateRepo.js";
 import { MemoryRoomStore } from "@game-portal/data/memory/MemoryRoomStore.js";
 import { MemoryGameStateRepo } from "@game-portal/data/memory/MemoryGameStateRepo.js";
@@ -13,7 +14,20 @@ import { MemoryGameStateRepo } from "@game-portal/data/memory/MemoryGameStateRep
  */
 export async function loadDbAdapter(adapterPath) {
   const resolved = path.resolve(adapterPath);
-  const mod = await import(pathToFileURL(resolved).href);
+  let mod;
+  try {
+    mod = await import(pathToFileURL(resolved).href);
+  } catch (err) {
+    throw new AppError(
+      Errors.DEVKIT_INVALID_OPTIONS,
+      {
+        field: "dbAdapter",
+        path: resolved,
+        reason: `Failed to import db-adapter (${err?.message ?? err}). Install packages imported by the adapter file in the project directory containing it.`,
+      },
+      err,
+    );
+  }
   const adapter = mod.default && typeof mod.default === "object" ? mod.default : mod;
   const onEvent = typeof adapter.onEvent === "function"
     ? adapter.onEvent

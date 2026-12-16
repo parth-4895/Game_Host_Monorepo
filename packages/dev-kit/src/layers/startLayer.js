@@ -17,8 +17,14 @@ import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 import { startApiLayer } from "./startApiLayer.js";
 import { startGameServerLayer } from "./startGameServerLayer.js";
 import { startWorkerLayer } from "./startWorkerLayer.js";
-import { createDashboardHandlers, startDashboardLayer } from "./startDashboardLayer.js";
-import { readManifestInput, createCatalogFromManifest } from "./manifestCatalog.js";
+import {
+  createDashboardHandlers,
+  startDashboardLayer,
+} from "./startDashboardLayer.js";
+import {
+  readManifestInput,
+  createCatalogFromManifest,
+} from "./manifestCatalog.js";
 
 /**
  * Unified layer entrypoint (`all`, `api`, `game-server`, `worker`, `dashboard`).
@@ -29,43 +35,61 @@ export async function startLayer(role, options = {}) {
   const store = options.store ?? "memory";
 
   if (role !== "all" && role !== "dev") {
-    if ((options.lan || options.bind === "0.0.0.0") && store === "memory" && (role === "game-server" || role === "worker")) {
+    if (
+      (options.lan || options.bind === "0.0.0.0") &&
+      store === "memory" &&
+      (role === "game-server" || role === "worker")
+    ) {
       throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
         field: "store",
-        reason: "Running independent game-server/worker across machines requires --store redis",
+        reason:
+          "Running independent game-server/worker across machines requires --store redis",
       });
     }
     if (role === "api") return startApiLayer(options);
     if (role === "game-server") return startGameServerLayer(options);
     if (role === "worker") return startWorkerLayer(options);
     if (role === "dashboard") return startDashboardLayer(options);
-    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, { field: "role", value: role });
+    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
+      field: "role",
+      value: role,
+    });
   }
 
   const topology = options.topology ?? "single";
   if (!["single", "split"].includes(topology)) {
-    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, { field: "topology", value: topology });
+    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
+      field: "topology",
+      value: topology,
+    });
   }
 
   const gameDir = options.gameDir ?? ".";
-  const { manifest, gameDir: resolvedGameDir } = await readManifestInput(options.manifestPath ?? gameDir);
+  const { manifest, gameDir: resolvedGameDir } = await readManifestInput(
+    options.manifestPath ?? gameDir,
+  );
   const catalogUtils = createCatalogFromManifest(manifest, "server/index.js");
-  const machineId = options.machineId ?? (store === "redis" ? `${os.hostname()}-${process.pid}` : "devkit");
+  const machineId =
+    options.machineId ??
+    (store === "redis" ? `${os.hostname()}-${process.pid}` : "devkit");
   const workerId = options.workerId ?? "worker-0";
   const avoidPorts = new Set();
 
-  const delayController = createDelayController({ delayMs: options.delayMs ?? 0 });
-  const loadedAdapter = typeof options.dbAdapter === "string"
-    ? await loadDbAdapter(options.dbAdapter)
-    : options.dbAdapter ?? null;
+  const delayController = createDelayController({
+    delayMs: options.delayMs ?? 0,
+  });
+  const loadedAdapter =
+    typeof options.dbAdapter === "string"
+      ? await loadDbAdapter(options.dbAdapter)
+      : (options.dbAdapter ?? null);
   const dbRepos = loadedAdapter ? buildDbBackedRepos(loadedAdapter) : {};
 
   const publisher = store === "memory" ? new ObservableStreamPublisher() : null;
   const bus = store === "memory" ? createMemoryBus({ machineId, workerId }) : null;
-  const roomStore = store === "memory" ? (dbRepos.roomStore ?? new MemoryRoomStore()) : null;
+  const roomStore = dbRepos.roomStore ?? (store === "memory" ? new MemoryRoomStore() : null);
   const wsTickets = store === "memory" ? new MemoryWsTickets() : null;
   const reconnectTokens = store === "memory" ? new MemoryReconnectTokens() : null;
-  const gameStateRepo = store === "memory" ? (dbRepos.gameStateRepo ?? new MemoryGameStateRepo()) : null;
+  const gameStateRepo = dbRepos.gameStateRepo ?? (store === "memory" ? new MemoryGameStateRepo() : null);
   const commandStream = store === "memory" ? new MemoryCommandStream({ roomStore }) : null;
 
   const isSplitMemory = topology === "split" && store === "memory";
@@ -78,15 +102,30 @@ export async function startLayer(role, options = {}) {
   let dashboardHandlers = null;
 
   try {
-    const { bindHost, advertisedHost } = resolveBindAndPublicHost({ bind: options.bind, lan: options.lan });
+    const { bindHost, advertisedHost } = resolveBindAndPublicHost({
+      bind: options.bind,
+      lan: options.lan,
+    });
 
     if (!resolvedClientUrl) {
-      for (const dir of [path.join(resolvedGameDir, "client/dist"), path.join(resolvedGameDir, "dist")]) {
-        const exists = await fs.access(path.join(dir, "index.html")).then(() => true, () => false);
+      for (const dir of [
+        path.join(resolvedGameDir, "client/dist"),
+        path.join(resolvedGameDir, "dist"),
+      ]) {
+        const exists = await fs.access(path.join(dir, "index.html")).then(
+          () => true,
+          () => false,
+        );
         if (exists) {
           const clientPort = await resolvePort(
-            options.port === "auto" ? "auto" : (Number(options.port ?? 4300) + 11),
-            { host: bindHost, auto: Boolean(options.autoPort || options.port === "auto"), avoid: avoidPorts },
+            options.port === "auto"
+              ? "auto"
+              : Number(options.port ?? 4300) + 11,
+            {
+              host: bindHost,
+              auto: Boolean(options.autoPort || options.port === "auto"),
+              avoid: avoidPorts,
+            },
           );
           avoidPorts.add(clientPort);
           const clientApp = express();
@@ -108,7 +147,11 @@ export async function startLayer(role, options = {}) {
         catalogUtils,
         store,
         machineId,
-        port: options.wsPort ?? (options.port === "auto" ? "auto" : Number(options.port ?? 4300) + 10),
+        port:
+          options.wsPort ??
+          (options.port === "auto"
+            ? "auto"
+            : Number(options.port ?? 4300) + 10),
         autoPort: options.autoPort ?? options.port === "auto",
         delayController,
         bus: bus?.main,
@@ -157,7 +200,9 @@ export async function startLayer(role, options = {}) {
           dashboardHandlers?.emit("reload", { version: nextManifest.version });
         },
         onBuildError: (err) => {
-          dashboardHandlers?.emit("build-error", { message: err?.message ?? String(err) });
+          dashboardHandlers?.emit("build-error", {
+            message: err?.message ?? String(err),
+          });
         },
       });
     }
@@ -170,7 +215,15 @@ export async function startLayer(role, options = {}) {
         }
         return settingsPayload();
       },
-      getHealth: () => (gsLayer ? gsLayer.gameServer.health() : { status: "ok", topology, store, executionModel: currentManifest.executionModel }),
+      getHealth: () =>
+        gsLayer
+          ? gsLayer.gameServer.health()
+          : {
+              status: "ok",
+              topology,
+              store,
+              executionModel: currentManifest.executionModel,
+            },
     });
 
     const useHttpBridge = isSplitMemory && Boolean(gsLayer);

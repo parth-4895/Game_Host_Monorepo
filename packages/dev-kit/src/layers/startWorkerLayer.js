@@ -9,6 +9,7 @@ import { GameCommandStreams } from "@game-portal/data/redis/gameCommandStreams.j
 import { StreamPublisher } from "@game-portal/data/streams/StreamPublisher.js";
 import { MemoryGameStateRepo } from "@game-portal/data/memory/MemoryGameStateRepo.js";
 import { BusClient } from "../../../../apps/game-server/src/bus/BusClient.js";
+import { createMemoryBus } from "../../../../apps/game-server/src/bus/MemoryBus.js";
 import { channels } from "../../../../apps/game-server/src/bus/channels.js";
 import { GameLoader } from "../../../../apps/game-server/src/plugins/GameLoader.js";
 import { PluginValidator } from "../../../../apps/game-server/src/plugins/PluginValidator.js";
@@ -18,6 +19,8 @@ import { StreamCommandConsumer } from "../../../../apps/game-server/src/commands
 import { createWorker } from "../../../../apps/game-server/src/workers/createWorker.js";
 import { buildServer } from "../game/buildServer.js";
 import { FAKE_USERS } from "../devApi/fakeUsers.js";
+import { ObservableStreamPublisher } from "../stores/ObservableStreamPublisher.js";
+import { attachDbAdapterToPublisher, buildDbBackedRepos, loadDbAdapter } from "../stores/dbAdapter.js";
 import { createCatalogFromManifest, readManifestInput } from "./manifestCatalog.js";
 
 /**
@@ -34,6 +37,7 @@ export async function startWorkerLayer({
   bus = null,
   gameStateRepo = null,
   publisher = null,
+  dbAdapter = null,
   commandStream = null,
   watchFiles = false,
   onReload = null,
@@ -84,10 +88,15 @@ export async function startWorkerLayer({
     }
   }
 
+  const loadedAdapter = typeof dbAdapter === "string" ? await loadDbAdapter(dbAdapter) : dbAdapter ?? null;
+  const dbRepos = loadedAdapter ? buildDbBackedRepos(loadedAdapter) : {};
+
   let redisConns = null;
   let sharedBus = bus;
-  let sharedStateRepo = gameStateRepo;
+  let defaultBusPair = null;
+  let sharedStateRepo = gameStateRepo ?? dbRepos.gameStateRepo ?? null;
   let sharedPublisher = publisher;
+  let detachAdapter = () => {};
 
   if (store === "redis") {
     const busUrl = busRedisUrl ?? redisUrl;
@@ -102,10 +111,18 @@ export async function startWorkerLayer({
       inChannel: channels.workerIn(machineId, workerId),
       source: workerId,
     });
-    sharedStateRepo = new RedisGameStateRepo(data);
-    sharedPublisher = new StreamPublisher(data, { maxLen: 10_000 });
+    sharedStateRepo ??= new RedisGameStateRepo(data);
+    sharedPublisher ??= new StreamPublisher(data, { maxLen: 10_000 });
   } else {
+    if (!sharedBus) {
+      defaultBusPair = createMemoryBus({ machineId, workerId });
+      sharedBus = defaultBusPair.worker;
+    }
     sharedStateRepo ??= new MemoryGameStateRepo();
+    sharedPublisher ??= new ObservableStreamPublisher();
+    if (!publisher && loadedAdapter?.onEvent) {
+      detachAdapter = attachDbAdapterToPublisher(sharedPublisher, loadedAdapter);
+    }
   }
 
   async function activate(candidate) {
@@ -223,6 +240,9 @@ export async function startWorkerLayer({
     machineId,
     workerId,
     gameId: initial.gameId,
+    mainBus: defaultBusPair?.main ?? null,
+    publisher: sharedPublisher ?? null,
+    gameStateRepo: sharedStateRepo,
     get manifest() {
       return current.manifest;
     },
@@ -234,6 +254,7 @@ export async function startWorkerLayer({
       stopping = true;
       clearTimeout(timer);
       watcher?.close();
+      detachAdapter();
       if (reloadPromise) await reloadPromise.catch(() => {});
       await current?.stop();
       if (redisConns) {

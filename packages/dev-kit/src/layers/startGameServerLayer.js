@@ -6,7 +6,10 @@ import { MemoryReconnectTokens } from "@game-portal/data/memory/MemoryReconnectT
 import { createGameServer } from "../../../../apps/game-server/src/createGameServer.js";
 import { createMemoryBus } from "../../../../apps/game-server/src/bus/MemoryBus.js";
 import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
-import { createCatalogFromManifest, readManifestInput } from "./manifestCatalog.js";
+import {
+  createCatalogFromManifest,
+  readManifestInput,
+} from "./manifestCatalog.js";
 import { createInternalBridgeHandler } from "./internalBridge.js";
 import { createDelayController } from "../middleware/delayControl.js";
 import { MemoryCommandStream } from "../stores/MemoryCommandStream.js";
@@ -29,6 +32,7 @@ export async function startGameServerLayer({
   lan = false,
   publicWsUrl = null,
   machineId = null,
+  workerId = null,
   wsAuthSecret = null,
   delayMs = 0,
   delayController = null,
@@ -44,68 +48,104 @@ export async function startGameServerLayer({
 } = {}) {
   process.env.CONFIG_ENV_FILE ??= "none";
   if (!["memory", "redis"].includes(store)) {
-    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, { field: "store", value: store });
+    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
+      field: "store",
+      value: store,
+    });
   }
   if (store === "redis" && !redisUrl) {
-    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, { field: "redisUrl", reason: "store=redis requires --redis-url" });
+    throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
+      field: "redisUrl",
+      reason: "store=redis requires --redis-url",
+    });
   }
 
   let resolvedCatalog = catalogUtils;
   if (!resolvedCatalog) {
     const input = manifestPath ?? gameDir;
-    if (!input) throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, { field: "manifest/gameDir" });
+    if (!input)
+      throw new AppError(Errors.DEVKIT_INVALID_OPTIONS, {
+        field: "manifest/gameDir",
+      });
     const { manifest } = await readManifestInput(input);
     resolvedCatalog = createCatalogFromManifest(manifest);
   }
 
   const { bindHost, advertisedHost } = resolveBindAndPublicHost({ bind, lan });
-  const resolvedMachineId = machineId ?? (store === "redis" ? `${os.hostname()}-${process.pid}` : "devkit");
-  const resolvedPort = await resolvePort(port, { host: bindHost, auto: autoPort, avoid: avoidPorts });
-  const resolvedPublicWsUrl = publicWsUrl ?? `ws://${advertisedHost}:${resolvedPort}`;
+  const resolvedMachineId =
+    machineId ??
+    (store === "redis" ? `${os.hostname()}-${process.pid}` : "devkit");
+  const resolvedPort = await resolvePort(port, {
+    host: bindHost,
+    auto: autoPort,
+    avoid: avoidPorts,
+  });
+  const resolvedPublicWsUrl =
+    publicWsUrl ?? `ws://${advertisedHost}:${resolvedPort}`;
 
   let gameServer = null;
-  const resolvedRoomStore = store === "memory" ? (roomStore ?? new MemoryRoomStore()) : undefined;
-  const resolvedWsTickets = store === "memory" ? (wsTickets ?? new MemoryWsTickets()) : undefined;
-  const resolvedReconnectTokens = store === "memory" ? (reconnectTokens ?? new MemoryReconnectTokens()) : undefined;
-  const resolvedPublisher = store === "memory" ? (publisher ?? new ObservableStreamPublisher()) : publisher;
-  const resolvedBusPair = store === "memory"
-    ? (bus ? { main: bus, worker: null } : createMemoryBus({ machineId: resolvedMachineId, workerId: "worker-0" }))
-    : null;
-  const resolvedCommandStream = store === "memory"
-    ? (commandStream ?? (enableBridge ? new MemoryCommandStream({ roomStore: resolvedRoomStore }) : null))
-    : commandStream;
+  const resolvedRoomStore =
+    store === "memory" ? (roomStore ?? new MemoryRoomStore()) : undefined;
+  const resolvedWsTickets =
+    store === "memory" ? (wsTickets ?? new MemoryWsTickets()) : undefined;
+  const resolvedReconnectTokens =
+    store === "memory"
+      ? (reconnectTokens ?? new MemoryReconnectTokens())
+      : undefined;
+  const resolvedPublisher =
+    store === "memory"
+      ? (publisher ?? new ObservableStreamPublisher())
+      : publisher;
+  const resolvedBusPair =
+    store === "memory"
+      ? bus
+        ? { main: bus, worker: null }
+        : createMemoryBus({
+            machineId: resolvedMachineId,
+            workerId: "worker-0",
+          })
+      : null;
+  const resolvedCommandStream =
+    store === "memory"
+      ? (commandStream ??
+        (enableBridge
+          ? new MemoryCommandStream({ roomStore: resolvedRoomStore })
+          : null))
+      : commandStream;
 
   if (store === "memory" && resolvedCommandStream && resolvedRoomStore) {
     resolvedCommandStream.setRoomStore?.(resolvedRoomStore);
   }
 
-  const onHttpRequest = enableBridge && resolvedCommandStream
-    ? createInternalBridgeHandler({
-        getGameServer: () => gameServer,
-        commandStream: resolvedCommandStream,
-        wsAuthSecret,
-        bridgeToken,
-      })
-    : undefined;
+  const onHttpRequest =
+    enableBridge && resolvedCommandStream
+      ? createInternalBridgeHandler({
+          getGameServer: () => gameServer,
+          commandStream: resolvedCommandStream,
+          wsAuthSecret,
+          bridgeToken,
+        })
+      : undefined;
 
   const delay = delayController ?? createDelayController({ delayMs });
-  const deps = store === "redis"
-    ? {
-        catalogUtils: resolvedCatalog,
-        wrapSocket: (ws) => delay.wrapSocket(ws),
-        ...(publisher ? { publisher } : {}),
-        ...(onHttpRequest ? { onHttpRequest } : {}),
-      }
-    : {
-        bus: resolvedBusPair.main,
-        roomStore: resolvedRoomStore,
-        wsTickets: resolvedWsTickets,
-        reconnectTokens: resolvedReconnectTokens,
-        publisher: resolvedPublisher,
-        catalogUtils: resolvedCatalog,
-        wrapSocket: (ws) => delay.wrapSocket(ws),
-        ...(onHttpRequest ? { onHttpRequest } : {}),
-      };
+  const deps =
+    store === "redis"
+      ? {
+          catalogUtils: resolvedCatalog,
+          wrapSocket: (ws) => delay.wrapSocket(ws),
+          ...(publisher ? { publisher } : {}),
+          ...(onHttpRequest ? { onHttpRequest } : {}),
+        }
+      : {
+          bus: resolvedBusPair.main,
+          roomStore: resolvedRoomStore,
+          wsTickets: resolvedWsTickets,
+          reconnectTokens: resolvedReconnectTokens,
+          publisher: resolvedPublisher,
+          catalogUtils: resolvedCatalog,
+          wrapSocket: (ws) => delay.wrapSocket(ws),
+          ...(onHttpRequest ? { onHttpRequest } : {}),
+        };
 
   gameServer = createGameServer(
     {
@@ -113,17 +153,23 @@ export async function startGameServerLayer({
       host: bindHost,
       machineId: resolvedMachineId,
       publicWsUrl: resolvedPublicWsUrl,
+      ...(workerId ? { workerId } : {}),
       wsAuthSecret,
       transportMode: "websocket",
       watchTransportConfig: false,
-      ...(store === "redis" ? { REDIS_URL: redisUrl, BUS_REDIS_URL: busRedisUrl ?? redisUrl } : {}),
+      ...(store === "redis"
+        ? { REDIS_URL: redisUrl, BUS_REDIS_URL: busRedisUrl ?? redisUrl }
+        : {}),
     },
     deps,
   );
 
   await gameServer.start();
   if (store === "memory" && resolvedCommandStream) {
-    resolvedCommandStream.registerMachine(resolvedMachineId, gameServer.commands);
+    resolvedCommandStream.registerMachine(
+      resolvedMachineId,
+      gameServer.commands,
+    );
   }
 
   return {
@@ -133,7 +179,9 @@ export async function startGameServerLayer({
     host: bindHost,
     port: gameServer.port,
     wsUrl: gameServer.wsUrl,
-    bridgeUrl: enableBridge ? `http://${advertisedHost}:${gameServer.port}` : null,
+    bridgeUrl: enableBridge
+      ? `http://${advertisedHost}:${gameServer.port}`
+      : null,
     delayController: delay,
     gameServer,
     workerBus: resolvedBusPair?.worker ?? null,

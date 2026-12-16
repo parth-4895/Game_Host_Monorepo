@@ -41,12 +41,24 @@ export function bootstrap(config, deps = {}) {
 
   const catalogUtils = deps.catalogUtils ?? (config.releaseClient ? new ReleaseCatalog(config.releaseClient) : new CatalogUtils(config.catalog ?? loadCatalog()));
   const roomStore = deps.roomStore ?? new RedisRoomManager(redis);
+  const defaultWorkerId = config.workerId ?? config.WORKER_ID ?? process.env.WORKER_ID ?? "worker-0";
+  let workerHealth = null;
+  const handleWorker = deps.handleWorker ?? {
+    assignWorker() {
+      const live = workerHealth
+        ? Object.entries(workerHealth.getWorkers())
+            .filter(([, w]) => w.status === "up")
+            .sort((a, b) => (a[1].rooms ?? 0) - (b[1].rooms ?? 0))
+        : [];
+      return live.length ? live[0][0] : defaultWorkerId;
+    },
+  };
   const roomManager = new RoomManager(
     null,
     null,
     null,
     catalogUtils,
-    null,
+    handleWorker,
     new RoomdbHandler(),
     roomStore,
     { machineId: config.MACHINE_ID, wsUrl: config.PUBLIC_WS_URL },
@@ -90,7 +102,7 @@ export function bootstrap(config, deps = {}) {
   });
   const resultReceiver = new WorkerResultReceiver(bus, dispatcher, roomManager, reconnectionManager, matchEvents);
   const matchService = new MatchService(roomManager, workerRouter, dispatcher, resultReceiver, matchEvents);
-  const workerHealth = new WorkerHealthMonitor({
+  workerHealth = new WorkerHealthMonitor({
     bus,
     roomManager,
     dispatcher,
