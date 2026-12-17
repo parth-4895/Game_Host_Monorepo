@@ -3,219 +3,589 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>@game-portal/dev-kit — Plain-English Guide &amp; Technical Reference</title>
+  <title>@game-portal/dev-kit — Complete Beginner Guide &amp; Technical Reference</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="mobile-bar">
     <button id="menuBtn" type="button" aria-label="Toggle navigation">☰ Menu</button>
-    <strong>Dev-Kit Guide</strong>
+    <strong>@game-portal/dev-kit Guide</strong>
   </header>
 
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <span class="badge">v1.0.0 · WebSocket Dev-Kit</span>
-        <h1>console-game Guide</h1>
-        <p class="muted">Simple explanations first, technical reference below.</p>
+        <h1>Make a Game Guide</h1>
+        <p class="muted">Written from scratch for first-time builders — plain English first, technical specs below.</p>
       </div>
 
       <label class="search-box">
-        <input id="navSearch" type="search" placeholder="Find a section…" />
+        <input id="navSearch" type="search" placeholder="Search sections…" />
       </label>
 
-      <div class="nav-group-label">Part 1 · Simple Guide</div>
+      <div class="nav-group-label">Part 1 · Zero-to-Game Walkthrough</div>
       <nav class="nav" id="navLinks">
-        <a href="#simple-what">1. What Is This Tool?</a>
-        <a href="#simple-quickstart">2. Start in 2 Commands</a>
-        <a href="#simple-switches">3. Everyday Switches</a>
-        <a href="#simple-docker-db">4. Docker, Redis &amp; Databases</a>
-        <a href="#simple-ttt">5. Tic-Tac-Toe Example (WebSocket)</a>
-        <a href="#screenshots">6. Real Screenshots</a>
-        <div class="nav-group-label nav-split">Part 2 · Technical Details</div>
-        <a href="#tech-builder">7. Interactive CLI &amp; Code Builder</a>
-        <a href="#tech-flags">8. Complete Flag &amp; Setting Table</a>
-        <a href="#tech-architecture">9. Architecture, Auth &amp; Subpaths</a>
-        <a href="#tech-databases">10. Deep DB &amp; Adapter Code</a>
-        <a href="#tech-errors">11. Fixed Issues &amp; Error Reference</a>
+        <a href="#simple-what">0. What Is This Package?</a>
+        <a href="#simple-install">1. Install &amp; Create Your Folder</a>
+        <a href="#simple-logic">2. Connect Your Game Logic</a>
+        <a href="#simple-client">3. Connect Your Frontend Screen</a>
+        <a href="#simple-run-switches">4. Run, Test &amp; Flip Settings</a>
+        <a href="#simple-databases">5. Connect Any Database &amp; Docker</a>
+        <a href="#simple-custom-api">6. Plug In Your Own Backend API</a>
+        <a href="#simple-ttt">7. Full Tic-Tac-Toe Example</a>
+        <a href="#screenshots">8. Real Screenshots</a>
+        <div class="nav-group-label nav-split">Part 2 · Technical Reference</div>
+        <a href="#tech-builder">9. Interactive CLI &amp; Code Builder</a>
+        <a href="#tech-flags">10. Complete CLI Flags &amp; Endpoints</a>
+        <a href="#tech-architecture">11. Architecture, Auth &amp; Subpaths</a>
+        <a href="#tech-databases">12. Deep DB &amp; Docker Code</a>
+        <a href="#tech-errors">13. Fixed Bugs &amp; Error Catalog</a>
       </nav>
 
       <div class="sidebar-foot">
-        <div class="stat-line"><span>Transport</span><code>WebSocket</code></div>
-        <div class="stat-line"><span>Default UI</span><code>Dashboard</code></div>
+        <div class="stat-line"><span>Realtime Wire</span><code>WebSocket</code></div>
+        <div class="stat-line"><span>Default Mode</span><code>Dashboard</code></div>
         <div class="stat-line"><span>Multi-Machine</span><code>Redis</code></div>
       </div>
     </aside>
 
     <main class="content">
-      <!-- ══════════════════════ PART 1: SIMPLE GUIDE ══════════════════════ -->
+      <!-- ══════════════════════ PART 1: COMPLETE BEGINNER GUIDE ══════════════════════ -->
       <div class="part-banner">
-        <span class="pill ok">Part 1 · Plain-English Walkthrough</span>
-        <p>New to the codebase? Start here. Everything below explains what the tool does in everyday words before diving into flags, tokens, and streams later.</p>
+        <span class="pill ok">Part 1 · Complete Step-by-Step Guide (No Experience Needed)</span>
+        <p>Never used <strong>@game-portal/dev-kit</strong> before? Read Sections 0 to 8 in order. By the end you will have installed the package, written pure game rules, connected a WebSocket frontend, tested with fake lag, and wired up PostgreSQL, SQLite, MongoDB, JSON files, Redis, or Docker.</p>
       </div>
 
       <section id="simple-what" class="hero card">
-        <h2>1. What Is This Dev-Kit?</h2>
+        <h2>0. What Is <code>@game-portal/dev-kit</code> in Plain English?</h2>
         <p class="lead">
-          Building a real multiplayer game usually forces you to install and run four separate systems before seeing a single move work: a login/lobby web server, a WebSocket server, Redis, and PostgreSQL.
-          <strong><code>@game-portal/dev-kit</code> replaces all of that with one tiny local command</strong> — and later lets you plug Docker, Redis, Postgres, or your own backend API back in piece by piece.
+          Normally, making an online multiplayer game forces you to install and glue together four big systems before testing a single move:
+          a lobby/login HTTP server, a WebSocket connection server, Redis, and a SQL/NoSQL database.
+          <strong><code>@game-portal/dev-kit</code> puts a lightweight copy of that entire backend inside one npm package on your laptop</strong> — and whenever you are ready, you can turn on Docker, Redis, PostgreSQL, MongoDB, or your own Express server piece by piece.
         </p>
 
         <div class="simple-roles">
           <article class="mini-card">
-            <h3>1. Game Screen (Browser)</h3>
-            <p class="muted">What players click on — like the 3×3 Tic-Tac-Toe grid.</p>
+            <h3>1. Browser Screen</h3>
+            <p class="muted">Your HTML/CSS/JS frontend (buttons, board, canvas) where players click moves.</p>
           </article>
           <article class="mini-card">
-            <h3>2. API Server ("Receptionist")</h3>
-            <p class="muted">Creates rooms, shares room codes, and hands players a WebSocket ticket.</p>
+            <h3>2. API ("Receptionist")</h3>
+            <p class="muted">Creates match rooms, generates join codes, and gives players a WebSocket ticket.</p>
           </article>
           <article class="mini-card">
-            <h3>3. Game-Server ("Post Office")</h3>
-            <p class="muted">Keeps WebSockets open and delivers moves quickly between players.</p>
+            <h3>3. Game Server ("Post Office")</h3>
+            <p class="muted">Holds live WebSocket connections open and passes moves back and forth fast.</p>
           </article>
           <article class="mini-card">
             <h3>4. Worker + DB ("Referee + Notebook")</h3>
-            <p class="muted">Worker checks if moves are legal; your DB saves finished match winners.</p>
+            <p class="muted">Runs your game rules safely, catches cheating, and saves match winners to your DB.</p>
           </article>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Game Type (<code>executionModel</code>)</th>
+                <th>When to Pick It</th>
+                <th>Needs <code>server/index.js</code>?</th>
+                <th>Uses WebSocket?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>sync_state</code></td>
+                <td>Live games where players play in the same room at the same time (Tic-Tac-Toe, Chess, Cards, Turn Battles).</td>
+                <td>Yes (authoritative rules)</td>
+                <td>Yes — Dev-Kit hosts the WebSocket server for you</td>
+              </tr>
+              <tr>
+                <td><code>async</code></td>
+                <td>Take-your-turn games played over hours/days (correspondence chess, word duels via HTTP moves).</td>
+                <td>Yes (turn rules)</td>
+                <td>No — runs over HTTP API calls</td>
+              </tr>
+              <tr>
+                <td><code>singleplayer</code></td>
+                <td>Solo puzzle/arcade games that only submit final scores and leaderboards.</td>
+                <td>No (browser client only)</td>
+                <td>No — uses HTTP session/score endpoints</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
-      <section id="simple-quickstart" class="card">
+      <section id="simple-install" class="card">
         <div class="section-head">
-          <h2>2. Start Your First Game in 30 Seconds</h2>
-          <p class="muted">Works both inside this repo and in any external Node project.</p>
+          <span class="step-badge">Step 1 · Installation &amp; Project Setup</span>
+          <h2>1. Install the Package &amp; Create Your First Game Folder</h2>
+          <p class="muted">Requires Node.js 20 or newer. Works in any fresh folder anywhere on your computer.</p>
         </div>
 
         <div class="cards-2">
-          <div class="mini-card">
-            <h3>A. Lightweight Dashboard (Default)</h3>
-            <p class="muted">Starts your game cleanly in memory with zero extra browser load. Great for tweaking network delay or checking server health.</p>
-            <pre class="code" id="qsDash"><code># Inside any project using the package:
-npx console-game dev ./examples/tic-tac-toe
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>A. Brand-New Project (Any Directory)</strong>
+              <button type="button" class="copy-btn" data-copy-target="installCmd">Copy</button>
+            </div>
+            <pre id="installCmd" class="code"><code># 1. Create a folder and initialize npm with ES Modules
+mkdir my-first-game &amp;&amp; cd my-first-game
+npm init -y
+npm pkg set type="module"
 
-# Or inside this monorepo:
-pnpm devkit dev ./examples/tic-tac-toe</code></pre>
-            <button type="button" class="copy-btn" data-copy-target="qsDash">Copy command</button>
+# 2. Install @game-portal/dev-kit + zod (for validating player moves)
+npm install @game-portal/dev-kit zod
+
+# (Or if installing from a local built tarball before publishing:)
+# npm install /path/to/game-portal-dev-kit-1.0.0.tgz zod
+
+# 3. Create the folders your game needs
+mkdir -p server client dist</code></pre>
           </div>
 
           <div class="mini-card">
-            <h3>B. Test 2 Players Side by Side (<code>--panes</code>)</h3>
-            <p class="muted">Opens Alice and Bob side by side in your browser so you can play a full 2-player WebSocket match by yourself.</p>
-            <pre class="code" id="qsPanes"><code># Side-by-side 2-player browser view:
-npx console-game dev ./examples/tic-tac-toe --panes
-
-# Or inside this monorepo:
-pnpm devkit dev ./examples/tic-tac-toe --panes</code></pre>
-            <button type="button" class="copy-btn" data-copy-target="qsPanes">Copy command</button>
+            <h3>What Every File in Your Game Folder Does</h3>
+            <pre class="code"><code>my-first-game/
+├── package.json       &lt;-- Has "type": "module" + deps
+├── manifest.json      &lt;-- ID card: name, min/max players, timer
+├── server/
+│   └── index.js       &lt;-- Game rules (board, moves, win check)
+├── client/            &lt;-- Your frontend source (HTML/JS/Vite)
+└── dist/
+    └── index.html     &lt;-- Built webpage shown to each player</code></pre>
+            <p class="muted">Inside this monorepo, use <code>pnpm devkit ...</code> instead of <code>npx console-game ...</code>. Everything else stays identical.</p>
           </div>
         </div>
       </section>
 
-      <section id="simple-switches" class="card">
+      <section id="simple-logic" class="card">
         <div class="section-head">
-          <h2>3. Everyday Settings You Can Flip</h2>
-          <p class="muted">Pick what you want to test — no complicated config files required.</p>
+          <span class="step-badge">Step 2 · Game Rules</span>
+          <h2>2. Connect Your Game Logic (<code>manifest.json</code> + <code>server/index.js</code>)</h2>
+          <p class="muted">You only write two small files to define how rooms work and how moves are judged.</p>
         </div>
 
-        <div class="cards-3">
-          <article class="mini-card">
-            <h3>Simulate Slow Internet (Lag)</h3>
-            <p class="muted">Add <code>--delay 300</code> on launch, or click <code>300 ms</code> directly in the Settings Dashboard without restarting anything.</p>
-            <code>npx console-game dev ./my-game --delay 300</code>
-          </article>
+        <div class="note-box">
+          <strong>Important rule about <code>server/index.js</code> ("Keep it Pure"):</strong>
+          <span>Never connect to databases, call external APIs, read files, or run <code>setTimeout</code> inside <code>server/index.js</code>. Why? Because the platform runs your game rules safely and restores crashed matches from saved snapshots — same input state + same move must always produce the exact same new state! Database writes happen cleanly afterward in Step 5.</span>
+        </div>
 
-          <article class="mini-card">
-            <h3>Play Across Wi-Fi / Your Phone</h3>
-            <p class="muted">Add <code>--lan</code> so the dev-kit binds to your Wi-Fi IP instead of localhost-only.</p>
-            <code>npx console-game dev ./my-game --panes --lan</code>
-          </article>
+        <div class="cards-2">
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>File 1: <code>manifest.json</code> (Game ID Card)</strong>
+              <button type="button" class="copy-btn" data-copy-target="manifestExample">Copy</button>
+            </div>
+            <pre id="manifestExample" class="code"><code>{
+  "manifestVersion": 1,
+  "gameId": "b9c1f2e0-7c4d-4b2f-9d18-202612160001",
+  "publicName": "my-studio/tic-tac-toe",
+  "displayName": "My First Tic-Tac-Toe",
+  "version": "1.0.0",
+  "sdkVersion": "^1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": ["wins"],
+  "turnConfig": {
+    "turnTimeoutSeconds": 30,
+    "turnTimeoutAction": "skip",
+    "timerVisible": true
+  }
+}</code></pre>
+            <p class="muted"><code>gameId</code> can be any valid UUID v4 (e.g. run <code>node -e "console.log(crypto.randomUUID())"</code>). For solo score games, set <code>"executionModel": "singleplayer"</code>, <code>minPlayers: 1, maxPlayers: 1</code>, and omit <code>turnConfig</code>.</p>
+          </div>
 
-          <article class="mini-card">
-            <h3>Avoid "Port Already in Use"</h3>
-            <p class="muted">Add <code>--auto-port</code> and it automatically picks free ports if 4300/4310 are busy.</p>
-            <code>npx console-game dev ./my-game --auto-port</code>
-          </article>
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>File 2: <code>server/index.js</code> (Authoritative Game Rules)</strong>
+              <button type="button" class="copy-btn" data-copy-target="serverExample">Copy</button>
+            </div>
+            <pre id="serverExample" class="code"><code>import { z } from "zod";
+import { GamePluginContract } from "game-plugin-sdk/GamePluginContract.js";
+import { InvalidActionError } from "game-plugin-sdk/PluginErrors.js";
 
-          <article class="mini-card">
-            <h3>Save Winners to a Database</h3>
-            <p class="muted">Write one small JS file with <code>onEvent(stream, payload)</code> and pass <code>--db-adapter</code>.</p>
-            <code>--db-adapter ./db/postgres-adapter.mjs</code>
-          </article>
+// 1. Allowed shape of every move sent by players:
+export const actionSchema = z.object({
+  cell: z.number().int().min(0).max(8),
+});
 
-          <article class="mini-card">
-            <h3>Run on Docker or 2+ Computers</h3>
-            <p class="muted">Turn on Redis (<code>--store redis</code>) so separate processes can share rooms and messages.</p>
-            <code>--store redis --redis-url redis://127.0.0.1:6379</code>
-          </article>
+export default class MyGame extends GamePluginContract {
+  getExecutionModel() { return "sync_state"; }
 
-          <article class="mini-card">
-            <h3>Bring Your Own Backend API</h3>
-            <p class="muted">Run only the game server + worker, then control rooms from your own Express/Fastify app.</p>
-            <code>import { createGameServerClient } from "@game-portal/dev-kit/client"</code>
-          </article>
+  // 2. Starting state when host clicks Start Match:
+  getInitialState(playerIds) {
+    return {
+      board: Array(9).fill(null),
+      players: { X: playerIds[0], O: playerIds[1] },
+      turn: playerIds[0],
+    };
+  }
+
+  // 3. Tells Dev-Kit whose turn clock is ticking:
+  getCurrentTurn(state) { return state.turn; }
+
+  // 4. What each individual player is allowed to see:
+  getPlayerView(state, playerId) {
+    const you = state.players.X === playerId ? "X" : "O";
+    return { board: state.board, you, yourTurn: state.turn === playerId };
+  }
+
+  // 5. Check if a move is legal and return the new state:
+  applyAction(state, action, playerId) {
+    if (state.turn !== playerId) throw new InvalidActionError("Not your turn");
+    const { cell } = action.payload;
+    if (state.board[cell] !== null) throw new InvalidActionError("Cell already taken");
+
+    const board = [...state.board];
+    board[cell] = state.players.X === playerId ? "X" : "O";
+    const nextTurn = state.players.X === playerId ? state.players.O : state.players.X;
+    return {
+      newState: { ...state, board, turn: nextTurn },
+      events: [{ type: "MARK_PLACED", data: { cell } }],
+    };
+  }
+
+  // 6. Decide if the match is over:
+  checkWinCondition(state) {
+    const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+    for (const [a, b, c] of lines) {
+      if (state.board[a] &amp;&amp; state.board[a] === state.board[b] &amp;&amp; state.board[a] === state.board[c]) {
+        const winnerId = state.players[state.board[a]];
+        return { ended: true, result: { winnerId, reason: "line", scores: { [winnerId]: 1 } } };
+      }
+    }
+    if (state.board.every(Boolean)) {
+      return { ended: true, result: { winnerId: null, reason: "draw", scores: {} } };
+    }
+    return { ended: false };
+  }
+
+  // 7. (Optional) Used by `console-game simulate` bots:
+  getLegalActions(state, playerId) {
+    if (state.turn !== playerId || this.checkWinCondition(state).ended) return [];
+    return state.board.map((v, i) => (v === null ? { cell: i } : null)).filter(Boolean);
+  }
+}</code></pre>
+          </div>
+        </div>
+
+        <div class="mini-card">
+          <h3>Test Your Rules Before Writing Any UI</h3>
+          <p class="muted">You do not even need a frontend yet. Validate your manifest + run simulated bot matches directly in terminal:</p>
+          <pre class="code"><code># Check manifest + plugin methods + state serialization:
+npx console-game validate . --runtime
+
+# Let bots play 3 full games automatically and verify no crashes or illegal mutations:
+npx console-game simulate . --games 3</code></pre>
         </div>
       </section>
 
-      <section id="simple-docker-db" class="card">
+      <section id="simple-client" class="card">
         <div class="section-head">
-          <h2>4. How Docker, Redis, and Databases Connect (Plain Words)</h2>
-          <p class="muted">Start small in memory, then add Docker + Postgres when you want real persistence.</p>
+          <span class="step-badge">Step 3 · Frontend Connection</span>
+          <h2>3. Connect Your Game UI (<code>dist/index.html</code>)</h2>
+          <p class="muted">Build a tiny browser page with plain HTML/JS or React/Vite — pick Option A for built-in Dev-Kit panes, or Option B for direct HTTP + WebSocket calls.</p>
         </div>
 
-        <div class="cards-3">
-          <article class="mini-card">
-            <h3>Mode 1: Normal (Memory Only)</h3>
-            <p class="muted">Everything lives in RAM. Nothing to install, resets when you stop. Perfect while coding game rules.</p>
-          </article>
-          <article class="mini-card">
-            <h3>Mode 2: Redis + Postgres (Docker)</h3>
-            <p class="muted"><strong>Redis</strong> carries live room tickets and events between containers; <strong>PostgreSQL</strong> stores finished matches permanently in SQL tables.</p>
-          </article>
-          <article class="mini-card">
-            <h3>Mode 3: Separate Machines</h3>
-            <p class="muted">Run <code>start api</code>, <code>start game-server</code>, and <code>start worker</code> on different containers/machines all pointing at the same Redis URL.</p>
-          </article>
+        <div class="cards-2">
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>Option A: Inside Dev-Kit <code>--panes</code> Shell (Fastest Start)</strong>
+              <button type="button" class="copy-btn" data-copy-target="clientFrameExample">Copy</button>
+            </div>
+            <pre id="clientFrameExample" class="code"><code>&lt;!-- Put this in dist/index.html (uses PlatformFrameClient from examples/tic-tac-toe) --&gt;
+&lt;script type="module"&gt;
+import { PlatformFrameClient } from "./platformClient.js";
+
+const sdk = new PlatformFrameClient("b9c1f2e0-7c4d-4b2f-9d18-202612160001");
+await sdk.ready(); // Finishes handshake with Dev-Kit host shell
+
+// Create a room or join someone's 6-letter code:
+const room = await sdk.createRoom({ isPrivate: true, maxPlayers: 2 });
+console.log("Share room code:", room.roomId);
+
+// Listen for match state updates pushed from Worker over WebSocket:
+sdk.on("MATCH_JOINED", ({ initialState }) =&gt; renderBoard(initialState));
+sdk.on("MATCH_STATE_UPDATE", ({ gameState }) =&gt; renderBoard(gameState));
+sdk.on("MATCH_ENDED", ({ result }) =&gt; alert("Winner: " + result.winnerId));
+
+// Host starts match once 2 players joined:
+await sdk.startMatch();
+
+// Send a move (must match actionSchema in server/index.js):
+let seq = 1;
+await sdk.sendAction("PLACE_MARK", { cell: 0 }, seq++);
+&lt;/script&gt;</code></pre>
+            <p class="muted">Tip: copy <a href="../examples/tic-tac-toe/client/src/platformClient.js" target="_blank" rel="noreferrer"><code>platformClient.js</code></a> into your folder, or use Vite to build React/Vue/vanilla into <code>dist/index.html</code>.</p>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>Option B: Direct Browser WebSocket (Standalone Client)</strong>
+              <button type="button" class="copy-btn" data-copy-target="clientDirectWsExample">Copy</button>
+            </div>
+            <pre id="clientDirectWsExample" class="code"><code>// Talk directly to the Dev-Kit HTTP API + WebSocket server from any frontend:
+const API = "http://127.0.0.1:4300";
+const gameId = "b9c1f2e0-7c4d-4b2f-9d18-202612160001";
+
+// 1. Get local test sessions:
+const p1 = await (await fetch(`${API}/host/session/dev-login`, {
+  method: "POST", headers: { "content-type": "application/json" },
+  body: JSON.stringify({ name: "Alice" }),
+})).json();
+
+// 2. Host creates room &amp; gets single-use or JWT wsAuthUrl:
+const room = await (await fetch(`${API}/api/rooms`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-session": p1.session },
+  body: JSON.stringify({ gameId }),
+})).json();
+
+// (Player 2 calls POST /api/rooms/${room.roomId}/ticket with their x-session)
+
+// 3. Open WebSocket to room.wsAuthUrl:
+const ws = new WebSocket(room.wsAuthUrl);
+ws.onmessage = (e) =&gt; {
+  const msg = JSON.parse(e.data);
+  if (msg.type === "HANDSHAKE_COMPLETE") {
+    // Wait until Player 2 joins, then send:
+    // ws.send(JSON.stringify({ type: "START_MATCH", data: {}, sequence: 0, timestamp: Date.now() }));
+  }
+  if (msg.type === "MATCH_STATE_UPDATE") console.log("New board:", msg.data.gameState);
+};
+
+// 4. Send a move over WebSocket:
+function playCell(cell, seq) {
+  ws.send(JSON.stringify({
+    type: "SEND_ACTION",
+    data: { actionId: crypto.randomUUID(), sequence: seq, payload: { cell } },
+    sequence: seq,
+    timestamp: Date.now(),
+  }));
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="simple-run-switches" class="card">
+        <div class="section-head">
+          <span class="step-badge">Step 4 · Launch &amp; Controls</span>
+          <h2>4. Start Your Game &amp; Flip Settings Any Time</h2>
+          <p class="muted">You do not need config files for everyday testing. Pick the switch you want directly on the command line.</p>
         </div>
 
         <div class="code-panel">
           <div class="code-head">
-            <strong>Quick Docker Setup (Starts Redis + PostgreSQL with tables ready)</strong>
-            <button type="button" class="copy-btn" data-copy-target="simpleDocker">Copy</button>
+            <strong>Everyday Commands (Copy &amp; Run in Your Game Folder)</strong>
+            <button type="button" class="copy-btn" data-copy-target="runModesCmd">Copy</button>
           </div>
-          <pre id="simpleDocker" class="code"><code># 1. Start Redis (port 6379) &amp; Postgres (port 5432) via Docker Compose
+          <pre id="runModesCmd" class="code"><code># 1. Start Lightweight Settings Dashboard (Default — HTTP + WS + Worker, zero browser load)
+npx console-game dev .
+
+# 2. Start 2-Player Side-by-Side View (Opens Player 1 &amp; Player 2 browser windows together)
+npx console-game dev . --panes
+
+# 3. Test Vite hot-reload client while keeping Dev-Kit backend running:
+npx console-game dev . --panes --client-url http://localhost:5173
+
+# 4. Simulate 300ms internet lag, auto-pick free ports, and open over Wi-Fi for phones:
+npx console-game dev . --panes --delay 300 --auto-port --lan</code></pre>
+        </div>
+
+        <div class="cards-3">
+          <article class="mini-card">
+            <h3>Default Dashboard (Zero Load)</h3>
+            <p class="muted">Shows API/WS/Client URLs, lets you click <code>0 / 50 / 100 / 300 / 1000 ms</code> network delay live without restarting, and checks Worker health only when you click <strong>Check Health</strong>.</p>
+          </article>
+          <article class="mini-card">
+            <h3>Auto-Reload on File Edits</h3>
+            <p class="muted">Whenever you edit <code>server/index.js</code> or <code>manifest.json</code>, Dev-Kit automatically rebuilds and restarts the local runtime in-place. Turn off with <code>--no-watch</code>.</p>
+          </article>
+          <article class="mini-card">
+            <h3>Play on Phone / Friend's Laptop</h3>
+            <p class="muted">Add <code>--lan</code> so the API, client, and WebSocket advertise your real Wi-Fi LAN IP instead of <code>127.0.0.1</code>.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="simple-databases" class="card">
+        <div class="section-head">
+          <span class="step-badge">Step 5 · Database Connection</span>
+          <h2>5. Connect Any Database (JSON File, SQLite, PostgreSQL, MongoDB, Docker Redis)</h2>
+          <p class="muted">Dev-Kit streams every important game event to <strong>one JS file you control</strong> (<code>--db-adapter ./my-db.mjs</code>). Start with a 12-line JSON file, upgrade to SQLite, or plug in Docker PostgreSQL &amp; Redis.</p>
+        </div>
+
+        <div class="cards-2">
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>Option 1: JSON File (Zero Database Server)</strong>
+              <button type="button" class="copy-btn" data-copy-target="dbJsonExample">Copy</button>
+            </div>
+            <pre id="dbJsonExample" class="code"><code>// save-json.mjs — No database server needed!
+import fs from "node:fs";
+
+export default {
+  async onEvent(stream, payload) {
+    // Runs on "game.finished", "match.completed",
+    // "score.submitted", and "session.events":
+    if (stream === "game.finished") {
+      const file = "./saved-matches.json";
+      const rows = fs.existsSync(file)
+        ? JSON.parse(fs.readFileSync(file, "utf8"))
+        : [];
+      rows.push({
+        matchId: payload.matchId,
+        winnerId: payload.result?.winnerId ?? "draw",
+        endedAt: payload.endedAt,
+      });
+      fs.writeFileSync(file, JSON.stringify(rows, null, 2));
+    }
+  },
+};
+
+// Run: npx console-game dev . --db-adapter ./save-json.mjs</code></pre>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>Option 2: SQLite Database (Local File SQL)</strong>
+              <button type="button" class="copy-btn" data-copy-target="dbSqliteExample">Copy</button>
+            </div>
+            <pre id="dbSqliteExample" class="code"><code>// sqlite-adapter.mjs (npm install better-sqlite3)
+import Database from "better-sqlite3";
+
+const db = new Database("./game.db");
+db.exec(`CREATE TABLE IF NOT EXISTS matches (
+  match_id TEXT PRIMARY KEY,
+  winner_id TEXT,
+  result_json TEXT,
+  ended_at INTEGER
+)`);
+
+export default {
+  async onEvent(stream, payload) {
+    if (stream === "game.finished") {
+      db.prepare("INSERT OR IGNORE INTO matches VALUES (?, ?, ?, ?)")
+        .run(
+          payload.matchId,
+          payload.result?.winnerId ?? null,
+          JSON.stringify(payload.result),
+          payload.endedAt,
+        );
+    }
+  },
+};
+
+// Run: npx console-game dev . --db-adapter ./sqlite-adapter.mjs</code></pre>
+          </div>
+        </div>
+
+        <div class="code-panel">
+          <div class="code-head">
+            <strong>Option 3: Docker Redis + PostgreSQL (Production-Like Local Setup)</strong>
+            <button type="button" class="copy-btn" data-copy-target="dbDockerCmd">Copy</button>
+          </div>
+          <pre id="dbDockerCmd" class="code"><code># Why Redis + Postgres?
+# • Redis stores live room tickets/state &amp; carries messages when you split processes or containers.
+# • PostgreSQL permanently saves finished match history &amp; scores via --db-adapter.
+
+# 1. Start both Docker containers (tables auto-created by postgres-schema.sql):
 docker compose -f examples/tic-tac-toe/docker-compose.yml up -d
 
-# 2. Launch Tic-Tac-Toe connected to both Docker services over WebSockets
+# 2. Run with Redis + PostgreSQL + Split Processes + JWT WebSocket Auth:
 REDIS_URL=redis://127.0.0.1:6379 \
 DATABASE_URL=postgres://gamehost:gamehost_dev_password@127.0.0.1:5432/gamehost_ttt \
-pnpm devkit dev ./examples/tic-tac-toe \
+npx console-game dev ./examples/tic-tac-toe \
   --store redis \
   --topology split \
   --redis-url redis://127.0.0.1:6379 \
   --db-adapter ./examples/tic-tac-toe/db/postgres-adapter.mjs \
-  --ws-auth-secret my-local-secret</code></pre>
+  --ws-auth-secret "my-local-jwt-secret"</code></pre>
+        </div>
+
+        <div class="note-box">
+          <strong>Need custom database storage for rooms, live snapshots, async games, or leaderboards?</strong>
+          <span>Your <code>--db-adapter</code> file can optionally export <code>asyncGames</code>, <code>scores</code>, <code>rooms</code>, and <code>gameStates</code> objects alongside <code>onEvent</code> (see Section 12 for full signatures). Anything you omit automatically uses safe in-memory storage!</span>
+        </div>
+      </section>
+
+      <section id="simple-custom-api" class="card">
+        <div class="section-head">
+          <span class="step-badge">Step 6 · Bring Your Own API Server</span>
+          <h2>6. Connect Your Own Express / Fastify Backend (Optional)</h2>
+          <p class="muted">When you want real user accounts, matchmaking queues, payments, or custom REST routes, let Dev-Kit run only the WebSocket <code>game-server</code> + <code>worker</code> and talk to them from your own server.</p>
+        </div>
+
+        <div class="cards-2">
+          <div class="mini-card">
+            <h3>1. Boot Game-Server + Worker Only</h3>
+            <pre class="code"><code># Terminal 1: Start WebSocket Game-Server + Worker with shared JWT secret
+npx console-game start game-server ./my-first-game \
+  --store redis --redis-url redis://127.0.0.1:6379 \
+  --ws-port 4310 --ws-auth-secret "super-secret"
+
+npx console-game start worker ./my-first-game \
+  --store redis --redis-url redis://127.0.0.1:6379</code></pre>
+            <p class="muted">Your own API never has to touch game-server's Redis tickets directly when both share <code>WS_AUTH_SECRET</code> — <code>createGameServerClient</code> mints WebSocket join URLs locally via HS256 JWTs.</p>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-head">
+              <strong>2. Call Game-Server from Your Own Express App</strong>
+              <button type="button" class="copy-btn" data-copy-target="customApiExample">Copy</button>
+            </div>
+            <pre id="customApiExample" class="code"><code>import express from "express";
+import { createGameServerClient } from "@game-portal/dev-kit/client";
+
+const gs = createGameServerClient({
+  mode: "redis", // or "http" with bridgeUrl: "http://127.0.0.1:4310" in memory split mode
+  redisUrl: "redis://127.0.0.1:6379",
+  wsAuthSecret: "super-secret",
+});
+
+// Listen for finished matches &amp; write to any DB you already use in your backend:
+await gs.onEvent("game.finished", async (ev) =&gt; {
+  console.log("Save match result to my DB:", ev.matchId, ev.result);
+});
+
+const app = express();
+app.use(express.json());
+app.post("/play", async (req, res) =&gt; {
+  // Returns { roomId, wsAuthUrl } for your browser client to connect WebSocket:
+  const room = await gs.createRoom({ gameId: req.body.gameId, userId: req.body.userId });
+  res.json(room);
+});
+app.listen(8080);</code></pre>
+          </div>
         </div>
       </section>
 
       <section id="simple-ttt" class="card">
         <div class="section-head">
-          <h2>5. Tic-Tac-Toe Over WebSockets (2 Ways to Run It)</h2>
-          <p class="muted">Located at <code>examples/tic-tac-toe/</code>. Runs strictly over WebSockets (`sync_state`).</p>
+          <span class="step-badge">Step 7 · Ready-to-Run Example</span>
+          <h2>7. Try the Complete WebSocket Tic-Tac-Toe Example Right Now</h2>
+          <p class="muted">Everything covered above is already built and working inside <code>examples/tic-tac-toe/</code> (strictly WebSockets, zero WebRTC complexity).</p>
         </div>
 
         <div class="cards-2">
           <article class="mini-card">
-            <h3>Normal Mode (In-Memory WebSocket Match)</h3>
-            <p class="muted">Starts API, WebSocket game-server, and worker on one process, connects Alice &amp; Bob sockets, and plays a 5-move top-row win.</p>
+            <h3>Run In-Memory WebSocket Match Script</h3>
+            <p class="muted">Starts API + WebSocket game-server + worker, logs Alice &amp; Bob in, connects 2 WebSockets, and plays a 5-move top-row victory.</p>
             <pre class="code" id="tttNormalCmd"><code>node examples/tic-tac-toe/run-normal.mjs</code></pre>
             <button type="button" class="copy-btn" data-copy-target="tttNormalCmd">Copy</button>
           </article>
 
           <article class="mini-card">
-            <h3>Docker Redis + PostgreSQL Mode</h3>
-            <p class="muted">Uses split topology, stateless JWT WebSocket auth, Redis Streams, and custom worker ID <code>ttt-worker-1</code>, then verifies rows saved in PostgreSQL.</p>
-            <pre class="code" id="tttPgCmd"><code>REDIS_URL=redis://127.0.0.1:6379 \
+            <h3>Run Full Docker Redis + PostgreSQL Script</h3>
+            <p class="muted">Starts split topology, JWT WebSocket auth, Redis Streams, custom worker ID <code>ttt-worker-1</code>, and verifies rows written to PostgreSQL.</p>
+            <pre class="code" id="tttPgCmd"><code>docker compose -f examples/tic-tac-toe/docker-compose.yml up -d
+REDIS_URL=redis://127.0.0.1:6379 \
 DATABASE_URL=postgres://gamehost:gamehost_dev_password@127.0.0.1:5432/gamehost_ttt \
 node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
             <button type="button" class="copy-btn" data-copy-target="tttPgCmd">Copy</button>
@@ -225,8 +595,8 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
 
       <section id="screenshots" class="card">
         <div class="section-head">
-          <h2>6. Real Chromium Screenshots</h2>
-          <p class="muted">Captured directly from live runs of our WebSocket Tic-Tac-Toe example and Dev-Kit UI. Click any image to zoom.</p>
+          <h2>8. Real Screenshots (What You Will See in Chrome)</h2>
+          <p class="muted">Captured directly from live Tic-Tac-Toe runs. Click any screenshot to zoom in.</p>
         </div>
 
         <div class="gallery">
@@ -234,15 +604,15 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
             <img src="./assets/screenshots/01-settings-dashboard.png" alt="Default Dev-Kit Settings Dashboard in Chromium" data-zoom="true" />
             <figcaption>
               <strong>1. Default Settings Dashboard</strong>
-              <span>Zero-polling HTML/JS dashboard showing active URLs, `300 ms` delay preset applied live, WebSocket transport, and on-demand Health JSON.</span>
+              <span>Shows live URLs, <code>300 ms</code> lag preset applied with no restart, WebSocket mode, and on-demand Worker health.</span>
             </figcaption>
           </figure>
 
           <figure class="shot-card">
             <img src="./assets/screenshots/02-devkit-panes-ttt.png" alt="Multi-Pane Tic-Tac-Toe over WebSocket in Chromium" data-zoom="true" />
             <figcaption>
-              <strong>2. Normal In-Memory `--panes` UI</strong>
-              <span>Alice (X) and Bob (O) connected over WebSockets inside isolated browser iframes finishing a 5-move Tic-Tac-Toe win.</span>
+              <strong>2. 2-Player <code>--panes</code> Mode</strong>
+              <span>Alice (X) and Bob (O) side-by-side over WebSockets finishing a 5-move Tic-Tac-Toe match.</span>
             </figcaption>
           </figure>
 
@@ -250,22 +620,22 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
             <img src="./assets/screenshots/03-redis-postgres-dashboard.png" alt="Dev-Kit Dashboard with Docker Redis and Postgres Adapter" data-zoom="true" />
             <figcaption>
               <strong>3. Docker Redis + Postgres + Custom Worker</strong>
-              <span>Connected in <code>split</code> + <code>store: redis</code> mode with <code>jwt</code> auth, <code>postgres-adapter.mjs</code>, and custom worker <code>ttt-worker-1</code> healthy.</span>
+              <span>Split topology connected to Redis Streams, PostgreSQL adapter, JWT WS auth, and healthy <code>ttt-worker-1</code>.</span>
             </figcaption>
           </figure>
         </div>
       </section>
 
-      <!-- ══════════════════════ PART 2: TECHNICAL DETAILS ══════════════════════ -->
+      <!-- ══════════════════════ PART 2: TECHNICAL REFERENCE ══════════════════════ -->
       <div class="part-banner tech-banner">
-        <span class="pill info">Part 2 · Technical Details &amp; Deep Reference</span>
-        <p>Exact CLI builder, internals, subpath APIs, PostgreSQL/MongoDB adapters, resolved dev-kit bug fixes, and full error catalog.</p>
+        <span class="pill info">Part 2 · Technical Reference &amp; Production Specs</span>
+        <p>Use this half as a lookup table once your game works: interactive flag/API generator, wire architecture, JWT &amp; reconnect contracts, multi-database repo hooks, resolved dev-kit bug fixes, and error codes.</p>
       </div>
 
       <section id="tech-builder" class="card">
         <div class="section-head">
-          <h2>7. Interactive CLI &amp; Programmatic Configurator</h2>
-          <p class="muted">Adjust flags below to generate exact CLI and Node API calls with automatic compatibility guardrails.</p>
+          <h2>9. Interactive CLI &amp; Programmatic Code Builder</h2>
+          <p class="muted">Pick your exact runtime switches to generate ready-to-paste terminal commands and Node API code with automatic compatibility warnings.</p>
         </div>
 
         <div class="builder-grid">
@@ -377,32 +747,38 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
 
       <section id="tech-flags" class="card">
         <div class="section-head">
-          <h2>8. Complete CLI Flag &amp; Runtime Endpoint Reference</h2>
-          <p class="muted">Every CLI option, HTTP settings endpoint, and environment variable.</p>
+          <h2>10. Complete CLI Subcommands, Flags &amp; Endpoints</h2>
+          <p class="muted">Every CLI subcommand, option flag, and HTTP control route shipped in <code>console-game</code>.</p>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Flag / Endpoint</th>
+                <th>Command / Flag / Endpoint</th>
                 <th>Default</th>
                 <th>Technical Behavior</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>--panes</code></td><td>Off</td><td>Switches <code>dev</code> from Settings Dashboard to multi-player iframe shell (<code>--players 1..8</code>).</td></tr>
-              <tr><td><code>--delay &lt;ms&gt;</code></td><td><code>0</code></td><td>Global FIFO edge delay (<code>0..30000 ms</code>) across Express requests + WebSocket frames; <code>0</code> avoids all timers.</td></tr>
-              <tr><td><code>PATCH /__dev/settings</code></td><td>JSON body</td><td>Updates <code>{ delayMs }</code> live without restart and broadcasts SSE <code>settings-updated</code> on <code>GET /__dev/events</code>.</td></tr>
+              <tr><td><code>console-game dev [dir]</code></td><td>Dashboard mode</td><td>Starts API + WS Game-Server + Worker (for <code>sync_state</code>) + Settings UI; auto-rebuilds server changes.</td></tr>
+              <tr><td><code>console-game start &lt;role&gt; [dir]</code></td><td><code>all|api|game-server|worker|dashboard</code></td><td>Runs any single layer independently so you can split across processes, containers, or machines.</td></tr>
+              <tr><td><code>console-game validate &lt;dir&gt; [--runtime]</code></td><td>Off</td><td>Validates <code>manifest.json</code>, dist files, plugin exports, and optionally exercises 1 runtime match.</td></tr>
+              <tr><td><code>console-game simulate &lt;dir&gt; [--games 3]</code></td><td><code>3 games</code></td><td>Plays automated bot matches using <code>getLegalActions()</code> and snapshot-restore determinism checks.</td></tr>
+              <tr><td><code>console-game bundle &lt;dir&gt; --out &lt;out&gt;</code></td><td>Required <code>--out</code></td><td>Produces standalone production game artifact ZIP/bundle cleanly even without a custom <code>vite.config.js</code>.</td></tr>
+              <tr><td><code>--panes</code> / <code>--players &lt;1..8&gt;</code></td><td>Off / <code>minPlayers</code></td><td>Switches <code>dev</code> into multi-iframe player view for local 1-computer multiplayer testing.</td></tr>
+              <tr><td><code>--client-url &lt;httpUrl&gt;</code></td><td>Auto <code>dist/</code></td><td>Points player frames at an external Vite dev server (e.g. <code>http://localhost:5173</code>) instead of static <code>dist/</code>.</td></tr>
+              <tr><td><code>--delay &lt;ms&gt;</code></td><td><code>0</code></td><td>Global FIFO edge delay (<code>0..30000 ms</code>) across HTTP responses and WebSocket frames; <code>0</code> adds zero timers.</td></tr>
+              <tr><td><code>PATCH /__dev/settings</code></td><td>JSON body</td><td>Live-updates <code>{ delayMs }</code> with zero restart and notifies dashboard via SSE <code>GET /__dev/events</code>.</td></tr>
               <tr><td><code>GET /__dev/health</code></td><td>On-demand</td><td>Fetches live <code>gameServer.health()</code> only when requested (zero background polling).</td></tr>
-              <tr><td><code>--store memory|redis</code></td><td><code>memory</code></td><td><code>redis</code> uses <code>ioredis</code> Streams + Pub/Sub; <code>--lan</code> / <code>--bind 0.0.0.0</code> for GS/Worker requires <code>redis</code> (<code>E9106</code>).</td></tr>
+              <tr><td><code>--store memory|redis</code></td><td><code>memory</code></td><td><code>redis</code> uses <code>ioredis</code> Streams + Pub/Sub; remote <code>--lan</code> / <code>--bind 0.0.0.0</code> GS/Worker requires <code>redis</code> (<code>E9106</code>).</td></tr>
               <tr><td><code>--topology single|split</code></td><td><code>single</code></td><td><code>split</code> + <code>memory</code> exposes loopback <code>/__internal/*</code> HTTP bridge; <code>split</code> + <code>redis</code> uses Redis Streams.</td></tr>
-              <tr><td><code>--redis-url</code> / <code>--bus-redis-url</code></td><td><code>null</code></td><td>Separates room/stream Redis from Game-Server↔Worker Pub/Sub Redis if desired.</td></tr>
-              <tr><td><code>--ws-auth-secret</code></td><td><code>null</code></td><td>Enables stateless HS256 JWT tokens on <code>/ws?token=&lt;jwt&gt;</code>; falls back to Redis/memory single-use tickets when unset.</td></tr>
-              <tr><td><code>--db-adapter &lt;file&gt;</code></td><td><code>null</code></td><td>Loads ESM/CJS adapter module exporting <code>onEvent(stream, payload, meta)</code> and optional repo overrides.</td></tr>
-              <tr><td><code>--worker-id</code> / <code>--machine-id</code></td><td><code>worker-0</code></td><td>Worker registers on <code>WorkerHealthMonitor</code>; <code>RoomManager</code> balances across live <code>"up"</code> workers dynamically.</td></tr>
-              <tr><td><code>--auto-port</code> / <code>--port</code></td><td><code>4300</code></td><td>Resolves next free port instead of failing <code>E9103</code> on <code>EADDRINUSE</code>.</td></tr>
-              <tr><td><code>--manifest &lt;file&gt;</code></td><td>From <code>gameDir</code></td><td>Lets <code>api</code> and <code>game-server</code> boot from <code>manifest.json</code> alone without game plugin source code.</td></tr>
+              <tr><td><code>--redis-url</code> / <code>--bus-redis-url</code></td><td><code>null</code></td><td>Optionally splits room/command Redis from internal Game-Server↔Worker Pub/Sub Redis.</td></tr>
+              <tr><td><code>--ws-auth-secret</code></td><td><code>null</code></td><td>Enables stateless HS256 JWT validation on <code>/ws?token=&lt;jwt&gt;</code>; uses single-use tickets when unset.</td></tr>
+              <tr><td><code>--db-adapter &lt;file&gt;</code></td><td><code>null</code></td><td>Imports ESM/CJS file with <code>onEvent(stream, payload, meta)</code> and optional custom repository overrides.</td></tr>
+              <tr><td><code>--worker-id</code> / <code>--machine-id</code></td><td><code>worker-0</code></td><td>Worker registers on <code>WorkerHealthMonitor</code>; <code>RoomManager</code> routes rooms dynamically to live workers.</td></tr>
+              <tr><td><code>--auto-port</code> / <code>--port</code></td><td><code>4300</code></td><td>Scans free ports instead of failing <code>E9103</code> when ports are occupied.</td></tr>
+              <tr><td><code>--manifest &lt;file&gt;</code></td><td>From <code>gameDir</code></td><td>Lets <code>api</code> and <code>game-server</code> boot from <code>manifest.json</code> alone without shipping server plugin source.</td></tr>
             </tbody>
           </table>
         </div>
@@ -410,8 +786,8 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
 
       <section id="tech-architecture" class="card">
         <div class="section-head">
-          <h2>9. Technical Architecture, Auth Tokens &amp; Package Exports</h2>
-          <p class="muted">How the layers communicate inside `@game-portal/dev-kit`.</p>
+          <h2>11. Architecture, Wire Tokens &amp; Package Subpaths</h2>
+          <p class="muted">How the standalone layers talk inside <code>@game-portal/dev-kit</code>.</p>
         </div>
 
         <div class="arch-diagram">
@@ -436,22 +812,22 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
 
         <div class="cards-2">
           <article class="mini-card">
-            <h3>Subpath Entrypoints (Bundled Standalone ESM)</h3>
+            <h3>Package Entrypoints (Bundled Standalone ESM)</h3>
             <ul class="clean-list">
               <li><code>@game-portal/dev-kit</code> — Full exports (layers, client, JWT, delay, adapters)</li>
               <li><code>@game-portal/dev-kit/client</code> — <code>createGameServerClient</code> (<code>memory</code> | <code>http</code> | <code>redis</code>)</li>
               <li><code>@game-portal/dev-kit/layers</code> — <code>startLayer</code> (<code>all</code>, <code>api</code>, <code>game-server</code>, <code>worker</code>, <code>dashboard</code>)</li>
               <li><code>@game-portal/dev-kit/wsJwt</code> — <code>signWsJoinToken</code> &amp; <code>verifyWsJoinToken</code></li>
-              <li><code>@game-portal/dev-kit/createDevApiApp</code> — Local dev REST router</li>
+              <li><code>@game-portal/dev-kit/createDevApiApp</code> — Mountable dev REST router</li>
               <li><code>@game-portal/dev-kit/startDevKit</code> — Multi-pane UI orchestrator</li>
             </ul>
           </article>
           <article class="mini-card">
-            <h3>WebSocket Auth &amp; Reconnect Flow</h3>
+            <h3>WebSocket Auth &amp; Reconnect Contract</h3>
             <ul class="clean-list">
-              <li><strong>HS256 JWT (<code>--ws-auth-secret</code>):</strong> External APIs sign join tokens directly offline via <code>signWsJoinToken()</code> without touching game-server Redis ticket keys.</li>
-              <li><strong>Ticket Fallback:</strong> Single-use 32-byte hex ticket validated via <code>GETDEL</code> (Redis) or <code>MemoryWsTickets</code>.</li>
-              <li><strong>Disconnect Recovery (<code>?resume=</code>):</strong> <code>game-server</code> returns <code>reassumptionToken</code> in <code>HANDSHAKE_COMPLETE</code>; reconnects preserve match seat and replay latest snapshot.</li>
+              <li><strong>HS256 JWT (<code>--ws-auth-secret</code>):</strong> External backends sign join tokens directly offline via <code>signWsJoinToken()</code> without touching game-server Redis ticket keys.</li>
+              <li><strong>Ticket Mode:</strong> Single-use 32-byte hex ticket verified via <code>GETDEL</code> (Redis) or <code>MemoryWsTickets</code>.</li>
+              <li><strong>Disconnect Recovery (<code>?resume=</code>):</strong> <code>game-server</code> sends <code>reassumptionToken</code> in <code>HANDSHAKE_COMPLETE</code>; reconnecting replays the latest match snapshot cleanly.</li>
             </ul>
           </article>
         </div>
@@ -459,15 +835,16 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
 
       <section id="tech-databases" class="card">
         <div class="section-head">
-          <h2>10. Technical Database &amp; Multi-Container Patterns</h2>
-          <p class="muted">Copy-ready implementations for PostgreSQL, custom API servers, and MongoDB/SQLite.</p>
+          <h2>12. Deep Database Adapter Hooks &amp; Multi-Container Patterns</h2>
+          <p class="muted">Complete adapter code for PostgreSQL, SQLite + Full Store Overrides, MongoDB, Custom Express APIs, and Multi-Container Docker.</p>
         </div>
 
         <div class="tabs" id="dbTabs">
           <button type="button" class="tab active" data-tab="pg-adapter">1. PostgreSQL (--db-adapter)</button>
-          <button type="button" class="tab" data-tab="custom-api">2. Custom Express API + Postgres</button>
-          <button type="button" class="tab" data-tab="multi-docker">3. Multi-Container Docker Split</button>
-          <button type="button" class="tab" data-tab="mongo-sqlite">4. MongoDB / SQLite</button>
+          <button type="button" class="tab" data-tab="sqlite-json">2. Full Repo Overrides (asyncGames/rooms/scores)</button>
+          <button type="button" class="tab" data-tab="mongo-adapter">3. MongoDB Adapter</button>
+          <button type="button" class="tab" data-tab="custom-api">4. Custom Express + Client SDK</button>
+          <button type="button" class="tab" data-tab="multi-docker">5. Multi-Container Split</button>
         </div>
 
         <div id="tab-pg-adapter" class="tab-panel active">
@@ -498,6 +875,56 @@ export default {
 };</code></pre>
         </div>
 
+        <div id="tab-sqlite-json" class="tab-panel">
+          <pre class="code"><code>// Complete shape accepted by `--db-adapter &lt;file&gt;` (all keys optional):
+export default {
+  // 1. Stream consumer for finished matches, async completions, singleplayer scores &amp; session logs:
+  async onEvent(stream, payload, meta) { /* "game.finished" | "match.completed" | "score.submitted" | "session.events" */ },
+
+  // 2. Optional Async Game DB storage (anything omitted falls back to Memory):
+  asyncGames: {
+    async create(match) {},
+    async get(matchId) {},
+    async getForUpdate(matchId, tx) {},
+    async listActiveForUser(userId, gameId, limit) {},
+    async update(matchId, fields, tx) {},
+    async listActiveIdleSince(cutoffMs, limit) {},
+    async updateIfVersion(matchId, expectedVersion, fields, tx) {},
+    async appendMove(matchId, move, tx) {},
+    // Optional transactions: begin(), commit(tx), rollback(tx)
+  },
+
+  // 3. Optional Singleplayer Scores + Leaderboard storage:
+  scores: {
+    async create(submission) {},
+    async submitLeaderboard(entry) {},
+  },
+
+  // 4. Optional Room &amp; Live Snapshot storage overrides:
+  rooms: { addRoom(id, data, ttl) {}, getRoom(id) {}, delRoom(id, hostId) {} },
+  gameStates: { saveGameState(r, s, t) {}, getGameState(r) {}, delGameState(r, s, t) {}, clearGameState(r) {} },
+};</code></pre>
+        </div>
+
+        <div id="tab-mongo-adapter" class="tab-panel">
+          <pre class="code"><code>import { MongoClient } from "mongodb";
+const client = await new MongoClient(process.env.MONGO_URL).connect();
+const db = client.db("gamehost");
+
+export default {
+  async onEvent(stream, payload, meta) {
+    await db.collection("stream_events").updateOne(
+      { stream, messageId: meta.id ?? payload.matchId },
+      { $setOnInsert: { stream, messageId: meta.id, payload, createdAt: new Date() } },
+      { upsert: true },
+    );
+    if (stream === "game.finished") {
+      await db.collection("matches").updateOne({ _id: payload.matchId }, { $setOnInsert: payload }, { upsert: true });
+    }
+  },
+};</code></pre>
+        </div>
+
         <div id="tab-custom-api" class="tab-panel">
           <pre class="code"><code>import express from "express";
 import pg from "pg";
@@ -510,60 +937,45 @@ const gs = createGameServerClient({
   wsAuthSecret: process.env.WS_AUTH_SECRET,
 });
 
-await gs.onEvent("game.finished", async (ev) => {
+await gs.onEvent("game.finished", async (ev) =&gt; {
   await db.query("INSERT INTO ttt_matches(...) VALUES(...) ON CONFLICT DO NOTHING", [ev.matchId]);
 }, { group: "custom-api-writer" });
 
 const app = express();
-app.post("/matches", async (req, res) => {
+app.post("/matches", async (req, res) =&gt; {
   const room = await gs.createRoom({ gameId: req.body.gameId, userId: req.user.id });
   res.json(room); // includes wsAuthUrl (/ws?token=&lt;jwt&gt;)
 });</code></pre>
         </div>
 
         <div id="tab-multi-docker" class="tab-panel">
-          <pre class="code"><code># Container 1: WebSocket Game-Server (manifest only)
+          <pre class="code"><code># Container 1: WebSocket Game-Server (needs only manifest.json)
 npx console-game start game-server --manifest ./manifest.json \
   --store redis --redis-url redis://redis:6379 --bus-redis-url redis://redis:6379 \
   --bind 0.0.0.0 --ws-port 4310 --public-ws-url ws://localhost:4310 \
   --machine-id gs-1 --ws-auth-secret "$WS_AUTH_SECRET"
 
-# Container 2: Game Worker (authoritative logic)
+# Container 2: Game Worker (runs authoritative server/index.js)
 npx console-game start worker ./examples/tic-tac-toe \
   --store redis --redis-url redis://redis:6379 --bus-redis-url redis://redis:6379 \
   --machine-id gs-1 --worker-id ttt-worker-1
 
-# Container 3: API + Postgres DB Adapter
+# Container 3: Starter API + Postgres DB Adapter
 npx console-game start api --manifest ./manifest.json \
   --store redis --redis-url redis://redis:6379 \
-  --db-adapter ./db/postgres-adapter.mjs \
+  --db-adapter ./examples/tic-tac-toe/db/postgres-adapter.mjs \
   --bind 0.0.0.0 --api-port 4300 --ws-auth-secret "$WS_AUTH_SECRET"</code></pre>
-        </div>
-
-        <div id="tab-mongo-sqlite" class="tab-panel">
-          <pre class="code"><code>import { MongoClient } from "mongodb";
-const client = await new MongoClient(process.env.MONGO_URL).connect();
-const db = client.db("gamehost");
-
-export default {
-  async onEvent(stream, payload, meta) {
-    await db.collection("stream_events").insertOne({ stream, messageId: meta.id, payload });
-    if (stream === "game.finished") {
-      await db.collection("matches").updateOne({ _id: payload.matchId }, { $setOnInsert: payload }, { upsert: true });
-    }
-  },
-};</code></pre>
         </div>
       </section>
 
       <section id="tech-errors" class="card">
         <div class="section-head">
-          <h2>11. Rectified Dev-Kit Bugs &amp; Complete Error Catalog</h2>
-          <p class="muted">Includes all 6 fixes shipped in Dev-Kit plus every runtime error code across the platform.</p>
+          <h2>13. Resolved Dev-Kit Bugs &amp; Error Catalog</h2>
+          <p class="muted">Search all 6 fixed dev-kit issues plus every platform runtime code (<code>E1xxx</code>–<code>E91xx</code>).</p>
         </div>
 
         <div class="error-toolbar">
-          <input id="errSearch" type="search" placeholder="Search code or keyword (fixed, worker, ssl, redis, E9103)…" />
+          <input id="errSearch" type="search" placeholder="Search error code or symptom (fixed, worker, ssl, sqlite, redis, E9103)…" />
           <div class="filter-pills" id="errFilters">
             <button type="button" class="pill-btn active" data-cat="all">All</button>
             <button type="button" class="pill-btn" data-cat="fixed">Fixed Dev-Kit Bugs (6)</button>
