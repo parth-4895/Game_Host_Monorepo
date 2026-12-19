@@ -3,7 +3,7 @@ import { z } from "zod";
 import semver from "semver";
 
 export const MANIFEST_VERSION = 1;
-export const PLUGIN_SDK_VERSION = "1.0.0";
+export const PLUGIN_SDK_VERSION = "1.0.1";
 export const THIRD_PARTY_MODELS = Object.freeze(["sync_state", "async", "singleplayer"]);
 export const compareGameVersions = semver.compare;
 

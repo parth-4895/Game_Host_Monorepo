@@ -10,8 +10,9 @@ on:
         description: Existing source tag matching v plus manifest.version
         required: true
       platform-ref:
-        description: Full 40-character commit SHA for the platform build tools
-        required: true
+        description: Full 40-character commit SHA for the platform build tools (defaults to current commit on manual dispatch)
+        required: false
+        default: ''
       simulation-scenario:
         description: Optional repository path to an action scenario (required without getLegalActions)
         required: false
@@ -41,18 +42,26 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Validate immutable platform ref
+        id: platform-ref
         env:
-          PLATFORM_REF: ${{ inputs.platform-ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PLATFORM_REF: ${{ inputs.platform-ref }}
+          DEFAULT_SHA: ${{ github.sha }}
         run: |
+          PLATFORM_REF="$INPUT_PLATFORM_REF"
+          if [ -z "$PLATFORM_REF" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            PLATFORM_REF="$DEFAULT_SHA"
+          fi
           if ! [[ "$PLATFORM_REF" =~ ^[0-9a-f]{40}$ ]]; then
             echo "platform-ref must be a full lowercase commit SHA" >&2
             exit 1
           fi
+          echo "sha=$PLATFORM_REF" >> "$GITHUB_OUTPUT"
       - name: Check out platform build tools
         uses: actions/checkout@v4
         with:
           repository: parth-4895/Game_Host_Monorepo
-          ref: ${{ inputs.platform-ref }}
+          ref: ${{ steps.platform-ref.outputs.sha }}
           path: platform
           persist-credentials: false
       - name: Check out game release tag

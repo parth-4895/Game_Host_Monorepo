@@ -1,0 +1,11 @@
+[
+  { "player": 1, "payload": { "col": 3 }, "expectError": "E3007" },
+  { "player": 0, "payload": { "col": 99 }, "expectError": "E3006" },
+  { "player": 0, "payload": { "col": 3 } },
+  { "player": 1, "payload": { "col": 2 } },
+  { "player": 0, "payload": { "col": 3 } },
+  { "player": 1, "payload": { "col": 2 } },
+  { "player": 0, "payload": { "col": 3 } },
+  { "player": 1, "payload": { "col": 2 } },
+  { "player": 0, "payload": { "col": 3 } }
+]

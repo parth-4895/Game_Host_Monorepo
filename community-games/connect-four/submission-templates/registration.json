@@ -1,0 +1,6 @@
+{
+  "gameId": "8b5c2d1e-4f3a-4b9c-8e7d-2a1f6c9b4d0e",
+  "publicName": "community/connect-four",
+  "repository": "example-dev/connect-four",
+  "allowedSubmitterIds": ["123456"]
+}

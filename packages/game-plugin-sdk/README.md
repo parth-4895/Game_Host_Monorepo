@@ -13,7 +13,7 @@ Install the SemVer release matching your game manifest's `sdkVersion` range:
 npm install game-plugin-sdk
 ```
 
-Browser clients install `@parthgoyal123/console-sdk` (or `@parthgoyal123/console-sdk-async` for async turn-based games). Inside the monorepo, packages are developed together via pnpm workspaces.
+Browser clients install `@parthgoyal123/console-sdk` (or `@parthgoyal123/console-sdk-async` for async turn-based games). For local playtesting, bundling, validation, and bot/scenario simulation, install `@parthgoyal123/dev-kit` as a dev dependency (`npm install -D @parthgoyal123/dev-kit`). Inside the monorepo, packages are developed together via pnpm workspaces.
 
 ## Imports
 
@@ -42,6 +42,4 @@ public-name identity against the platform-owned registration and rejects third-p
 `sync_tick` submissions. Identity is assigned by the platform; never generate a new
 game UUID from a GitHub repository or release tag.
 
-See `../../docs/DEVELOPER_PIPELINE.md` and `../../registry/README.md` for building,
-GitHub submission metadata and review gates. A passing submission check does not
-publish a game or enable public server-plugin execution.
+Install `@parthgoyal123/dev-kit` to run your game locally (`npx console-game dev`), build deterministic release archives (`npx console-game bundle`), and run runtime conformance & simulation checks (`npx console-game validate --runtime` and `npx console-game simulate`). A passing local check or submission check does not publish a game or enable public server-plugin execution.

@@ -20,13 +20,17 @@ name stays unchanged. Internal-only workspace packages such as
 | `@parthgoyal123/console-sdk-shared` | Shared browser protocol values and schemas | `1.0.0` |
 | `@parthgoyal123/console-sdk` | Browser room/session/action SDK | `1.0.0` |
 | `@parthgoyal123/console-sdk-async` | Async browser SDK | `1.0.0` |
+| `@parthgoyal123/dev-kit` | Standalone clean-room local dev runner, bundler, validator, and simulator (`console-game` CLI) | `1.0.0` |
 
-The registry's published `game-plugin-sdk` remains `1.0.0`. The workspace source
-is prepared as `1.0.1` with the shared Zod 4 dependency; this new package version
-has not been published. Existing `1.0.0` package contents remain immutable.
+All five packages above are published at `1.0.0` on npm (including the standalone
+`@parthgoyal123/dev-kit@1.0.0` package with its clean-room local runtime and bundled
+dev-kit UI in `dist-ui/`, containing zero imports from `apps/*` or private
+`@game-portal/*` packages). The workspace source also prepares unpublished patch
+updates for `game-plugin-sdk@1.0.1` (shared Zod 4 dependency) and
+`@parthgoyal123/console-sdk@1.0.1` (trimmed packed file list). Existing `1.0.0`
+package contents remain immutable.
 
-All four packages declare public registry access, repository metadata and an
-explicit file list. Their versions follow SemVer: patch releases preserve the
+All five publishable packages declare public registry access and an explicit file list. Their versions follow SemVer: patch releases preserve the
 contract, minor releases add backward-compatible exports or hooks, and major
 releases may change the contract. A major SDK release requires a compatibility
 notice and the deprecation window recorded by the release service before the
@@ -34,15 +38,13 @@ old major is disabled.
 
 The packages are still developed as one pnpm workspace. SDK-to-SDK dependencies
 use `workspace:^`, which pnpm rewrites to SemVer-compatible ranges when packed.
+`@parthgoyal123/dev-kit` depends on `game-plugin-sdk@^1.0.0` so it works cleanly with
+both published `1.0.0` and workspace `1.0.1` without requiring private backend packages.
 Other monorepo consumers may keep `workspace:*`. Do not copy a workspace
-package.json directly into an independent game repository. Use the pinned
-external-game workflow or a published package tarball instead.
+package.json directly into an independent game repository. Use published npm
+packages (or a packed tarball during pre-release testing) instead.
 
-The `Validate published SDK packages` workflow packs all four packages and installs
-them as tarball dependencies in a temporary sample game outside the workspace. The
-sample imports their public entry points and validates a manifest through the
-published plugin SDK surface. This catches missing packed files and dependencies
-that still point at `workspace:*` without publishing anything.
+The `Validate published SDK packages` workflow packs all four SDK packages (`node tools/check-sdk-package.mjs`) and packs `@parthgoyal123/dev-kit` (`pnpm devkit:build && node tools/check-devkit-package.mjs`), installing them as tarball dependencies in temporary sample games outside the workspace. The dev-kit check audits that zero private backend files or `@game-portal/*`/`apps/*` imports enter the tarball, then runs `vite build`, `console-game bundle`, `validate --runtime`, `simulate`, and a live 2-player WebSocket match completely outside the monorepo.
 
 Before publishing a version, review the generated archives from a clean checkout
 and confirm their public API and dependency versions. Publication is a separate
@@ -57,6 +59,7 @@ Publish a release in this order:
 2. `@parthgoyal123/console-sdk-shared` (independent).
 3. `@parthgoyal123/console-sdk` (depends on the shared package).
 4. `@parthgoyal123/console-sdk-async` (depends on the shared and console packages).
+5. `@parthgoyal123/dev-kit` (run `pnpm devkit:build` first so `dist-ui/` is included; depends on `game-plugin-sdk@^1.0.0` and public npm deps only).
 
 Confirm each package name/version is available in the registry before publishing;
 never reuse a version with changed contents. Run the clean tarball workflow before
@@ -72,9 +75,15 @@ passed from a clean checkout and in standalone GitHub Actions.
 The SHA-pinned platform workflow built TestGame v1.0.2 and passed its runtime
 contract and bounded gameplay checks. The resulting release bundle was submitted
 through the normal submission PR, and the static platform validator passed for
-`community/mini-connect-4@1.0.2`. The reusable platform workflow remains the
-external bundle builder until the build CLI can be consumed independently. Keep
-the SDK publish and external sample-game checks in CI for future SDK changes.
+`community/mini-connect-4@1.0.2`. With `@parthgoyal123/dev-kit@1.0.0` published on
+npm, external game repositories can run `npx console-game bundle`,
+`validate --runtime`, and `simulate` directly in their own GitHub Actions workflow
+without checking out `Game_Host_Monorepo` (allowing the platform monorepo to be made
+private once `registry/`, `submissions/`, and `verify-game-submission.yml` live in a
+lightweight public submissions repository). The reusable `game-bundle.yml` workflow
+remains available for legacy callers (which must pass `platform-ref` set to the exact
+40-character platform commit SHA used in `uses:`). Keep the SDK/dev-kit tarball checks
+in CI for future changes.
 
 ## Manifest format 1
 
@@ -99,6 +108,66 @@ Only `sync_state` has `turnConfig`; only `async` has `asyncConfig`; only first-p
 player. Unknown fields are rejected, including trust declarations. Capabilities and
 iframe permissions have explicit boolean shapes/defaults. Requested permissions
 are metadata, not authorization to bypass the later platform iframe policy.
+
+## End-to-end third-party developer flow
+
+```text
+[1. Register] -> [2. Develop & Playtest Locally] -> [3. Bundle & Simulate]
+                                                            |
+[6. Platform Review & Publish] <- [5. Submission PR] <- [4. GitHub Release]
+```
+
+1. **One-time registration (Platform):** A platform administrator adds
+   `registry/registrations/<gameId>.json` on the protected default branch,
+   binding the immutable UUID `gameId`, `publicName`, GitHub `repository`, and
+   numeric `allowedSubmitterIds`. Registration changes are never accepted from a
+   submission PR.
+2. **Develop and playtest locally (Third-party dev, zero monorepo):** Inside
+   their own game repository, the developer installs `game-plugin-sdk`,
+   `@parthgoyal123/console-sdk` (plus `@parthgoyal123/console-sdk-async` for
+   async games), and `@parthgoyal123/dev-kit`, builds the client, and runs
+   `npx console-game dev . --players 2` (or passes `--client-url` for Vite HMR).
+   Opening `http://127.0.0.1:4300` exercises isolated player origins, room
+   create/join/start, latency delay, connection drop/reconnect, browser refresh
+   snapshot restoration, in-game resignation modals, and live server rebuilds.
+3. **Bundle, validate, and simulate locally (Third-party dev):** Before pushing
+   a release tag, the developer runs:
+   - `npx console-game bundle . --out ./release/1.0.0 --tag v1.0.0`
+   - `npx console-game validate ./release/1.0.0 --tag v1.0.0 --runtime`
+   - `npx console-game simulate ./release/1.0.0 --games 3 --moves 100 --seed 42`
+     (or `--scenario ./actions.json` for games without `getLegalActions`)
+4. **Tag and publish a GitHub Release (Third-party repo):** Push git tag
+   `v<manifest.version>`, build `game-bundle.zip` and `game-bundle.zip.sha256`
+   via GitHub Actions using `npx console-game bundle`, `validate --runtime`, and
+   `simulate` directly from `@parthgoyal123/dev-kit` (or the legacy reusable
+   `game-bundle.yml` workflow with a pinned 40-char `platform-ref` SHA), and attach
+   both files to that GitHub Release.
+5. **Open a submission PR (Third-party dev -> Platform registry):** Open a PR
+   adding **only** `submissions/<gameId>/<version>.json` with `gameId`,
+   `publicName`, `version`, `releaseUrl`, and `sha256`. The trusted base-branch
+   workflow (`.github/workflows/verify-game-submission.yml`) runs automatically
+   on `pull_request_target` without executing any submitted code: it checks the
+   single-file diff, numeric GitHub author ID, approved GitHub download hosts,
+   exact SHA-256, and static archive/manifest rules, then uploads
+   `submission-review.json`.
+6. **Platform review and publication (Platform operator):** Merging the PR
+   records the verified submission and never auto-publishes. Platform operators
+   review `submission-review.json`, content safety, and conformance, re-verify
+   the SHA-256, promote the immutable bundle to R2/release storage, and publish
+   the release descriptor (see `docs/RELEASES_AND_STORAGE.md`).
+
+### GitHub workflows and making the platform monorepo private
+
+| Workflow | Purpose |
+| --- | --- |
+| `.github/workflows/ci.yml` | Runs `pnpm install --frozen-lockfile`, shell ESLint, `pnpm devkit:build`, and `pnpm test:unit` (including all dev-kit unit tests) |
+| `.github/workflows/validate-sdk-packages.yml` | Packs and tests all four SDK tarballs (`tools/check-sdk-package.mjs`) and packs, audits, and tests `@parthgoyal123/dev-kit` outside the monorepo (`tools/check-devkit-package.mjs`) |
+| `.github/workflows/game-bundle.yml` | Legacy reusable author-side bundler; external repos can now run `npx console-game` directly from npm instead |
+| `.github/workflows/verify-game-submission.yml` | Static `pull_request_target` submission gate verifying ownership, SHA-256, and archive integrity |
+
+To make `Game_Host_Monorepo` private while keeping third-party submissions open:
+1. ~~Publish `@parthgoyal123/dev-kit` to npm~~ *(done — `@parthgoyal123/dev-kit@1.0.0` is published, so external repos run `npx console-game bundle/validate/simulate` without checking out `Game_Host_Monorepo`).*
+2. Move `registry/`, `submissions/`, and `verify-game-submission.yml` into a small public submissions repository that runs `npx @parthgoyal123/dev-kit verify-submission` (since external developers cannot open PRs against a private repository).
 
 ## Build and GitHub submission
 
@@ -185,20 +254,22 @@ native backend.
 
 ## Local async and singleplayer API testing
 
-`createLocalGameServices({ catalogUtils, gamesDir, now? })` creates memory adapters
-around production `AsyncGameService`, `AsyncMoveProcessor`, `SessionManager` and
-`ScoreSubmissionHandler`. Pass the returned `localServices` to `createDevApiApp`.
-Its `/api/async-games` and `/api/singleplayer` routers are the production routers,
-including input validation, error mapping and response shapes.
+`createLocalGameServices({ catalogUtils, gamesDir, now? })` creates clean-room
+in-memory implementations of the documented async and singleplayer contracts
+(`LocalAsyncProcessor`, `asyncGameService`, `sessionManager`), with zero imports
+from `apps/api`, `apps/game-server`, or `@game-portal/data`. Pass the returned
+`localServices` to `createDevApiApp`, which mounts matching `/api/async-games` and
+`/api/singleplayer` Express routers with the same input validation, error codes, and
+response shapes.
 
-Async memory persistence supports compare-and-set updates and atomic state/move-log
-transactions with rollback. Singleplayer sessions use expiry and single-use claim,
-server-timed duration and the real score-submission flow. Memory leaderboard values
-and emitted events are inspectable locally; no anomaly worker or production ranking
-data is involved. The first declared singleplayer leaderboard is the current API's
-primary score type. Fake users are fixed valid UUIDs and are treated as friends.
-All memory state disappears with the dev process. The `dev` CLI and browser player
-panes now reuse these services; see DEV_KIT.md for startup and hot reload.
+Async memory persistence enforces version compare-and-set updates and runs each move
+in a fresh plugin realm. Singleplayer sessions use expiry and single-use claim,
+server-timed duration, and score validation. Memory leaderboard values and emitted
+events are inspectable locally; no anomaly worker or production ranking data is
+involved. The first declared singleplayer leaderboard is the current API's primary
+score type. Fake users are fixed valid UUIDs and are treated as friends. All memory
+state disappears with the dev process. The `dev` CLI and browser player panes reuse
+these services; see DEV_KIT.md for startup and hot reload.
 
 ## Local validation and simulation
 

@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 1,
+  "gameId": "8b5c2d1e-4f3a-4b9c-8e7d-2a1f6c9b4d0e",
+  "publicName": "community/connect-four",
+  "displayName": "Connect Four",
+  "version": "1.0.0",
+  "sdkVersion": "^1.0.0",
+  "executionModel": "sync_state",
+  "playerConfig": {
+    "minPlayers": 2,
+    "maxPlayers": 2
+  },
+  "leaderboardTypes": [
+    "wins"
+  ],
+  "turnConfig": {
+    "turnTimeoutSeconds": 60,
+    "turnTimeoutAction": "forfeit",
+    "timerVisible": true
+  },
+  "capabilities": {
+    "rendersOwnLobby": false,
+    "handlesDisconnectUI": false
+  },
+  "sandboxPermissions": {
+    "allowForms": false,
+    "allowPopups": false,
+    "allowSameOrigin": true
+  }
+}
