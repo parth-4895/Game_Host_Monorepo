@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "devkit:build":"pnpm --filter shell exec vite build --config vite.devkit.config.js",
+    "devkit:build": "pnpm --filter shell exec vite build --config vite.devkit.config.js --outDir ../../packages/dev-kit/dist-ui",
     "devkit":"node packages/dev-kit/src/cli.js",
     "test": "pnpm test:unit && pnpm test:rtc",
     "test:unit": "pnpm devkit:build && node --import ./test/helpers/env.mjs --test --test-concurrency=4 \"test/unit/*.test.mjs\" \"packages/game-plugin-sdk/test/*.test.mjs\" \"games/chess-classic/test/*.test.mjs\" \"apps/flappy-duel/test/*.test.mjs\" \"apps/chess/test/*.test.mjs\" \"apps/chess-store/test/*.test.mjs\"",

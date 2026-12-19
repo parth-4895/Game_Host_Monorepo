@@ -22,16 +22,17 @@ jobs:
       - name: Check out submission data without running it
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
           path: incoming
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch trusted base commit into incoming checkout locally
+      - name: Pin incoming checkout to PR head SHA and fetch base commit locally
         working-directory: incoming
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          git checkout --detach "$PR_HEAD_SHA"
           if ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
             git fetch --no-tags ../platform "$PR_BASE_SHA"
           fi

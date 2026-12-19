@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Connect Four</title>
+  </head>
+  <body>
+    <main id="screen-boot" class="panel center">
+      <h1 id="bootTitle">Connecting to Game Portal…</h1>
+      <p id="bootText" class="muted">Waiting for shell handshake.</p>
+    </main>
+
+    <main id="screen-lobby" class="panel center" hidden>
+      <div class="badge">sync_state · 2 Players</div>
+      <h1>Connect Four</h1>
+      <p class="muted">Signed in as <strong id="lobbyWho"></strong></p>
+
+      <div class="lobby-actions">
+        <button id="createRoom" class="btn primary" type="button">Create Room</button>
+
+        <form id="joinForm" class="join-form">
+          <input
+            name="code"
+            type="text"
+            placeholder="Room code"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="16"
+            required
+          />
+          <button class="btn" type="submit">Join</button>
+        </form>
+      </div>
+
+      <p id="lobbyError" class="error" role="alert"></p>
+    </main>
+
+    <main id="screen-game" class="game-shell" hidden>
+      <header class="topbar">
+        <div class="room-pill">
+          <span class="muted">Room</span>
+          <strong id="roomCode">----</strong>
+          <button id="copyCode" class="btn small" type="button">Copy</button>
+        </div>
+        <div class="topbar-actions">
+          <button id="resign" class="btn small danger" type="button" hidden>Resign</button>
+          <button id="leaveRoom" class="btn small" type="button">Leave</button>
+        </div>
+      </header>
+
+      <section class="players">
+        <div id="playerR" class="player-card"></div>
+        <div id="playerY" class="player-card"></div>
+      </section>
+
+      <p id="status" class="status" role="status"></p>
+
+      <section class="board-wrap">
+        <div id="colHeaders" class="col-headers" aria-label="Choose column"></div>
+        <div id="board" class="board" role="grid" aria-label="Connect Four board"></div>
+
+        <div id="overlay" class="overlay" hidden>
+          <div class="overlay-card">
+            <h2 id="overlayTitle"></h2>
+            <p id="overlayText" class="muted"></p>
+            <div class="overlay-actions">
+              <button id="startMatch" class="btn primary" type="button" hidden>Start Match</button>
+              <button id="toLobby" class="btn" type="button" hidden>Back to Lobby</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="resignConfirm" class="overlay" role="dialog" aria-modal="true" aria-labelledby="resignTitle" hidden>
+          <div class="overlay-card">
+            <h2 id="resignTitle">Resign this match?</h2>
+            <p class="muted">Your opponent will win by resignation.</p>
+            <div class="overlay-actions">
+              <button id="cancelResign" class="btn" type="button">Cancel</button>
+              <button id="confirmResign" class="btn danger" type="button">Confirm Resign</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

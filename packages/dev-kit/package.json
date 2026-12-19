@@ -1,24 +1,40 @@
 {
-  "name": "@game-portal/dev-kit",
+  "name": "@parthgoyal123/dev-kit",
   "version": "1.0.0",
+  "description": "Standalone local developer kit, bundler, validator and simulator for Game Portal games",
+  "license": "ISC",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./createDevApiApp": "./src/devApi/createDevApiApp.js",
-    "./startDevKit":"./src/startDevKit.js"
-  },
-  "dependencies": {
-    "@game-portal/data": "workspace:*",
-    "@game-portal/errors": "workspace:*",
-    "@game-portal/observability": "workspace:*",
-    "express": "^4.21.2",
-    "game-plugin-sdk": "workspace:*",
-    "esbuild": "^0.28.2",
-    "vite": "^8.0.12"
+    "./startDevKit": "./src/startDevKit.js"
   },
   "bin": {
-    "console-game": "./src/cli.js"
+    "console-game": "src/cli.js"
   },
-  "private": true
+  "files": [
+    "src/cli.js",
+    "src/index.js",
+    "src/startDevKit.js",
+    "src/devApi/",
+    "src/game/",
+    "src/runtime/",
+    "dist-ui/",
+    "README.md"
+  ],
+  "scripts": {
+    "build:ui": "node ../../apps/shell/node_modules/vite/bin/vite.js build --config ../../apps/shell/vite.devkit.config.js --outDir ../../packages/dev-kit/dist-ui"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "express": "^4.21.2",
+    "game-plugin-sdk": "^1.0.0",
+    "vite": "^8.0.12",
+    "ws": "^8.21.0",
+    "zod": "^4.4.3"
+  }
 }

@@ -18,26 +18,25 @@
 
 import crypto from "node:crypto";
 import express from "express";
-import { AppError, Errors, isAppError, statusOf } from "@game-portal/errors";
-import { validateRoomJoin } from "@game-portal/data/rooms/validateRoomJoin.js";
+import { DevKitError, ErrorDefs, isStructuredError, statusOf } from "../runtime/errors.js";
+import { validateRoomJoin } from "../runtime/localSyncServer.js";
+import { createLocalAsyncGamesRouter, createLocalSingleplayerRouter } from "../runtime/localAsyncAndSingleplayer.js";
 import { FAKE_USERS, findFakeUser } from "./fakeUsers.js";
-import { createSingleplayerRouter } from "../../../../apps/api/src/routes/singleplayer.js";
-import { createAsyncGamesRouter } from "../../../../apps/api/src/routes/async-games.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 function errorResponse(res, error) {
-  if (isAppError(error)) {
-    return res.status(error.status).json(error.toClient());
+  if (isStructuredError(error)) {
+    return res.status(error.status).json(typeof error.toClient === "function" ? error.toClient() : { code: error.code });
   }
-  const internal = new AppError(Errors.INTERNAL_ERROR, { original: error?.message }, error);
+  const internal = new DevKitError(ErrorDefs.INTERNAL_ERROR, { original: error?.message }, error);
   return res.status(500).json(internal.toClient());
 }
 
 function unsupported(res) {
-  return res.status(Errors.DEVKIT_UNSUPPORTED.status).json({ code: Errors.DEVKIT_UNSUPPORTED.code });
+  return res.status(ErrorDefs.DEVKIT_UNSUPPORTED.status).json({ code: ErrorDefs.DEVKIT_UNSUPPORTED.code });
 }
 
 /** Issue a ws ticket via the memory ticket store (same helper as production). */
@@ -184,10 +183,9 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   const auth = authMiddleware(sessionStore);
   if (!gameServer) app.use("/api/rooms", auth, (_req, res) => unsupported(res));
 
-  // Reuse the production route validation, error mapping and response shapes.
   if (localServices) {
-    app.use("/api/singleplayer", createSingleplayerRouter({ sessionManager: localServices.sessionManager, authMiddleware: auth }));
-    app.use("/api/async-games", createAsyncGamesRouter({ asyncGameService: localServices.asyncGameService, redis: localServices.redis, authMiddleware: auth }));
+    app.use("/api/singleplayer", createLocalSingleplayerRouter({ sessionManager: localServices.sessionManager, authMiddleware: auth }));
+    app.use("/api/async-games", createLocalAsyncGamesRouter({ asyncGameService: localServices.asyncGameService, authMiddleware: auth }));
   }
 
   // GET /api/users/getUser → minimal profile stub
@@ -236,7 +234,7 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
       const { userId } = req.user;
       const { gameId, settings } = req.body ?? {};
       if (typeof gameId !== "string" || !gameId) {
-        throw new AppError(Errors.COMMAND_BAD_REQUEST, { field: "gameId" });
+        throw new DevKitError(ErrorDefs.COMMAND_BAD_REQUEST, { field: "gameId" });
       }
 
       const result = await gameServer.commands.execute({
@@ -331,8 +329,8 @@ export function createDevApiApp({ gameServer, localServices = null, basePort = 5
   //   so this route is a safety net for poll calls that arrive after a server restart.
   app.get("/api/commands/:requestId", auth, (_req, res) => {
     return res
-      .status(Errors.COMMAND_REQUEST_NOT_FOUND.status)
-      .json({ code: Errors.COMMAND_REQUEST_NOT_FOUND.code });
+      .status(ErrorDefs.COMMAND_REQUEST_NOT_FOUND.status)
+      .json({ code: ErrorDefs.COMMAND_REQUEST_NOT_FOUND.code });
   });
 
   // ── /__dev/* ──────────────────────────────────────────────────────────────

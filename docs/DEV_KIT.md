@@ -1,6 +1,26 @@
 # Local developer kit
 
-Run one local game with the production shell bridge and runtime, using memory adapters. No Redis, Postgres, Supabase account, R2 or production `.env` file is needed. Supported models: `sync_state`, `async`, `singleplayer`. Third-party `sync_tick` remains deferred.
+Run one local game against the public `ConsoleSDK` / `GamePluginContract` protocol using a clean-room in-memory runtime. No Redis, Postgres, Supabase account, R2, production `.env` file, or monorepo checkout is needed. Supported models: `sync_state`, `async`, `singleplayer`. Third-party `sync_tick` remains deferred.
+
+## Third-party developer usage (standalone repo)
+
+Install `@parthgoyal123/dev-kit` in your game repository (zero monorepo dependency):
+
+```powershell
+npm install -D @parthgoyal123/dev-kit
+npm run build
+npx console-game dev . --players 2
+```
+
+For client HMR, run your Vite dev server separately and pass `--client-url`:
+
+```powershell
+npx console-game dev . --players 2 --client-url http://127.0.0.1:5173
+```
+
+See [community-games/connect-four](../community-games/connect-four/README.md) for a complete standalone `sync_state` reference game built strictly against the public npm SDKs (`game-plugin-sdk` and `@parthgoyal123/console-sdk`).
+
+## Monorepo contributor usage
 
 From the repository root:
 
@@ -12,7 +32,7 @@ pnpm devkit dev games/chess-classic --players 2
 
 Open `http://127.0.0.1:4300`. Alice creates a room; Bob joins with its code. Start the match from Alice's game. Each player page has its own origin and session storage, so logins and SDK frames remain separate. A page refresh logs in as the same fake user and rejoins its remembered room.
 
-For client HMR, run the game's own Vite command separately and pass its URL:
+For client HMR inside the monorepo, run the game's own Vite command separately and pass its URL:
 
 ```powershell
 pnpm devkit dev games/chess-classic --client-url http://127.0.0.1:4202
@@ -24,7 +44,7 @@ Options: `--port 4300`, `--players N` (1–8 within the manifest range), `--clie
 
 Server files and `manifest.json` are watched. The same self-contained server bundler is used by dev and release builds. A candidate is validated and initialized before stopping the running runtime. Broken builds report an error and preserve the live game. A successful rebuild resets all local rooms, async matches, sessions and scores, then reloads the panes. Changing game identity, execution model or an incompatible player range requires a restart. This is one local release, with no multi-version registry or publication/archive system.
 
-Async tests use the real async move processor and memory persisted state; no long-lived room worker is started. Singleplayer tests use the session/score API with memory records and need no server plugin. Unsupported APIs return E9101. Matchmaking, invites, payments and production authentication are outside the local contract.
+Async tests use the clean-room local async move processor with in-memory persisted state and a fresh plugin realm per move; no long-lived room worker is started. Singleplayer tests use the clean-room session/score API with memory records and need no server plugin. Unsupported APIs return E9101. Matchmaking, invites, payments and production authentication are outside the local contract.
 
 Local code is trusted developer code. Per-room JS contexts isolate state; they are not a security boundary for hostile uploads. The production worker has a candidate `isolated-vm` backend behind an explicit opt-in, but hosted untrusted execution remains disabled until security review, aggregate capacity limits, and staging recovery/attack checks pass. Keep local API listeners on loopback and do not expose this fake-auth environment publicly.
 
@@ -32,7 +52,7 @@ Local code is trusted developer code. Per-room JS contexts isolate state; they a
 
 ### Local runtime checks and simulation
 
-Build a release into a new directory, then check or simulate that artifact:
+Build a release into a new directory, then check or simulate that artifact (or use `npx console-game ...` in a standalone game repo):
 
 ```powershell
 pnpm devkit bundle games/chess-classic --out .artifacts/chess-simulation/1.0.0
@@ -49,7 +69,7 @@ Conformance mode checks hook inputs through recursive read-only proxies inside t
 
 Bots call the optional `getLegalActions(state, playerId)` hook and select an action using a seeded generator. A game without this hook needs `--scenario`: a JSON array of `{ "player": 0, "payload": { ... } }` actions. Player slots are zero-based. Add `"expectError": "E3006"` to assert a refusal. The simulator fails on unexpected refusals, invalid win results, inconsistent replayed transitions, failed snapshot restoration or an unfinished action script. Reaching a move limit is reported explicitly and does not prove termination. Seeds reproduce action selection; they cannot make a nondeterministic plugin deterministic.
 
-Async moves use the production move processor with a fresh plugin context per command. Singleplayer simulations instead check the real memory-backed session/score service: server timing, score submission and rejection of ending a session twice. They do not test client rendering or prove score legitimacy.
+Async simulations use the clean-room local async move processor with a fresh plugin context per command. Singleplayer simulations check the clean-room memory-backed session/score service: server timing, score submission and rejection of ending a session twice. They do not test client rendering or prove score legitimacy.
 
 Executing checks run local trusted code in a child process with a 30-second default deadline, a 128 MB V8 heap budget, bounded report size and no inherited production environment configuration. The process is not a security sandbox: it does not restrict filesystem/network access or all native memory allocations. The server now has a candidate isolate backend for untrusted plugins; public execution remains disabled by default pending security review and staging acceptance.
 
@@ -66,4 +86,4 @@ Edge browser checks confirmed room create/join/start, a legal chess move, refres
 
 The isolated PG/Redis/Auth stack suite passes all 34 checks, and chess-store persistence is verified against a disposable private schema. Browser testing verified room setup, legal moves, snapshot restoration, reconnect/resume, latency, checkmate, resignation outcomes, and both rebuild paths. Phase 1 is closed; see PHASE1_ACCEPTANCE.md for the evidence. Chess resignation uses an in-game confirmation panel so it works when native browser dialogs are unavailable inside a hosted game iframe.
 
-Implementation seams: `createGameServer`, `createWorker`, injected memory stores/bus, `createLocalGameServices`, `createDevApiApp`, and the standalone `startDevKit` entry. The CLI disables config-file loading before importing backend modules; production keeps its default dotenv behavior. `GameView` adds optional room-resume callbacks; its normal release-resolution path remains shared. Async shell requests use a kit-only API adapter at build time, with no Supabase client in that bundle.
+Implementation seams: `@parthgoyal123/dev-kit` (`packages/dev-kit`) is self-contained and has zero imports from `apps/api`, `apps/game-server`, or private `@game-portal/*` packages so no private backend code ships on npm. Its clean-room local runtime lives under `packages/dev-kit/src/runtime/` (`pluginContext.js`, `localRoomRuntime.js`, `localSyncServer.js`, `localAsyncAndSingleplayer.js`, `errors.js`), paired with `createDevApiApp`, `createLocalGameServices`, and `startDevKit`. `pnpm devkit:build` compiles the dev-kit browser UI directly into `packages/dev-kit/dist-ui/` so the published tarball includes its own UI. Verify standalone packaging outside the monorepo with `node tools/check-devkit-package.mjs`. The CLI disables config-file loading (`CONFIG_ENV_FILE=none`); `GameView` adds optional room-resume callbacks while sharing its normal release-resolution path, and async shell requests use a kit-only API adapter at build time with no Supabase client in that bundle.

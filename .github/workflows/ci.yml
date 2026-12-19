@@ -31,7 +31,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      # pnpm-workspace.yaml allowBuilds permits only esbuild and isolated-vm.
       - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile
+      - name: Lint shell
+        run: pnpm --filter shell lint
       - name: Build dev-kit UI and run unit tests
+        env:
+          NODE_OPTIONS: --no-node-snapshot
         run: pnpm test:unit

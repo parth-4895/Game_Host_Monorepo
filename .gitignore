@@ -74,3 +74,4 @@ apps/game-server/src/generated/
 .games-dist/
 .artifacts/
 apps/shell/dist-devkit/
+packages/dev-kit/dist-ui/

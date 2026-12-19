@@ -1,12 +1,9 @@
 // Private subprocess entry. Never imported by the CLI or application runtime.
-import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { GameLoader } from '../../../../apps/game-server/src/plugins/GameLoader.js';
-import { PluginValidator } from '../../../../apps/game-server/src/plugins/PluginValidator.js';
-import { RoomRuntime } from '../../../../apps/game-server/src/workers/RoomRuntime.js';
-import { AsyncMoveProcessor } from '../../../../apps/game-server/src/async/AsyncMoveProcessor.js';
-import { createLocalGameServices } from '../devApi/createLocalGameServices.js';
+import { LocalPluginLoader } from '../runtime/pluginContext.js';
+import { LocalRoomRuntime } from '../runtime/localRoomRuntime.js';
+import { LocalAsyncProcessor, createLocalGameServices } from '../runtime/localAsyncAndSingleplayer.js';
 import { FAKE_USERS } from '../devApi/fakeUsers.js';
 import { validateArtifact } from './validateArtifact.js';
 
@@ -34,8 +31,8 @@ async function run(options) {
     return { latestVersion: manifest.version, versions: { [manifest.version]: { manifest, serverEntry: 'server/index.js' } } };
   } };
   const ids = FAKE_USERS.slice(0, players).map(u => u.id);
-  const loader = new GameLoader(catalogUtils, directory, new PluginValidator(), { contextOptions: { conformance: true, timeoutMs: 200 } });
-  const processor = new AsyncMoveProcessor({ gameLoader: loader });
+  const loader = new LocalPluginLoader(catalogUtils, directory, { contextOptions: { conformance: true, timeoutMs: 200 } });
+  const processor = new LocalAsyncProcessor({ gameLoader: loader });
   const report = { gameId: manifest.gameId, version: manifest.version, executionModel: manifest.executionModel, seed,
     checks: [], runs: [], scope: 'local trusted code; not publication or security approval' };
   if (manifest.executionModel === 'singleplayer') {
@@ -70,7 +67,7 @@ async function run(options) {
       }
       finalWin = winResult(game.plugin.checkWinCondition(initial), ids);
       ended = finalWin.ended;
-      if (manifest.executionModel === 'sync_state') room = new RoomRuntime({ roomId: 'simulation', game, playerIds: ids });
+      if (manifest.executionModel === 'sync_state') room = new LocalRoomRuntime({ roomId: 'simulation', game, playerIds: ids });
       else {
         const created = await processor.createMatch({ userId: ids[0], gameId: manifest.gameId, playerIds: ids });
         assert(isDeepStrictEqual(initial, created.state), 'async state differs on fresh command context');
@@ -120,7 +117,7 @@ async function run(options) {
           const snapshot = structuredClone(room.toSnapshot()), views = json(room.views(), 'player views');
           const restoredGame = await loader.get(manifest.gameId);
           try {
-            const restored = new RoomRuntime({ roomId: 'simulation', game: restoredGame, snapshot });
+            const restored = new LocalRoomRuntime({ roomId: 'simulation', game: restoredGame, snapshot });
             assert(isDeepStrictEqual(views, restored.views()), 'snapshot restored to different player views');
             assert(isDeepStrictEqual(finalWin, restoredGame.plugin.checkWinCondition(snapshot.state)), 'win result depends on hidden room state');
             // Continue on the restored context to catch plugins depending on instance/module globals.

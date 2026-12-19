@@ -6,7 +6,12 @@ on:
       - "packages/shared/**"
       - "packages/console-sdk/**"
       - "packages/console-sdk-async/**"
+      - "packages/dev-kit/**"
+      - "apps/shell/src/devkit/**"
+      - "apps/shell/vite.devkit.config.js"
+      - "community-games/connect-four/**"
       - "tools/check-sdk-package.mjs"
+      - "tools/check-devkit-package.mjs"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/validate-sdk-packages.yml"
@@ -17,7 +22,12 @@ on:
       - "packages/shared/**"
       - "packages/console-sdk/**"
       - "packages/console-sdk-async/**"
+      - "packages/dev-kit/**"
+      - "apps/shell/src/devkit/**"
+      - "apps/shell/vite.devkit.config.js"
+      - "community-games/connect-four/**"
       - "tools/check-sdk-package.mjs"
+      - "tools/check-devkit-package.mjs"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/validate-sdk-packages.yml"
@@ -44,3 +54,25 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Pack and install all SDKs in an isolated sample game
         run: node tools/check-sdk-package.mjs
+
+  packed-devkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # pnpm-workspace.yaml allowBuilds permits esbuild (needed to build dev-kit UI and server bundles).
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build dev-kit UI into packages/dev-kit/dist-ui
+        run: pnpm devkit:build
+      - name: Pack, audit, and test @parthgoyal123/dev-kit outside the monorepo
+        run: node tools/check-devkit-package.mjs
