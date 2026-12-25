@@ -39,6 +39,7 @@ export async function startWorkerLayer({
   publisher = null,
   dbAdapter = null,
   commandStream = null,
+  conformance = true,
   watchFiles = false,
   onReload = null,
   onBuildError = null,
@@ -70,7 +71,9 @@ export async function startWorkerLayer({
       }
       const catalogUtils = createCatalogFromManifest(manifest, "server/index.js");
       if (manifest.executionModel !== "singleplayer") {
-        const loader = new GameLoader(catalogUtils, buildDir, new PluginValidator());
+        const loader = new GameLoader(catalogUtils, buildDir, new PluginValidator(), {
+          contextOptions: { conformance, timeoutMs: 200 },
+        });
         const loaded = await loader.get(manifest.gameId);
         try {
           const ids = FAKE_USERS.slice(0, manifest.playerConfig.minPlayers).map((u) => u.id);
@@ -127,7 +130,9 @@ export async function startWorkerLayer({
 
   async function activate(candidate) {
     const { buildDir, manifest, catalogUtils } = candidate;
-    const loader = new GameLoader(catalogUtils, buildDir, new PluginValidator());
+    const loader = new GameLoader(catalogUtils, buildDir, new PluginValidator(), {
+      contextOptions: { conformance, timeoutMs: 200 },
+    });
     const asyncHandler = new AsyncCommandHandler({ processor: new AsyncMoveProcessor({ gameLoader: loader }) });
 
     let asyncCommands = null;
@@ -157,6 +162,7 @@ export async function startWorkerLayer({
       catalogUtils,
       gamesDir: buildDir,
       asyncCommands,
+      contextOptions: { conformance, timeoutMs: 200 },
     });
 
     await instance.start();

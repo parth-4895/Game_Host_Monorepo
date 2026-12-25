@@ -157,7 +157,7 @@ export async function startDevKit({
           executionModel:manifest.executionModel,minPlayers:manifest.playerConfig.minPlayers,maxPlayers:manifest.playerConfig.maxPlayers,
           versions:{[manifest.version]:{manifest,serverEntry:'server/index.js'}}}});
         if(manifest.executionModel!=='singleplayer'){
-          const loaded=await new GameLoader(catalogUtils,dir,new PluginValidator()).get(manifest.gameId);
+          const loaded=await new GameLoader(catalogUtils,dir,new PluginValidator(),{contextOptions:{conformance:true,timeoutMs:200}}).get(manifest.gameId);
           try{const ids=FAKE_USERS.slice(0,count).map(u=>u.id);const state=loaded.plugin.getInitialState(ids,{});for(const id of ids)loaded.plugin.getPlayerView(state,id);loaded.plugin.checkWinCondition(state);}finally{loaded.dispose();}
         }
         return {dir,manifest,catalogUtils};
@@ -181,7 +181,7 @@ export async function startDevKit({
           gameServer=createGameServer(
             {port:wsPort,host:bindHost,machineId:'devkit',publicWsUrl:`ws://${advertisedHost}:${wsPort}`,wsAuthSecret,transportMode:'websocket',watchTransportConfig:false},
             {bus:bus.main,roomStore:dbRepos.roomStore??new MemoryRoomStore(),wsTickets:new MemoryWsTickets(),reconnectTokens:new MemoryReconnectTokens(),publisher:localServices.publisher,catalogUtils,wrapSocket:(ws)=>delayController.wrapSocket(ws)});
-          worker=createWorker({machineId:'devkit',workerId:'worker-0',bus:bus.worker,gameStateRepo:dbRepos.gameStateRepo??new MemoryGameStateRepo(),publisher:localServices.publisher,catalogUtils,gamesDir:dir});
+          worker=createWorker({machineId:'devkit',workerId:'worker-0',bus:bus.worker,gameStateRepo:dbRepos.gameStateRepo??new MemoryGameStateRepo(),publisher:localServices.publisher,catalogUtils,gamesDir:dir,contextOptions:{conformance:true,timeoutMs:200}});
           await gameServer.start();await worker.start();
         }
         const config={runId:randomUUID(),gameId:manifest.gameId,displayName:manifest.displayName,version:manifest.version,executionModel:manifest.executionModel,

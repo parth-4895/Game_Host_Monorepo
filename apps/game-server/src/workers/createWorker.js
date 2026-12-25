@@ -19,6 +19,7 @@ export function createWorker({
   asyncCommands = null,
   releaseClient = null,
   pluginCache = null,
+  contextOptions = {},
   isolatedPluginsEnabled = false,
   sandboxContextBudget = new SandboxContextBudget(),
 } = {}) {
@@ -29,7 +30,7 @@ export function createWorker({
   const catalog = catalogUtils ?? (releaseClient ? new ReleaseCatalog(releaseClient) : new CatalogUtils(loadCatalog()));
   const resolvedGamesDir = gamesDir ?? GAMES_DIR;
   const gameLoader = new GameLoader(catalog, resolvedGamesDir, new PluginValidator(), {
-    releaseClient, pluginCache, isolatedPluginsEnabled, sandboxContextBudget,
+    releaseClient, pluginCache, contextOptions, isolatedPluginsEnabled, sandboxContextBudget,
   });
 
   const onMatchFinished = publisher
