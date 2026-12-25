@@ -101,6 +101,7 @@ const result = await build({
   entryPoints: {
     cli: "src/cli.js",
     index: "src/index.js",
+    server: "src/layers/createStandaloneGameServer.js",
     startDevKit: "src/startDevKit.js",
     panesRuntime: "src/panesRuntime.js",
     GameServerClient: "src/client/GameServerClient.js",
@@ -123,6 +124,31 @@ const result = await build({
   metafile: true,
   logLevel: "info",
 });
+
+// Build standalone browser-safe client SDKs (`@game-portal/dev-kit/game-client` & `./iframe-client`)
+// with zero Node built-ins or external chunks so frontends and Node scripts share identical builds.
+const clientBuild = await build({
+  absWorkingDir: pkgDir,
+  entryPoints: {
+    GameClient: "src/client/GameClient.js",
+    IframeClient: "src/client/IframeClient.js",
+  },
+  outdir: distDir,
+  bundle: true,
+  splitting: false,
+  treeShaking: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  metafile: true,
+  logLevel: "info",
+});
+
+for (const [outFile, meta] of Object.entries(clientBuild.metafile.outputs)) {
+  if (meta.imports.some((imp) => imp.external)) {
+    throw new Error(`Browser client bundle ${outFile} must have zero external imports`);
+  }
+}
 
 // Ensure single shebang and executable bit on dist/cli.js
 const cliOutPath = path.join(distDir, "cli.js");

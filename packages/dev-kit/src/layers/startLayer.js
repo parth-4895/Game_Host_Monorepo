@@ -17,6 +17,7 @@ import { resolveBindAndPublicHost, resolvePort } from "../network/ports.js";
 import { startApiLayer } from "./startApiLayer.js";
 import { startGameServerLayer } from "./startGameServerLayer.js";
 import { startWorkerLayer } from "./startWorkerLayer.js";
+import { createStandaloneGameServer } from "./createStandaloneGameServer.js";
 import {
   createDashboardHandlers,
   startDashboardLayer,
@@ -47,6 +48,7 @@ export async function startLayer(role, options = {}) {
       });
     }
     if (role === "api") return startApiLayer(options);
+    if (role === "server") return createStandaloneGameServer(options);
     if (role === "game-server") return startGameServerLayer(options);
     if (role === "worker") return startWorkerLayer(options);
     if (role === "dashboard") return startDashboardLayer(options);
@@ -160,7 +162,7 @@ export async function startLayer(role, options = {}) {
         reconnectTokens,
         publisher,
         commandStream,
-        enableBridge: isSplitMemory,
+        enableBridge: options.enableBridge ?? isSplitMemory,
         avoidPorts,
       });
       avoidPorts.add(gsLayer.port);

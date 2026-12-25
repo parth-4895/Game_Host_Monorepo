@@ -11,7 +11,10 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./server": "./dist/server.js",
     "./client": "./dist/GameServerClient.js",
+    "./game-client": "./dist/GameClient.js",
+    "./iframe-client": "./dist/IframeClient.js",
     "./layers": "./dist/startLayer.js",
     "./wsJwt": "./dist/wsJwt.js",
     "./createDevApiApp": "./dist/createDevApiApp.js",

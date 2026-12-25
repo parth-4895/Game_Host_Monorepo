@@ -29,25 +29,42 @@ function readJsonBody(req) {
 }
 
 function sendJson(res, status, data) {
-  res.writeHead(status, { "content-type": "application/json" });
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(data));
 }
 
+function extractBridgeRoute(pathname) {
+  if (pathname.startsWith("/bridge/v1/")) return pathname.slice("/bridge/v1".length);
+  if (pathname.startsWith("/__internal/")) return pathname.slice("/__internal".length);
+  return null;
+}
+
+function isAuthorized(req, url, bridgeToken) {
+  if (!bridgeToken) return true;
+  if (req.headers.authorization === `Bearer ${bridgeToken}`) return true;
+  return url.searchParams.get("bridgeToken") === bridgeToken;
+}
+
 /**
- * Create a lightweight internal HTTP request handler for single-machine `split` + `memory` mode
- * so a separate API process can talk to the game-server process without Redis.
+ * Control-plane HTTP + SSE bridge exposed on Game-Server (`/bridge/v1/*` and `/__internal/*`).
+ * Allows any developer API server (Express, Fastify, Python, Go, curl) to manage rooms,
+ * mint WS tickets/JWTs, inspect health, and consume game events without requiring Redis.
  */
 export function createInternalBridgeHandler({
   getGameServer,
-  commandStream,
+  commandStream = null,
+  subscribeEvents = null,
   wsAuthSecret = null,
   bridgeToken = null,
 }) {
-  return (req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    if (!url.pathname.startsWith("/__internal/")) return false;
+  const sseClients = new Set();
 
-    if (bridgeToken && req.headers.authorization !== `Bearer ${bridgeToken}`) {
+  const handler = (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const route = extractBridgeRoute(url.pathname);
+    if (!route) return false;
+
+    if (!isAuthorized(req, url, bridgeToken)) {
       sendJson(res, 401, { code: "E_AUTH_INVALID" });
       return true;
     }
@@ -59,7 +76,62 @@ export function createInternalBridgeHandler({
         return;
       }
 
-      if (req.method === "POST" && url.pathname === "/__internal/commands") {
+      if (req.method === "GET" && route === "/health") {
+        sendJson(res, 200, gs.health());
+        return;
+      }
+
+      if (req.method === "GET" && route === "/events") {
+        if (typeof subscribeEvents !== "function") {
+          sendJson(res, 501, { code: "E9101", message: "Bridge event stream unavailable" });
+          return;
+        }
+        const rawStreams = (url.searchParams.get("streams") ?? "*").trim() || "*";
+        const streams = rawStreams === "*"
+          ? ["*"]
+          : rawStreams.split(",").map((s) => s.trim()).filter(Boolean);
+
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-store",
+          connection: "keep-alive",
+        });
+        res.write(": connected\n\n");
+
+        let closed = false;
+        const keepAlive = setInterval(() => {
+          if (!closed) res.write(": ping\n\n");
+        }, 15_000);
+        keepAlive.unref?.();
+
+        let unsub = () => {};
+        const closeClient = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(keepAlive);
+          sseClients.delete(closeClient);
+          Promise.resolve(unsub()).catch(() => {});
+          if (!res.writableEnded) res.end();
+        };
+        sseClients.add(closeClient);
+        req.on("close", closeClient);
+
+        unsub = await subscribeEvents(streams, (streamName, payload, id) => {
+          if (closed || res.writableEnded) return;
+          if (id !== undefined && id !== null) res.write(`id: ${String(id)}\n`);
+          res.write(`event: ${streamName}\ndata: ${JSON.stringify({ stream: streamName, id: id ?? null, payload })}\n\n`);
+        });
+        if (closed) {
+          Promise.resolve(unsub()).catch(() => {});
+        }
+        return;
+      }
+
+      if (req.method === "POST" && route === "/commands") {
+        if (!commandStream) {
+          sendJson(res, 501, { code: "E9101", message: "Bridge commands unavailable" });
+          return;
+        }
         const body = await readJsonBody(req);
         const result = await commandStream.send(body);
         if (!result.ok) {
@@ -71,8 +143,12 @@ export function createInternalBridgeHandler({
         return;
       }
 
-      if (req.method === "GET" && url.pathname.startsWith("/__internal/commands/")) {
-        const requestId = decodeURIComponent(url.pathname.slice("/__internal/commands/".length));
+      if (req.method === "GET" && route.startsWith("/commands/")) {
+        if (!commandStream) {
+          sendJson(res, 501, { code: "E9101", message: "Bridge commands unavailable" });
+          return;
+        }
+        const requestId = decodeURIComponent(route.slice("/commands/".length));
         const userId = url.searchParams.get("userId") ?? "";
         const result = await commandStream.getResult(requestId, userId);
         if (!result) {
@@ -83,7 +159,7 @@ export function createInternalBridgeHandler({
         return;
       }
 
-      const roomMatch = url.pathname.match(/^\/__internal\/rooms\/([^/]+)(\/ticket)?$/);
+      const roomMatch = route.match(/^\/rooms\/([^/]+)(\/ticket)?$/);
       if (roomMatch) {
         const roomId = decodeURIComponent(roomMatch[1]);
         const isTicket = Boolean(roomMatch[2]);
@@ -119,4 +195,12 @@ export function createInternalBridgeHandler({
 
     return true;
   };
+
+  handler.closeStreams = () => {
+    for (const closeClient of [...sseClients]) {
+      closeClient();
+    }
+  };
+
+  return handler;
 }
