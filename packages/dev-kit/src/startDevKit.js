@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { validateSubmissionManifest } from 'game-plugin-sdk/ManifestSchema.js';
+import { manifestSchema, THIRD_PARTY_MODELS, validateSubmissionManifest } from 'game-plugin-sdk/ManifestSchema.js';
 import { buildServer } from './game/buildServer.js';
 import { createDelayController } from './middleware/delayControl.js';
 import { createDashboardHandlers } from './layers/startDashboardLayer.js';
@@ -71,7 +71,13 @@ export async function startDevKit({
   if(running)throw failure('E9106','Only one dev kit may run in a process');
   if(port!=='auto'&&(!Number.isInteger(port)||port<1024||port>65523))throw failure('E9106','port must be an integer between 1024 and 65523');
   const source=await fs.realpath(gameDir);
-  const readManifest=async()=>validateSubmissionManifest(JSON.parse(await fs.readFile(path.join(source,'manifest.json'),'utf8')));
+  const readManifest=async()=>{
+    const raw=JSON.parse(await fs.readFile(path.join(source,'manifest.json'),'utf8'));
+    const parsed=manifestSchema.parse(raw);
+    if(!THIRD_PARTY_MODELS.includes(parsed.executionModel))
+      throw failure('E9104',`Execution model "${parsed.executionModel}" is not supported by the developer kit`);
+    return validateSubmissionManifest(raw);
+  };
   const initial=await readManifest();
   const count=players??initial.playerConfig.minPlayers;
   if(!Number.isInteger(count)||count<1||count>8||count<initial.playerConfig.minPlayers||count>initial.playerConfig.maxPlayers)
@@ -92,7 +98,7 @@ export async function startDevKit({
   process.env.LOG_CONFIG=path.join(tempRoot,'logging.json');
   await fs.writeFile(process.env.LOG_CONFIG,JSON.stringify({level:verbose?'debug':'warn',pretty:false}));
   const servers=[],watchers=[],streams=new Set();
-  let current=null,stopping=false,switching=false,reloadPromise=null,reloadQueued=false,timer,logging,dashboard=null;
+  let current=null,stopping=false,switching=false,reloadPromise=null,reloadQueued=false,timer,logging,dashboard=null,lastBuildError='';
   const remove=async dir=>{
     const relative=path.relative(tempRoot,path.resolve(dir));
     if(!relative||relative.startsWith('..')||path.isAbsolute(relative))throw new Error('Refusing cleanup outside owned build directory');
@@ -145,7 +151,7 @@ export async function startDevKit({
     const delayController = createDelayController({ delayMs });
     const loadedAdapter = typeof dbAdapter === 'string' ? await loadDbAdapter(dbAdapter) : dbAdapter;
     const dbRepos = loadedAdapter ? buildDbBackedRepos(loadedAdapter) : {};
-    const slots=FAKE_USERS.slice(0,count).map((u,i)=>({slot:i+1,name:u.name,origin:`http://${advertisedHost}:${panePorts[i+1]}`}));
+    const slots=FAKE_USERS.slice(0,count).map((u,i)=>({slot:i+1,id:u.id,name:u.name,origin:`http://${advertisedHost}:${panePorts[i+1]}`}));
     async function prepare(){
       const manifest=await readManifest();
       if(manifest.gameId!==initial.gameId||manifest.executionModel!==initial.executionModel||count<manifest.playerConfig.minPlayers||count>manifest.playerConfig.maxPlayers)
@@ -161,7 +167,7 @@ export async function startDevKit({
           try{const ids=FAKE_USERS.slice(0,count).map(u=>u.id);const state=loaded.plugin.getInitialState(ids,{});for(const id of ids)loaded.plugin.getPlayerView(state,id);loaded.plugin.checkWinCondition(state);}finally{loaded.dispose();}
         }
         return {dir,manifest,catalogUtils};
-      }catch(err){await remove(dir);throw err;}
+      }catch(err){await remove(dir);throw err.code?err:failure('E9102',err.message);}
     }
     async function activate(candidate){
       const {manifest,catalogUtils,dir}=candidate;
@@ -226,7 +232,9 @@ export async function startDevKit({
       const pathname=new URL(req.url,'http://127.0.0.1').pathname;
       if(pathname==='/__dev/config.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(current.config));}
       if(pathname==='/__dev/events'){
-        res.writeHead(200,{'Content-Type':'text/event-stream','Connection':'keep-alive'});res.write(': connected\n\n');streams.add(res);req.on('close',()=>streams.delete(res));return;
+        res.writeHead(200,{'Content-Type':'text/event-stream','Connection':'keep-alive'});res.write(': connected\n\n');
+        if(lastBuildError)res.write(`event: build-error\ndata: ${JSON.stringify({message:lastBuildError})}\n\n`);
+        streams.add(res);req.on('close',()=>streams.delete(res));return;
       }
       if(pathname.startsWith('/dashboard')||pathname==='/__dev/settings'||pathname==='/__dev/health'){
         if(dashboard.handleRequest(req,res))return;
@@ -241,12 +249,12 @@ export async function startDevKit({
     if(clientDir){const app=express();app.use(express.static(clientDir,{etag:false}));const server=http.createServer(app);servers.push(server);await listen(server,clientPort,bindHost);}
     async function reload(){
       if(stopping)return false;
-      emit('building');let candidate;
-      try{candidate=await prepare();}catch(err){emit('build-error',{message:err.message});return false;}
+      lastBuildError='';emit('building');let candidate;
+      try{candidate=await prepare();}catch(err){lastBuildError=err.message;emit('build-error',{message:lastBuildError});return false;}
       const previous=current;
       switching=true;
-      try{await previous.stop();current=await activate(candidate);await remove(previous.dir);emit('reload');return true;}
-      catch(err){await remove(candidate.dir);current=await activate(previous);emit('build-error',{message:`Runtime restart failed: ${err.message}; local memory was reset`});emit('reload');return false;}
+      try{await previous.stop();current=await activate(candidate);await remove(previous.dir);lastBuildError='';emit('reload');return true;}
+      catch(err){await remove(candidate.dir);current=await activate(previous);lastBuildError=`Runtime restart failed: ${err.message}; local memory was reset`;emit('build-error',{message:lastBuildError});emit('reload');return false;}
       finally{switching=false;}
     }
     const requestReload=()=>{

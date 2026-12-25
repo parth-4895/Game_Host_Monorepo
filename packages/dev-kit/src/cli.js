@@ -221,7 +221,7 @@ try {
     let directory = path.resolve(arg1 ?? ".");
     if (command === "bundle") {
       if (!values.out) throw new Error("bundle requires --out <newDirectory>");
-      const built = await buildGame({ gameDir: directory, outDir: values.out });
+      const built = await buildGame({ gameDir: directory, outDir: values.out, registration, tag: values.tag });
       directory = built.outDir;
     }
     const report = await validateArtifact({ directory, registration, tag: values.tag });

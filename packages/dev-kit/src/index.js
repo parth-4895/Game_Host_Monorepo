@@ -19,6 +19,7 @@ export { loadDbAdapter, attachDbAdapterToPublisher, buildDbBackedRepos } from ".
 export { resolvePort, detectLanIp } from "./network/ports.js";
 export { startDevKit } from "./startDevKit.js";
 export { buildGame } from "./game/buildGame.js";
+export { initGame } from "./game/initGame.js";
 export { validateArtifact } from "./game/validateArtifact.js";
 export { archiveArtifact } from "./game/archive.js";
 export { simulateGame } from "./game/simulateGame.js";
