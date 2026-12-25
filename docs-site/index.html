@@ -128,35 +128,34 @@
         <div class="cards-2">
           <div class="code-panel">
             <div class="code-head">
-              <strong>A. Brand-New Project (Any Directory)</strong>
+              <strong>A. Fast 1-Command Starter (Recommended)</strong>
               <button type="button" class="copy-btn" data-copy-target="installCmd">Copy</button>
             </div>
-            <pre id="installCmd" class="code"><code># 1. Create a folder and initialize npm with ES Modules
-mkdir my-first-game &amp;&amp; cd my-first-game
-npm init -y
-npm pkg set type="module"
+            <pre id="installCmd" class="code"><code># 1. Generate a ready-to-run game + custom API starter anywhere
+npx console-game init my-first-game --with-api
+cd my-first-game
 
-# 2. Install @game-portal/dev-kit + zod (for validating player moves)
-npm install @game-portal/dev-kit zod
+# 2. Install @game-portal/dev-kit, zod, and express
+npm install @game-portal/dev-kit zod express
 
-# (Or if installing from a local built tarball before publishing:)
-# npm install /path/to/game-portal-dev-kit-1.0.0.tgz zod
+# (Or before npm publish, install a packed tarball:)
+# npm install /path/to/game-portal-dev-kit-1.0.0.tgz zod express
 
-# 3. Create the folders your game needs
-mkdir -p server client dist</code></pre>
+# 3. Validate rules or play right away:
+npx console-game validate . --runtime
+npx console-game dev . --panes</code></pre>
           </div>
 
           <div class="mini-card">
             <h3>What Every File in Your Game Folder Does</h3>
             <pre class="code"><code>my-first-game/
-├── package.json       &lt;-- Has "type": "module" + deps
+├── package.json       &lt;-- "type": "module" + dev-kit/zod
 ├── manifest.json      &lt;-- ID card: name, min/max players, timer
-├── server/
-│   └── index.js       &lt;-- Game rules (board, moves, win check)
-├── client/            &lt;-- Your frontend source (HTML/JS/Vite)
-└── dist/
-    └── index.html     &lt;-- Built webpage shown to each player</code></pre>
-            <p class="muted">Inside this monorepo, use <code>pnpm devkit ...</code> instead of <code>npx console-game ...</code>. Everything else stays identical.</p>
+├── server/index.js    &lt;-- Game rules (pure state transitions)
+├── client/src/main.js &lt;-- Uses @game-portal/dev-kit/game-client
+├── dist/index.html    &lt;-- Works in BOTH --panes iframe &amp; direct WS
+└── api-server.mjs     &lt;-- Optional Express backend via HTTP/SSE bridge</code></pre>
+            <p class="muted">Pass <code>--template iframe</code> or <code>--template ws</code> if you only want one client style. Inside this monorepo, use <code>pnpm devkit ...</code> instead of <code>npx console-game ...</code>.</p>
           </div>
         </div>
       </section>
@@ -296,79 +295,57 @@ npx console-game simulate . --games 3</code></pre>
         <div class="cards-2">
           <div class="code-panel">
             <div class="code-head">
-              <strong>Option A: Inside Dev-Kit <code>--panes</code> Shell (Fastest Start)</strong>
+              <strong>Option A: Iframe Mode (Parth's Zero-Config <code>--panes</code> Shell)</strong>
               <button type="button" class="copy-btn" data-copy-target="clientFrameExample">Copy</button>
             </div>
-            <pre id="clientFrameExample" class="code"><code>&lt;!-- Put this in dist/index.html (uses PlatformFrameClient from examples/tic-tac-toe) --&gt;
-&lt;script type="module"&gt;
-import { PlatformFrameClient } from "./platformClient.js";
+            <pre id="clientFrameExample" class="code"><code>// client/src/main.js — Compatible with `--panes` and Portal shell
+import { createGameClient } from "@game-portal/dev-kit/game-client";
+// Or import { ConsoleSDK } from "@game-portal/dev-kit/iframe-client";
 
-const sdk = new PlatformFrameClient("b9c1f2e0-7c4d-4b2f-9d18-202612160001");
-await sdk.ready(); // Finishes handshake with Dev-Kit host shell
+const client = createGameClient({
+  gameId: "b9c1f2e0-7c4d-4b2f-9d18-202612160001",
+  mode: "auto", // uses iframe inside `--panes`, direct WS standalone
+});
+await client.ready();
 
-// Create a room or join someone's 6-letter code:
-const room = await sdk.createRoom({ isPrivate: true, maxPlayers: 2 });
-console.log("Share room code:", room.roomId);
+const room = await client.createRoom({ isPrivate: true, maxPlayers: 2 });
+console.log("Share room code:", room.roomCode ?? room.roomId);
 
-// Listen for match state updates pushed from Worker over WebSocket:
-sdk.on("MATCH_JOINED", ({ initialState }) =&gt; renderBoard(initialState));
-sdk.on("MATCH_STATE_UPDATE", ({ gameState }) =&gt; renderBoard(gameState));
-sdk.on("MATCH_ENDED", ({ result }) =&gt; alert("Winner: " + result.winnerId));
+client.on("MATCH_JOINED", ({ initialState }) =&gt; renderBoard(initialState));
+client.on("MATCH_STATE_UPDATE", ({ gameState }) =&gt; renderBoard(gameState));
+client.on("MATCH_ENDED", ({ result }) =&gt; showResult(result));
 
-// Host starts match once 2 players joined:
-await sdk.startMatch();
-
-// Send a move (must match actionSchema in server/index.js):
-let seq = 1;
-await sdk.sendAction("PLACE_MARK", { cell: 0 }, seq++);
-&lt;/script&gt;</code></pre>
-            <p class="muted">Tip: copy <a href="../examples/tic-tac-toe/client/src/platformClient.js" target="_blank" rel="noreferrer"><code>platformClient.js</code></a> into your folder, or use Vite to build React/Vue/vanilla into <code>dist/index.html</code>.</p>
+await client.startMatch();
+await client.sendAction("PLACE_MARK", { cell: 0 });</code></pre>
+            <p class="muted">Zero extra packages needed — <code>@game-portal/dev-kit/iframe-client</code> speaks the same <code>ConsoleSDK</code> <code>postMessage</code> protocol used by `--panes`.</p>
           </div>
 
           <div class="code-panel">
             <div class="code-head">
-              <strong>Option B: Direct Browser WebSocket (Standalone Client)</strong>
+              <strong>Option B: Direct WebSocket Client (Standalone Frontend / Custom API)</strong>
               <button type="button" class="copy-btn" data-copy-target="clientDirectWsExample">Copy</button>
             </div>
-            <pre id="clientDirectWsExample" class="code"><code>// Talk directly to the Dev-Kit HTTP API + WebSocket server from any frontend:
-const API = "http://127.0.0.1:4300";
-const gameId = "b9c1f2e0-7c4d-4b2f-9d18-202612160001";
+            <pre id="clientDirectWsExample" class="code"><code>// client/src/main.js — Direct WebSocket SDK (like `ws` / Socket.IO client)
+import { createGameClient } from "@game-portal/dev-kit/game-client";
 
-// 1. Get local test sessions:
-const p1 = await (await fetch(`${API}/host/session/dev-login`, {
+// 1. Your frontend asks YOUR API server (or Dev API) to create/join a room:
+const room = await (await fetch("/play/rooms", {
   method: "POST", headers: { "content-type": "application/json" },
-  body: JSON.stringify({ name: "Alice" }),
-})).json();
+  body: JSON.stringify({ userId: myUserId }),
+})).json(); // returns { roomId, wsAuthUrl }
 
-// 2. Host creates room &amp; gets single-use or JWT wsAuthUrl:
-const room = await (await fetch(`${API}/api/rooms`, {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-session": p1.session },
-  body: JSON.stringify({ gameId }),
-})).json();
+// 2. Connect directly over WebSocket (handles handshake, sequence, &amp; ?resume= reconnects!):
+const client = createGameClient();
+client.on("MATCH_JOINED", ({ initialState }) =&gt; renderBoard(initialState));
+client.on("MATCH_STATE_UPDATE", ({ gameState }) =&gt; renderBoard(gameState));
+client.on("MATCH_ENDED", ({ result }) =&gt; showResult(result));
+client.on("RECONNECTED", () =&gt; console.log("Recovered dropped Wi-Fi cleanly!"));
 
-// (Player 2 calls POST /api/rooms/${room.roomId}/ticket with their x-session)
+await client.connect(room.wsAuthUrl);
 
-// 3. Open WebSocket to room.wsAuthUrl:
-const ws = new WebSocket(room.wsAuthUrl);
-ws.onmessage = (e) =&gt; {
-  const msg = JSON.parse(e.data);
-  if (msg.type === "HANDSHAKE_COMPLETE") {
-    // Wait until Player 2 joins, then send:
-    // ws.send(JSON.stringify({ type: "START_MATCH", data: {}, sequence: 0, timestamp: Date.now() }));
-  }
-  if (msg.type === "MATCH_STATE_UPDATE") console.log("New board:", msg.data.gameState);
-};
-
-// 4. Send a move over WebSocket:
-function playCell(cell, seq) {
-  ws.send(JSON.stringify({
-    type: "SEND_ACTION",
-    data: { actionId: crypto.randomUUID(), sequence: seq, payload: { cell } },
-    sequence: seq,
-    timestamp: Date.now(),
-  }));
-}</code></pre>
+// 3. Host clicks Start Match once opponent joins, then send moves:
+await client.startMatch();
+await client.sendAction({ cell: 0 }); // auto-increments sequence &amp; rejects illegal moves</code></pre>
           </div>
         </div>
       </section>
@@ -524,40 +501,39 @@ npx console-game dev ./examples/tic-tac-toe \
 
         <div class="cards-2">
           <div class="mini-card">
-            <h3>1. Boot Game-Server + Worker Only</h3>
-            <pre class="code"><code># Terminal 1: Start WebSocket Game-Server + Worker with shared JWT secret
-npx console-game start game-server ./my-first-game \
-  --store redis --redis-url redis://127.0.0.1:6379 \
-  --ws-port 4310 --ws-auth-secret "super-secret"
+            <h3>1. Boot Game-Server + Worker (One Server Command)</h3>
+            <pre class="code"><code># Simple 1-machine mode (no Redis required! Exposes /ws AND /bridge/v1/* HTTP+SSE endpoint):
+npx console-game start server ./my-first-game --port 4310
 
-npx console-game start worker ./my-first-game \
-  --store redis --redis-url redis://127.0.0.1:6379</code></pre>
-            <p class="muted">Your own API never has to touch game-server's Redis tickets directly when both share <code>WS_AUTH_SECRET</code> — <code>createGameServerClient</code> mints WebSocket join URLs locally via HS256 JWTs.</p>
+# Or scaled across machines/Docker with Redis + Bridge Token protection:
+npx console-game start server ./my-first-game --store redis \
+  --redis-url redis://127.0.0.1:6379 --ws-port 4310 \
+  --bind 0.0.0.0 --bridge-token "bridge-secret" --ws-auth-secret "jwt-secret"</code></pre>
+            <p class="muted">Programmatically you can also call <code>createStandaloneGameServer()</code> from <code>@game-portal/dev-kit/server</code> directly in Node.</p>
           </div>
 
           <div class="code-panel">
             <div class="code-head">
-              <strong>2. Call Game-Server from Your Own Express App</strong>
+              <strong>2. Connect Your Own Express API (HTTP+SSE Bridge or Redis)</strong>
               <button type="button" class="copy-btn" data-copy-target="customApiExample">Copy</button>
             </div>
             <pre id="customApiExample" class="code"><code>import express from "express";
 import { createGameServerClient } from "@game-portal/dev-kit/client";
 
+// Connects directly to the Game-Server bridge endpoint (`http://...`) OR Redis (`redis://...`):
 const gs = createGameServerClient({
-  mode: "redis", // or "http" with bridgeUrl: "http://127.0.0.1:4310" in memory split mode
-  redisUrl: "redis://127.0.0.1:6379",
-  wsAuthSecret: "super-secret",
+  url: "http://127.0.0.1:4310", // No Redis needed! (or redis://127.0.0.1:6379)
 });
 
-// Listen for finished matches &amp; write to any DB you already use in your backend:
+// Receives finished matches over HTTP SSE (or Redis Streams) &amp; saves to ANY database:
 await gs.onEvent("game.finished", async (ev) =&gt; {
   console.log("Save match result to my DB:", ev.matchId, ev.result);
 });
 
 const app = express();
 app.use(express.json());
-app.post("/play", async (req, res) =&gt; {
-  // Returns { roomId, wsAuthUrl } for your browser client to connect WebSocket:
+app.post("/play/rooms", async (req, res) =&gt; {
+  // Returns { roomId, wsUrl, token, wsAuthUrl } for createGameClient().connect(wsAuthUrl):
   const room = await gs.createRoom({ gameId: req.body.gameId, userId: req.body.userId });
   res.json(room);
 });
@@ -645,6 +621,7 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
               <select id="cfgRole">
                 <option value="dev">console-game dev (Dashboard default)</option>
                 <option value="dev-panes">console-game dev --panes (Multi-iframe players)</option>
+                <option value="start-server">console-game start server (Server + Bridge + Worker)</option>
                 <option value="start-all">console-game start all</option>
                 <option value="start-api">console-game start api (Starter API only)</option>
                 <option value="start-gs">console-game start game-server</option>
@@ -761,11 +738,13 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>console-game dev [dir]</code></td><td>Dashboard mode</td><td>Starts API + WS Game-Server + Worker (for <code>sync_state</code>) + Settings UI; auto-rebuilds server changes.</td></tr>
-              <tr><td><code>console-game start &lt;role&gt; [dir]</code></td><td><code>all|api|game-server|worker|dashboard</code></td><td>Runs any single layer independently so you can split across processes, containers, or machines.</td></tr>
-              <tr><td><code>console-game validate &lt;dir&gt; [--runtime]</code></td><td>Off</td><td>Validates <code>manifest.json</code>, dist files, plugin exports, and optionally exercises 1 runtime match.</td></tr>
-              <tr><td><code>console-game simulate &lt;dir&gt; [--games 3]</code></td><td><code>3 games</code></td><td>Plays automated bot matches using <code>getLegalActions()</code> and snapshot-restore determinism checks.</td></tr>
+              <tr><td><code>console-game init [dir]</code></td><td><code>dual</code> template</td><td>Scaffolds runnable <code>manifest.json</code>, <code>server/index.js</code>, dual WS/iframe UI, and optional <code>--with-api</code> Express starter.</td></tr>
+              <tr><td><code>console-game dev [dir]</code></td><td>Dashboard mode</td><td>Starts API + WS Game-Server + Worker (with strict VM conformance) + Settings UI; auto-rebuilds server changes.</td></tr>
+              <tr><td><code>console-game start &lt;role&gt; [dir]</code></td><td><code>all|server|api|game-server|worker|dashboard</code></td><td>Runs unified <code>server</code> (WS + Bridge + Worker) or any layer independently across processes, containers, or machines.</td></tr>
+              <tr><td><code>console-game validate &lt;dir&gt; [--runtime]</code></td><td>Off</td><td>Validates <code>manifest.json</code>, dist files, plugin exports, and exercises Proxy + JSON round-trip conformance.</td></tr>
+              <tr><td><code>console-game simulate &lt;dir&gt; [--games 3]</code></td><td><code>3 games</code></td><td>Plays automated bot/<code>--scenario</code> matches verifying determinism and fresh VM snapshot restoration after every move.</td></tr>
               <tr><td><code>console-game bundle &lt;dir&gt; --out &lt;out&gt;</code></td><td>Required <code>--out</code></td><td>Produces standalone production game artifact ZIP/bundle cleanly even without a custom <code>vite.config.js</code>.</td></tr>
+              <tr><td><code>/bridge/v1/*</code> &amp; <code>/--no-bridge</code></td><td>Enabled on Server</td><td>Control API on Game-Server (<code>POST /commands</code>, <code>POST /rooms/:id/ticket</code>, <code>GET /events</code> SSE, <code>GET /health</code>); requires <code>--bridge-token</code> over <code>--lan</code> / <code>0.0.0.0</code>.</td></tr>
               <tr><td><code>--panes</code> / <code>--players &lt;1..8&gt;</code></td><td>Off / <code>minPlayers</code></td><td>Switches <code>dev</code> into multi-iframe player view for local 1-computer multiplayer testing.</td></tr>
               <tr><td><code>--client-url &lt;httpUrl&gt;</code></td><td>Auto <code>dist/</code></td><td>Points player frames at an external Vite dev server (e.g. <code>http://localhost:5173</code>) instead of static <code>dist/</code>.</td></tr>
               <tr><td><code>--delay &lt;ms&gt;</code></td><td><code>0</code></td><td>Global FIFO edge delay (<code>0..30000 ms</code>) across HTTP responses and WebSocket frames; <code>0</code> adds zero timers.</td></tr>
@@ -814,9 +793,11 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
           <article class="mini-card">
             <h3>Package Entrypoints (Bundled Standalone ESM)</h3>
             <ul class="clean-list">
-              <li><code>@game-portal/dev-kit</code> — Full exports (layers, client, JWT, delay, adapters)</li>
-              <li><code>@game-portal/dev-kit/client</code> — <code>createGameServerClient</code> (<code>memory</code> | <code>http</code> | <code>redis</code>)</li>
-              <li><code>@game-portal/dev-kit/layers</code> — <code>startLayer</code> (<code>all</code>, <code>api</code>, <code>game-server</code>, <code>worker</code>, <code>dashboard</code>)</li>
+              <li><code>@game-portal/dev-kit/server</code> — <code>createStandaloneGameServer</code> (<code>/ws</code> + <code>/bridge/v1/*</code> + VM Worker)</li>
+              <li><code>@game-portal/dev-kit/game-client</code> — <code>createGameClient</code> (direct WebSocket + auto <code>?resume=</code> + auto iframe fallback)</li>
+              <li><code>@game-portal/dev-kit/iframe-client</code> — <code>IframeClient</code> / <code>ConsoleSDK</code> (<code>postMessage</code> shell SDK)</li>
+              <li><code>@game-portal/dev-kit/client</code> — <code>createGameServerClient</code> (<code>http</code> SSE bridge | <code>redis</code> | <code>memory</code>)</li>
+              <li><code>@game-portal/dev-kit/layers</code> — <code>startLayer</code> (<code>all</code>, <code>server</code>, <code>api</code>, <code>game-server</code>, <code>worker</code>, <code>dashboard</code>)</li>
               <li><code>@game-portal/dev-kit/wsJwt</code> — <code>signWsJoinToken</code> &amp; <code>verifyWsJoinToken</code></li>
               <li><code>@game-portal/dev-kit/createDevApiApp</code> — Mountable dev REST router</li>
               <li><code>@game-portal/dev-kit/startDevKit</code> — Multi-pane UI orchestrator</li>

@@ -110,14 +110,14 @@ function updateBuilder() {
   const portMode = $("cfgPort").value;
 
   const warnings = [];
-  if (store === "memory" && (net === "lan" || net === "docker") && (role === "start-gs" || role === "start-worker")) {
-    warnings.push("E9106 Guardrail: Remote/LAN independent game-server or worker (--lan / --bind 0.0.0.0) requires --store redis.");
+  if (store === "memory" && (net === "lan" || net === "docker") && (role === "start-gs" || role === "start-worker" || role === "start-server")) {
+    warnings.push("E9106 Guardrail: Remote/LAN independent server/worker (--lan / --bind 0.0.0.0) requires --store redis (and --bridge-token when exposing bridge).");
   }
   if (store === "memory" && (role === "start-gs" || role === "start-worker")) {
-    warnings.push("Two separate processes cannot share MemoryBus in memory mode. Use start all on one machine or switch to --store redis across processes.");
+    warnings.push("Two separate processes cannot share MemoryBus in memory mode. Use start server / start all on one machine or switch to --store redis across processes.");
   }
   if (role === "dev-panes" && net === "docker") {
-    warnings.push("Multi-pane mode allocates sequential ports per player iframe. For Docker deployments, use start api / game-server / worker.");
+    warnings.push("Multi-pane mode allocates sequential ports per player iframe. For Docker deployments, use start server / api / game-server / worker.");
   }
 
   const warnBox = $("cfgWarnings");
@@ -127,6 +127,7 @@ function updateBuilder() {
   const args = [];
   if (role === "dev") args.push("npx console-game dev ./examples/tic-tac-toe");
   else if (role === "dev-panes") args.push("npx console-game dev ./examples/tic-tac-toe --panes");
+  else if (role === "start-server") args.push("npx console-game start server ./examples/tic-tac-toe");
   else if (role === "start-all") args.push("npx console-game start all ./examples/tic-tac-toe");
   else if (role === "start-api") args.push("npx console-game start api --manifest ./examples/tic-tac-toe/manifest.json");
   else if (role === "start-gs") args.push("npx console-game start game-server --manifest ./examples/tic-tac-toe/manifest.json");
@@ -146,31 +147,51 @@ function updateBuilder() {
     }
     if (net === "lan") args.push("--lan");
     if (net === "docker") args.push("--bind 0.0.0.0 --public-ws-url ws://host.docker.internal:4310");
+    if ((net === "lan" || net === "docker") && (role === "start-gs" || role === "start-server")) {
+      args.push('--bridge-token "dev-bridge-secret"');
+    }
     if (auth === "jwt" && role !== "start-worker") args.push('--ws-auth-secret "dev-jwt-secret"');
-    if (workerId !== "worker-0" && (role === "dev" || role === "start-all")) {
+    if (workerId !== "worker-0" && (role === "dev" || role === "start-all" || role === "start-server")) {
       args.push(`--worker-id ${workerId}`);
     }
-    if (db === "postgres" && ["dev", "dev-panes", "start-all", "start-api"].includes(role)) {
+    if (db === "postgres" && ["dev", "dev-panes", "start-all", "start-api", "start-server"].includes(role)) {
       args.push("--db-adapter ./examples/tic-tac-toe/db/postgres-adapter.mjs");
     }
     if (Number(delay) > 0 && role !== "start-worker") args.push(`--delay ${delay}`);
   }
   if (portMode === "auto") args.push("--auto-port");
   else if (role === "start-gs") args.push("--ws-port 4310");
+  else if (role === "start-server") args.push("--port 4310");
   else if (role === "start-api") args.push("--api-port 4300");
 
   $("cliOutput").textContent = args.join(" \\\n  ");
 
   if (db === "custom") {
     $("jsOutput").textContent = `import { createGameServerClient } from "@game-portal/dev-kit/client";
+import { createGameClient } from "@game-portal/dev-kit/game-client";
 
 const gs = createGameServerClient({
-  mode: ${JSON.stringify(store === "redis" ? "redis" : "http")},
-  ${store === "redis" ? 'redisUrl: "redis://127.0.0.1:6379",' : 'bridgeUrl: "http://127.0.0.1:4310",'}
+  url: ${JSON.stringify(store === "redis" ? "redis://127.0.0.1:6379" : "http://127.0.0.1:4310")},
   wsAuthSecret: ${auth === "jwt" ? '"dev-jwt-secret"' : "null"},
 });
 await gs.onEvent("game.finished", async (ev) => {
-  // Save match winner & final board state to your database
+  // Works over HTTP+SSE bridge (no Redis needed) OR Redis Streams!
+  console.log("Save match winner:", ev.matchId, ev.result);
+});
+// In your game frontend:
+// const client = createGameClient(); await client.connect(wsAuthUrl); await client.sendAction({ cell: 0 });`;
+  } else if (role === "start-server") {
+    $("jsOutput").textContent = `import { createStandaloneGameServer } from "@game-portal/dev-kit/server";
+
+const server = await createStandaloneGameServer({
+  gameDir: "./examples/tic-tac-toe",
+  store: ${JSON.stringify(store)},
+  ${store === "redis" ? 'redisUrl: "redis://127.0.0.1:6379",' : ""}
+  workerId: ${JSON.stringify(workerId)},
+  port: ${portMode === "auto" ? '"auto"' : "4310"},
+  lan: ${net === "lan"},
+  wsAuthSecret: ${auth === "jwt" ? '"dev-jwt-secret"' : "null"},
+  delayMs: ${delay},
 });`;
   } else {
     const startRole = role.startsWith("start-") ? role.replace("start-", "") : "all";
