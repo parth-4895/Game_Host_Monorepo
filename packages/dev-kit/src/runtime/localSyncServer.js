@@ -1,4 +1,4 @@
-// Clean-room in-memory room & WebSocket server for @parthgoyal123/dev-kit.
+// Clean-room in-memory room & WebSocket server for game-host-dev-kit.
 // Implements the public ConsoleSDK / shell WebSocket protocol with zero production backend imports.
 import crypto from "node:crypto";
 import http from "node:http";

@@ -80,7 +80,7 @@ await fs.writeFile(
   ) + "\n",
 );
 
-// 3. Bundle all ESM entrypoints of @game-portal/dev-kit into dist/
+// 3. Bundle all ESM entrypoints of game-host-dev-kit into dist/
 await fs.rm(distDir, { recursive: true, force: true });
 
 const treeShakeOptionalPlugin = {
@@ -125,7 +125,7 @@ const result = await build({
   logLevel: "info",
 });
 
-// Build standalone browser-safe client SDKs (`@game-portal/dev-kit/game-client` & `./iframe-client`)
+// Build standalone browser-safe client SDKs (`game-host-dev-kit/game-client` & `./iframe-client`)
 // with zero Node built-ins or external chunks so frontends and Node scripts share identical builds.
 const clientBuild = await build({
   absWorkingDir: pkgDir,

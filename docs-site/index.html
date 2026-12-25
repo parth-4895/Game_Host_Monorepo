@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>@game-portal/dev-kit — Complete Beginner Guide &amp; Technical Reference</title>
+  <title>game-host-dev-kit — Complete Beginner Guide &amp; Technical Reference</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="mobile-bar">
     <button id="menuBtn" type="button" aria-label="Toggle navigation">☰ Menu</button>
-    <strong>@game-portal/dev-kit Guide</strong>
+    <strong>game-host-dev-kit Guide</strong>
   </header>
 
   <div class="layout">
@@ -54,15 +54,15 @@
       <!-- ══════════════════════ PART 1: COMPLETE BEGINNER GUIDE ══════════════════════ -->
       <div class="part-banner">
         <span class="pill ok">Part 1 · Complete Step-by-Step Guide (No Experience Needed)</span>
-        <p>Never used <strong>@game-portal/dev-kit</strong> before? Read Sections 0 to 8 in order. By the end you will have installed the package, written pure game rules, connected a WebSocket frontend, tested with fake lag, and wired up PostgreSQL, SQLite, MongoDB, JSON files, Redis, or Docker.</p>
+        <p>Never used <strong>game-host-dev-kit</strong> before? Read Sections 0 to 8 in order. By the end you will have installed the package, written pure game rules, connected a WebSocket frontend, tested with fake lag, and wired up PostgreSQL, SQLite, MongoDB, JSON files, Redis, or Docker.</p>
       </div>
 
       <section id="simple-what" class="hero card">
-        <h2>0. What Is <code>@game-portal/dev-kit</code> in Plain English?</h2>
+        <h2>0. What Is <code>game-host-dev-kit</code> in Plain English?</h2>
         <p class="lead">
           Normally, making an online multiplayer game forces you to install and glue together four big systems before testing a single move:
           a lobby/login HTTP server, a WebSocket connection server, Redis, and a SQL/NoSQL database.
-          <strong><code>@game-portal/dev-kit</code> puts a lightweight copy of that entire backend inside one npm package on your laptop</strong> — and whenever you are ready, you can turn on Docker, Redis, PostgreSQL, MongoDB, or your own Express server piece by piece.
+          <strong><code>game-host-dev-kit</code> puts a lightweight copy of that entire backend inside one npm package on your laptop</strong> — and whenever you are ready, you can turn on Docker, Redis, PostgreSQL, MongoDB, or your own Express server piece by piece.
         </p>
 
         <div class="simple-roles">
@@ -132,16 +132,11 @@
               <button type="button" class="copy-btn" data-copy-target="installCmd">Copy</button>
             </div>
             <pre id="installCmd" class="code"><code># 1. Generate a ready-to-run game + custom API starter anywhere
-npx console-game init my-first-game --with-api
-cd my-first-game
+mkdir my-first-game &amp;&amp; cd my-first-game
+npm install game-host-dev-kit zod express
+npx console-game init . --with-api --force
 
-# 2. Install @game-portal/dev-kit, zod, and express
-npm install @game-portal/dev-kit zod express
-
-# (Or before npm publish, install a packed tarball:)
-# npm install /path/to/game-portal-dev-kit-1.0.0.tgz zod express
-
-# 3. Validate rules or play right away:
+# 2. Validate rules or play right away:
 npx console-game validate . --runtime
 npx console-game dev . --panes</code></pre>
           </div>
@@ -152,7 +147,7 @@ npx console-game dev . --panes</code></pre>
 ├── package.json       &lt;-- "type": "module" + dev-kit/zod
 ├── manifest.json      &lt;-- ID card: name, min/max players, timer
 ├── server/index.js    &lt;-- Game rules (pure state transitions)
-├── client/src/main.js &lt;-- Uses @game-portal/dev-kit/game-client
+├── client/src/main.js &lt;-- Uses game-host-dev-kit/game-client
 ├── dist/index.html    &lt;-- Works in BOTH --panes iframe &amp; direct WS
 └── api-server.mjs     &lt;-- Optional Express backend via HTTP/SSE bridge</code></pre>
             <p class="muted">Pass <code>--template iframe</code> or <code>--template ws</code> if you only want one client style. Inside this monorepo, use <code>pnpm devkit ...</code> instead of <code>npx console-game ...</code>.</p>
@@ -299,8 +294,8 @@ npx console-game simulate . --games 3</code></pre>
               <button type="button" class="copy-btn" data-copy-target="clientFrameExample">Copy</button>
             </div>
             <pre id="clientFrameExample" class="code"><code>// client/src/main.js — Compatible with `--panes` and Portal shell
-import { createGameClient } from "@game-portal/dev-kit/game-client";
-// Or import { ConsoleSDK } from "@game-portal/dev-kit/iframe-client";
+import { createGameClient } from "game-host-dev-kit/game-client";
+// Or import { ConsoleSDK } from "game-host-dev-kit/iframe-client";
 
 const client = createGameClient({
   gameId: "b9c1f2e0-7c4d-4b2f-9d18-202612160001",
@@ -317,7 +312,7 @@ client.on("MATCH_ENDED", ({ result }) =&gt; showResult(result));
 
 await client.startMatch();
 await client.sendAction("PLACE_MARK", { cell: 0 });</code></pre>
-            <p class="muted">Zero extra packages needed — <code>@game-portal/dev-kit/iframe-client</code> speaks the same <code>ConsoleSDK</code> <code>postMessage</code> protocol used by `--panes`.</p>
+            <p class="muted">Zero extra packages needed — <code>game-host-dev-kit/iframe-client</code> speaks the same <code>ConsoleSDK</code> <code>postMessage</code> protocol used by `--panes`.</p>
           </div>
 
           <div class="code-panel">
@@ -326,7 +321,7 @@ await client.sendAction("PLACE_MARK", { cell: 0 });</code></pre>
               <button type="button" class="copy-btn" data-copy-target="clientDirectWsExample">Copy</button>
             </div>
             <pre id="clientDirectWsExample" class="code"><code>// client/src/main.js — Direct WebSocket SDK (like `ws` / Socket.IO client)
-import { createGameClient } from "@game-portal/dev-kit/game-client";
+import { createGameClient } from "game-host-dev-kit/game-client";
 
 // 1. Your frontend asks YOUR API server (or Dev API) to create/join a room:
 const room = await (await fetch("/play/rooms", {
@@ -509,7 +504,7 @@ npx console-game start server ./my-first-game --port 4310
 npx console-game start server ./my-first-game --store redis \
   --redis-url redis://127.0.0.1:6379 --ws-port 4310 \
   --bind 0.0.0.0 --bridge-token "bridge-secret" --ws-auth-secret "jwt-secret"</code></pre>
-            <p class="muted">Programmatically you can also call <code>createStandaloneGameServer()</code> from <code>@game-portal/dev-kit/server</code> directly in Node.</p>
+            <p class="muted">Programmatically you can also call <code>createStandaloneGameServer()</code> from <code>game-host-dev-kit/server</code> directly in Node.</p>
           </div>
 
           <div class="code-panel">
@@ -518,7 +513,7 @@ npx console-game start server ./my-first-game --store redis \
               <button type="button" class="copy-btn" data-copy-target="customApiExample">Copy</button>
             </div>
             <pre id="customApiExample" class="code"><code>import express from "express";
-import { createGameServerClient } from "@game-portal/dev-kit/client";
+import { createGameServerClient } from "game-host-dev-kit/client";
 
 // Connects directly to the Game-Server bridge endpoint (`http://...`) OR Redis (`redis://...`):
 const gs = createGameServerClient({
@@ -668,7 +663,7 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
               <select id="cfgDb">
                 <option value="memory">In-Memory Only</option>
                 <option value="postgres">--db-adapter ./db/postgres-adapter.mjs</option>
-                <option value="custom">Custom Express API via @game-portal/dev-kit/client</option>
+                <option value="custom">Custom Express API via game-host-dev-kit/client</option>
               </select>
             </label>
 
@@ -766,7 +761,7 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
       <section id="tech-architecture" class="card">
         <div class="section-head">
           <h2>11. Architecture, Wire Tokens &amp; Package Subpaths</h2>
-          <p class="muted">How the standalone layers talk inside <code>@game-portal/dev-kit</code>.</p>
+          <p class="muted">How the standalone layers talk inside <code>game-host-dev-kit</code>.</p>
         </div>
 
         <div class="arch-diagram">
@@ -793,14 +788,14 @@ node examples/tic-tac-toe/run-redis-postgres.mjs</code></pre>
           <article class="mini-card">
             <h3>Package Entrypoints (Bundled Standalone ESM)</h3>
             <ul class="clean-list">
-              <li><code>@game-portal/dev-kit/server</code> — <code>createStandaloneGameServer</code> (<code>/ws</code> + <code>/bridge/v1/*</code> + VM Worker)</li>
-              <li><code>@game-portal/dev-kit/game-client</code> — <code>createGameClient</code> (direct WebSocket + auto <code>?resume=</code> + auto iframe fallback)</li>
-              <li><code>@game-portal/dev-kit/iframe-client</code> — <code>IframeClient</code> / <code>ConsoleSDK</code> (<code>postMessage</code> shell SDK)</li>
-              <li><code>@game-portal/dev-kit/client</code> — <code>createGameServerClient</code> (<code>http</code> SSE bridge | <code>redis</code> | <code>memory</code>)</li>
-              <li><code>@game-portal/dev-kit/layers</code> — <code>startLayer</code> (<code>all</code>, <code>server</code>, <code>api</code>, <code>game-server</code>, <code>worker</code>, <code>dashboard</code>)</li>
-              <li><code>@game-portal/dev-kit/wsJwt</code> — <code>signWsJoinToken</code> &amp; <code>verifyWsJoinToken</code></li>
-              <li><code>@game-portal/dev-kit/createDevApiApp</code> — Mountable dev REST router</li>
-              <li><code>@game-portal/dev-kit/startDevKit</code> — Multi-pane UI orchestrator</li>
+              <li><code>game-host-dev-kit/server</code> — <code>createStandaloneGameServer</code> (<code>/ws</code> + <code>/bridge/v1/*</code> + VM Worker)</li>
+              <li><code>game-host-dev-kit/game-client</code> — <code>createGameClient</code> (direct WebSocket + auto <code>?resume=</code> + auto iframe fallback)</li>
+              <li><code>game-host-dev-kit/iframe-client</code> — <code>IframeClient</code> / <code>ConsoleSDK</code> (<code>postMessage</code> shell SDK)</li>
+              <li><code>game-host-dev-kit/client</code> — <code>createGameServerClient</code> (<code>http</code> SSE bridge | <code>redis</code> | <code>memory</code>)</li>
+              <li><code>game-host-dev-kit/layers</code> — <code>startLayer</code> (<code>all</code>, <code>server</code>, <code>api</code>, <code>game-server</code>, <code>worker</code>, <code>dashboard</code>)</li>
+              <li><code>game-host-dev-kit/wsJwt</code> — <code>signWsJoinToken</code> &amp; <code>verifyWsJoinToken</code></li>
+              <li><code>game-host-dev-kit/createDevApiApp</code> — Mountable dev REST router</li>
+              <li><code>game-host-dev-kit/startDevKit</code> — Multi-pane UI orchestrator</li>
             </ul>
           </article>
           <article class="mini-card">
@@ -909,7 +904,7 @@ export default {
         <div id="tab-custom-api" class="tab-panel">
           <pre class="code"><code>import express from "express";
 import pg from "pg";
-import { createGameServerClient } from "@game-portal/dev-kit/client";
+import { createGameServerClient } from "game-host-dev-kit/client";
 
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const gs = createGameServerClient({

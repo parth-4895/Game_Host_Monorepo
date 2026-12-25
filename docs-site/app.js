@@ -60,7 +60,7 @@ const ERROR_ENTRIES = [
   { code: "E5001–E5008", cat: "worker", meta: "HTTP 400/404/500 · Stream", title: "Stream command envelope or reply errors", desc: "Invalid command body or expired GET /api/commands/:requestId.", fix: "Use createGameServerClient() when calling game-server commands from custom APIs." },
   { code: "E6001–E6017", cat: "data", meta: "HTTP 409/422/500 · Catalog", title: "Manifest, plugin export, or async/realtime mismatch", desc: "E6005 missing plugin methods; E6014 calling /api/rooms for an 'async' game.", fix: "Run `console-game validate <dir> --runtime` cleanly first." },
   { code: "E7001 / E7004", cat: "data", meta: "HTTP 500 · Redis", title: "REDIS_URL_MISSING / REDIS_CONNECTION_ERROR", desc: "--store redis missing REDIS_URL or Redis container unreachable.", fix: "Run Docker Redis and verify connectivity with redis-cli ping." },
-  { code: "E9101", cat: "cli", meta: "HTTP 501 · Dev API", title: "DEVKIT_UNSUPPORTED — Intentionally stubbed platform route", desc: "Starter API stubs non-game platform routes (e.g. /host/session/login) with 501 E9101.", fix: "Build a custom API server using @game-portal/dev-kit/client if you need custom auth or extra routes." },
+  { code: "E9101", cat: "cli", meta: "HTTP 501 · Dev API", title: "DEVKIT_UNSUPPORTED — Intentionally stubbed platform route", desc: "Starter API stubs non-game platform routes (e.g. /host/session/login) with 501 E9101.", fix: "Build a custom API server using game-host-dev-kit/client if you need custom auth or extra routes." },
   { code: "E9103 / E9105 / E9106", cat: "cli", meta: "CLI / Startup · DevKit", title: "Port occupied, missing built client, or remote memory mode", desc: "E9103 busy port without --auto-port; E9105 no dist/index.html; E9106 using --store memory with --lan/--bind 0.0.0.0.", fix: "Pass --auto-port, build client assets first, and use --store redis for LAN/remote layers." },
   { code: "E8001–E8010", cat: "webrtc", meta: "Platform Note", title: "WebRTC transport codes (Dev-Kit locks transport to WebSocket)", desc: "Because Dev-Kit configures transportMode=\"websocket\", WebRTC offers receive E8001 (RTC_DISABLED) and sockets run cleanly over WebSocket.", fix: "Build and test games over WebSocket locally; WebRTC stays a platform-level fast channel option." },
 ];
@@ -167,8 +167,8 @@ function updateBuilder() {
   $("cliOutput").textContent = args.join(" \\\n  ");
 
   if (db === "custom") {
-    $("jsOutput").textContent = `import { createGameServerClient } from "@game-portal/dev-kit/client";
-import { createGameClient } from "@game-portal/dev-kit/game-client";
+    $("jsOutput").textContent = `import { createGameServerClient } from "game-host-dev-kit/client";
+import { createGameClient } from "game-host-dev-kit/game-client";
 
 const gs = createGameServerClient({
   url: ${JSON.stringify(store === "redis" ? "redis://127.0.0.1:6379" : "http://127.0.0.1:4310")},
@@ -181,7 +181,7 @@ await gs.onEvent("game.finished", async (ev) => {
 // In your game frontend:
 // const client = createGameClient(); await client.connect(wsAuthUrl); await client.sendAction({ cell: 0 });`;
   } else if (role === "start-server") {
-    $("jsOutput").textContent = `import { createStandaloneGameServer } from "@game-portal/dev-kit/server";
+    $("jsOutput").textContent = `import { createStandaloneGameServer } from "game-host-dev-kit/server";
 
 const server = await createStandaloneGameServer({
   gameDir: "./examples/tic-tac-toe",
@@ -195,7 +195,7 @@ const server = await createStandaloneGameServer({
 });`;
   } else {
     const startRole = role.startsWith("start-") ? role.replace("start-", "") : "all";
-    $("jsOutput").textContent = `import { startLayer } from "@game-portal/dev-kit/layers";
+    $("jsOutput").textContent = `import { startLayer } from "game-host-dev-kit/layers";
 
 const runtime = await startLayer(${JSON.stringify(startRole === "gs" ? "game-server" : startRole === "dash" ? "dashboard" : startRole)}, {
   gameDir: "./examples/tic-tac-toe",

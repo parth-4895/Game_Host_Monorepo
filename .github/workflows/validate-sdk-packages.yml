@@ -74,5 +74,5 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build dev-kit UI into packages/dev-kit/dist-ui
         run: pnpm devkit:build
-      - name: Pack, audit, and test @parthgoyal123/dev-kit outside the monorepo
+      - name: Pack, audit, and test game-host-dev-kit outside the monorepo
         run: node tools/check-devkit-package.mjs

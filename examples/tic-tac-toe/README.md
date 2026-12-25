@@ -1,6 +1,6 @@
 # Tic-Tac-Toe (WebSockets + Normal Memory + Docker Redis & PostgreSQL)
 
-A simple authoritative 2-player Tic-Tac-Toe example running strictly over **WebSockets** using `@game-portal/dev-kit`.
+A simple authoritative 2-player Tic-Tac-Toe example running strictly over **WebSockets** using `game-host-dev-kit`.
 
 ## 1. Normal In-Memory Mode (No Docker / DB Needed)
 ```bash

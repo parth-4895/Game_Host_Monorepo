@@ -1,8 +1,8 @@
-// Packs @game-portal/dev-kit into a tarball, audits exports/bundle cleanliness,
+// Packs game-host-dev-kit into a tarball, audits exports/bundle cleanliness,
 // installs it cleanly into an isolated external game folder, and verifies:
 //   1. `console-game init --with-api` + `bundle` + `validate --runtime` + `simulate`
-//   2. Parth zero-config mode (`startDevKit`) with two WebSocket clients
-//   3. Decoupled Server (`@game-portal/dev-kit/server`) + Custom API via HTTP/SSE bridge (`@game-portal/dev-kit/client`, zero Redis!) + Direct Client SDK (`@game-portal/dev-kit/game-client`) + reconnect/resume!
+//   2. Zero-config mode (`startDevKit`) with two WebSocket clients
+//   3. Decoupled Server (`game-host-dev-kit/server`) + Custom API via HTTP/SSE bridge (`game-host-dev-kit/client`, zero Redis!) + Direct Client SDK (`game-host-dev-kit/game-client`) + reconnect/resume!
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -20,12 +20,12 @@ const execNpm = (args, options) =>
     ? exec("cmd.exe", ["/d", "/s", "/c", "npm", ...args], options)
     : exec("npm", args, options);
 
-// Build @game-portal/dev-kit dist/ + ui/panes/ + vendor/
+// Build game-host-dev-kit dist/ + ui/panes/ + vendor/
 await exec(process.execPath, [path.join(devKitDir, "scripts/buildPackage.mjs")], { cwd: devKitDir });
 
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), "devkit-package-audit-"));
 try {
-  // 1. Pack @game-portal/dev-kit into an isolated tarball
+  // 1. Pack game-host-dev-kit into an isolated tarball
   const packRes = await execNpm(["pack", "--pack-destination", temp], { cwd: devKitDir });
   const tgzName = packRes.stdout.trim().split(/\r?\n/).pop().trim();
   const tgzPath = path.join(temp, tgzName);
@@ -43,7 +43,7 @@ try {
     if (!tarList.includes(required)) throw new Error(`Tarball missing required file: ${required}`);
   }
   const pkgJson = JSON.parse((await exec("tar", ["-xOf", tgzPath, "package/package.json"])).stdout);
-  if (pkgJson.name !== "@game-portal/dev-kit") throw new Error(`Unexpected package name: ${pkgJson.name}`);
+  if (pkgJson.name !== "game-host-dev-kit") throw new Error(`Unexpected package name: ${pkgJson.name}`);
 
   // 2. Scaffold a brand-new external game folder and install only the packed tarball + zod
   const gameDir = path.join(temp, "external-starter-game");
@@ -51,13 +51,13 @@ try {
   await exec(process.execPath, [path.join(devKitDir, "dist/cli.js"), "init", gameDir, "--with-api"]);
 
   const externalPkg = JSON.parse(await fs.readFile(path.join(gameDir, "package.json"), "utf8"));
-  externalPkg.dependencies["@game-portal/dev-kit"] = `file:${tgzPath}`;
+  externalPkg.dependencies["game-host-dev-kit"] = `file:${tgzPath}`;
   await fs.writeFile(path.join(gameDir, "package.json"), JSON.stringify(externalPkg, null, 2));
 
   await execNpm(["install"], { cwd: gameDir });
 
   // 3. Test bundle -> validate --runtime -> simulate inside external folder
-  const cli = path.join(gameDir, "node_modules/@game-portal/dev-kit/dist/cli.js");
+  const cli = path.join(gameDir, "node_modules/game-host-dev-kit/dist/cli.js");
   const releaseOut = path.join(temp, "release/1.0.0");
   await exec(process.execPath, [cli, "bundle", ".", "--out", releaseOut, "--tag", "v1.0.0"], { cwd: gameDir });
   await exec(process.execPath, [cli, "validate", releaseOut, "--tag", "v1.0.0", "--runtime"], { cwd: gameDir });
@@ -68,10 +68,10 @@ try {
   const smokeScript = `
     import assert from "node:assert/strict";
     import fs from "node:fs/promises";
-    import { createStandaloneGameServer } from "@game-portal/dev-kit/server";
-    import { createGameServerClient } from "@game-portal/dev-kit/client";
-    import { createGameClient } from "@game-portal/dev-kit/game-client";
-    import { startDevKit } from "@game-portal/dev-kit/startDevKit";
+    import { createStandaloneGameServer } from "game-host-dev-kit/server";
+    import { createGameServerClient } from "game-host-dev-kit/client";
+    import { createGameClient } from "game-host-dev-kit/game-client";
+    import { startDevKit } from "game-host-dev-kit/startDevKit";
 
     const manifest = JSON.parse(await fs.readFile("./manifest.json", "utf8"));
 
@@ -128,7 +128,7 @@ try {
     }
 
     // B) Zero-Config Dashboard dev mode + iframe-client subpath check
-    await import("@game-portal/dev-kit/iframe-client");
+    await import("game-host-dev-kit/iframe-client");
     const kit = await startDevKit({ gameDir: ".", port: "auto", mode: "dashboard", watchFiles: false });
     try {
       const html = await (await fetch(kit.url)).text();
@@ -145,7 +145,7 @@ try {
 
   const smokeRes = await exec(process.execPath, ["--input-type=module", "-e", smokeScript], { cwd: gameDir });
   console.log(smokeRes.stdout.trim());
-  console.log("ALL standalone @game-portal/dev-kit package checks passed outside the monorepo.");
+  console.log("ALL standalone game-host-dev-kit package checks passed outside the monorepo.");
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

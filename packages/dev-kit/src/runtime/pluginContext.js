@@ -1,4 +1,4 @@
-// Clean-room local plugin loader and vm execution realm for @parthgoyal123/dev-kit.
+// Clean-room local plugin loader and vm execution realm for game-host-dev-kit.
 // Executes trusted local developer code in a per-room vm context with optional conformance checks.
 import fs from "node:fs/promises";
 import path from "node:path";

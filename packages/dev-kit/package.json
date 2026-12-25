@@ -1,13 +1,33 @@
 {
-  "name": "@game-portal/dev-kit",
+  "name": "game-host-dev-kit",
   "version": "1.0.0",
-  "description": "Standalone offline and distributed local developer kit and console-game CLI",
-  "license": "ISC",
+  "description": "Standalone offline and distributed local developer kit, authoritative WebSocket game server, client SDKs, and console-game CLI",
+  "license": "MIT",
   "type": "module",
   "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "multiplayer",
+    "websocket",
+    "game-server",
+    "dev-kit",
+    "redis",
+    "sdk"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parth-4895/Game_Host_Monorepo.git",
+    "directory": "packages/dev-kit"
+  },
+  "homepage": "https://github.com/parth-4895/Game_Host_Monorepo/tree/main/packages/dev-kit#readme",
+  "bugs": {
+    "url": "https://github.com/parth-4895/Game_Host_Monorepo/issues"
+  },
   "main": "./dist/index.js",
   "bin": {
-    "console-game": "./dist/cli.js"
+    "console-game": "dist/cli.js"
   },
   "exports": {
     ".": "./dist/index.js",
@@ -24,7 +44,8 @@
     "dist",
     "ui",
     "vendor",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "node scripts/buildPackage.mjs",

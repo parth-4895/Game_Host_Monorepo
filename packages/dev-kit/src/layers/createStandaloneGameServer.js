@@ -5,7 +5,7 @@ import { startWorkerLayer } from "./startWorkerLayer.js";
 import { startLayer } from "./startLayer.js";
 
 /**
- * Convenience "Game Server + Authoritative Worker" server entrypoint (`@game-portal/dev-kit/server`).
+ * Convenience "Game Server + Authoritative Worker" server entrypoint (`game-host-dev-kit/server`).
  * Exposes `/ws` for game clients and `/bridge/v1/*` (or Redis Streams) for any external API server.
  */
 export async function createStandaloneGameServer({

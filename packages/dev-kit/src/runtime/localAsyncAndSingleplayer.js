@@ -1,4 +1,4 @@
-// Clean-room in-memory async & singleplayer services and Express routers for @parthgoyal123/dev-kit.
+// Clean-room in-memory async & singleplayer services and Express routers for game-host-dev-kit.
 // Implements the documented public API shapes with zero production backend imports.
 import { randomUUID } from "node:crypto";
 import { Router } from "express";

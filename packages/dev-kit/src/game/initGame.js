@@ -66,7 +66,7 @@ export async function initGame({
       ...(includeApi ? { api: "node api-server.mjs" } : {}),
     },
     dependencies: {
-      "@game-portal/dev-kit": "^1.0.0",
+      "game-host-dev-kit": "^1.0.0",
       zod: "^4.4.3",
       ...(includeApi ? { express: "^4.21.2" } : {}),
     },
@@ -192,7 +192,7 @@ export default defineConfig(({ mode }) => ({
 }));
 `;
 
-  const clientJs = `import { createGameClient } from "@game-portal/dev-kit/game-client";
+  const clientJs = `import { createGameClient } from "game-host-dev-kit/game-client";
 
 export async function mountGame({ gameId, apiBase = "", mode = ${JSON.stringify(template === "iframe" ? "iframe" : template === "ws" ? "ws" : "auto")} } = {}) {
   const params = new URLSearchParams(window.location.search);
@@ -361,7 +361,7 @@ export async function mountGame({ gameId, apiBase = "", mode = ${JSON.stringify(
     const apiServerCode = `import fs from "node:fs";
 import path from "node:path";
 import express from "express";
-import { createGameServerClient } from "@game-portal/dev-kit/client";
+import { createGameServerClient } from "game-host-dev-kit/client";
 
 const GAME_ID = ${JSON.stringify(gameId)};
 const BRIDGE_URL = process.env.BRIDGE_URL ?? "http://127.0.0.1:4310";

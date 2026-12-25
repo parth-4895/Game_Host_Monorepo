@@ -311,7 +311,7 @@ export class GameClient {
 
   createRoom(opts = {}) {
     if (this.#iframe) return this.#iframe.createRoom(opts);
-    throw new Error("createRoom() in ws mode should call your API server (or use IframeClient / @game-portal/dev-kit/client)");
+    throw new Error("createRoom() in ws mode should call your API server (or use IframeClient / game-host-dev-kit/client)");
   }
 
   joinRoom(roomCode) {
